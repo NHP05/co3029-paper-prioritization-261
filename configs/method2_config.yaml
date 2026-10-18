@@ -1,0 +1,119 @@
+# Central Configuration for Method2: Unified Dinkelbach-Knapsack Fractional Programming,
+# 5-Node Heterogeneous Graph Transformer (HGT), Scholarly Manifold vMF & HUIM,
+# and Mondrian Weighted Conformal Risk Control (W-CRC).
+
+experiment:
+  name: "method2_unified_breakthrough"
+  version: "2.0.0"
+  seed: 42
+  deterministic: true
+
+paths:
+  train_data: "data/raw/train.csv"
+  test_data: "data/raw/Test.csv"
+  processed_train: "data/processed/train_clean.csv"
+  processed_test: "data/processed/test_clean.csv"
+  embeddings_cache: "data/features/scholarly_emb_cache.npz"
+  submission_output: "submissions/submission.csv"
+  method2_submission_output: "submissions/submission_method2.csv"
+  reports_dir: "reports"
+  tables_dir: "reports/tables"
+  figures_dir: "reports/figures"
+
+hardware:
+  device: "auto"  # auto-detects cuda -> mps -> cpu
+  num_workers: 4
+  release_memory_per_fold: true
+
+validation:
+  n_splits: 8
+  stratify_col: "strat_key"
+  seed: 42
+  tri_metric:
+    compute_full_oof: true
+    compute_non_iclp_oof: true
+    compute_monte_carlo_sim298: true
+    mc_iterations: 500
+    mc_split_size: 298
+    cvar_alpha: 0.05
+
+forensics:
+  decode_html_and_unicode_math: true
+  filter_corrupted_ceur_doi: true
+  filter_proceedings_frontmatter: true
+  extract_book_volume_and_chapter: true
+  kryptotag_suppress_threshold: 0.65
+
+manifold_and_huim:
+  vmf_clustering:
+    k_core: 10
+    k_skip: 8
+    kappa_init: 15.0
+    max_iter: 30
+  bipartite_co_clustering:
+    n_clusters: 16
+    random_state: 42
+  huim:
+    positive_utility_power: 2.0  # u+(y) = 2^(y-1) - 1
+    negative_utility_scale: 8.0  # u-(y=1) = 8
+    min_utility_threshold: 5.0
+  kliep:
+    sigma_candidates: [0.1, 0.5, 1.0, 2.0]
+    w_min: 0.15
+    w_max: 1.80
+
+hgt_graph:
+  in_channels: 128
+  hidden_channels: 128
+  out_channels: 64
+  num_heads: 4
+  num_layers: 2
+  dropout: 0.20
+  relative_temporal_encoding: true
+  meta_relations:
+    - ["paper", "written_by", "author"]
+    - ["author", "wrote", "paper"]
+    - ["paper", "published_in", "venue"]
+    - ["venue", "contains", "paper"]
+    - ["paper", "in_volume", "proceeding_volume"]
+    - ["proceeding_volume", "volume_of", "paper"]
+    - ["paper", "affiliated_with_cluster", "concept_cluster"]
+    - ["concept_cluster", "cluster_of", "paper"]
+    - ["paper", "semantically_similar_to", "paper"]
+
+lora_cross_encoder:
+  lora_r: 8
+  lora_alpha: 16
+  lora_dropout: 0.10
+  num_anchors_pos: 2
+  num_anchors_neg: 2
+  batch_size: 32
+  learning_rate: 0.0003
+  weight_decay: 0.01
+  epochs: 5
+  w_coral_weights: [3.5, 1.2, 1.5, 2.5]
+  lambda_rank: 1.0
+  lambda_huber: 0.50
+  asym_overpredict_penalty: 2.5
+
+solver_and_crc:
+  venn_abers_calibration: true
+  mondrian_w_crc:
+    alpha_bounds:
+      cav: 0.08
+      lics: 0.08
+      kr: 0.06
+      lpnmr: 0.05
+    b_upper_bound: 1.0
+  dinkelbach_knapsack:
+    q_init: 0.580
+    r_init: 0.810
+    max_iterations: 8
+    eta_evt: 0.15
+    quadratic_stopping: true
+  anti_tie_jitter:
+    enabled: true
+    jitter_factor: 0.00001  # 10^-5 * (m* - r + 1) / m*
+    temperature: 0.65
+    output_min: 1.0
+    output_max: 10.0
