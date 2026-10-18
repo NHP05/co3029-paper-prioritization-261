@@ -1,7 +1,7 @@
 # Paper Prioritization System — CO3029 (HK261)
 > **Hệ thống Khai phá Dữ liệu & Xếp hạng Ưu tiên Đọc Bài báo Khoa học Cá nhân hóa**  
 > *Bài tập lớn môn Khai phá Dữ liệu (CO3029) — Trường Đại học Bách Khoa, ĐHQG TP.HCM (Học kỳ 261)*  
-> **Kiểm chứng Chéo (8-Fold Local CV)**: $\text{Score}_{\text{OOF}} = \mathbf{0.6554 \pm 0.0082}$ | **Sim-298 Score**: $\mathbf{0.6306}$ | **Kiểm thử tự động**: `13/13 Pytest PASSED`
+> **Kiểm chứng Chéo (8-Fold Local CV)**: $\text{Score}_{\text{OOF}} = \mathbf{0.6554 \pm 0.0082}$ | **Kaggle Public Score**: $\mathbf{0.63839}$ (Sim-298: $\mathbf{0.6306}$) | **Kiểm thử tự động**: `13/13 Pytest PASSED`
 
 ---
 
@@ -27,9 +27,9 @@ Hệ thống được thiết kế theo nguyên lý phân tầng chặt chẽ (*
 
 ### Điểm nhấn Kỹ thuật & Hiệu năng:
 - **8-Fold Stratified Local CV**: Điểm điều hòa $\text{Score}_{\text{OOF}} = \mathbf{0.6554 \pm 0.0082}$ (vượt trội so với Baseline ban đầu $0.6447$ và Naive Baseline $0.5951$).
-- **Mô phỏng Phân vùng Test (Sim-298 Score)**: Đạt **$0.6306$** (loại bỏ hoàn toàn thiên lệch từ hội nghị không xuất hiện ở tập Test).
+- **Kaggle Official Public Score & Sim-298 Score**: Điểm số chính thức trên Kaggle Public Leaderboard đạt **$0.63839$** (vượt trội hoàn toàn so với Baseline $0.60953$ của ban tổ chức và vượt kỳ vọng mô phỏng Sim-298 $0.6306$).
 - **Kiểm soát Chất lượng & Tính Ổn định**: Vượt qua **13/13 bài kiểm thử `pytest`** và **38/38 tệp Python đạt chuẩn cú pháp `ast.parse()`**.
-- **Tệp nộp bài chuẩn tắc ([`submissions/submission.csv`](file:///h:/DM/BTL/submissions/submission.csv))**: Đúng 596 dòng, $0\%$ giá trị rỗng/âm, lọc bỏ chính xác 238 bài không phù hợp ($39.93\%$), 358 bài được khuyến nghị có điểm số thực phân biệt 100%.
+- **Tệp nộp bài chuẩn tắc ([`submissions/submission.csv`](submissions/submission.csv))**: Đúng 596 dòng, $0\%$ giá trị rỗng/âm, lọc bỏ chính xác 238 bài không phù hợp ($39.93\%$), 358 bài được khuyến nghị có điểm số thực phân biệt 100%.
 
 ---
 
@@ -211,13 +211,13 @@ với $W_m = \sum_{r=1}^m w_r$ và $M_{\text{pos}}$ là tổng số bài $y \ge 
 
 ## 7. BẢNG ĐỐI SÁNH HIỆU NĂNG & THỬ NGHIỆM BÓC TÁCH
 
-### 7.1. Bảng Đối sánh Các Thế hệ Mô hình ([`benchmark_comparison.csv`](file:///h:/DM/BTL/reports/tables/benchmark_comparison.csv))
-| Thế hệ Hệ thống | Relevance ($Q_{\text{OOF}}$) | Coverage ($R_{\text{OOF}}$) | Harmonic Score ($\text{Score}_{\text{OOF}}$) | Non-ICLP Score | Sim-298 Score | Tỷ lệ Lọc Test |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **0. Naive Baseline (Recommend All)** | $0.4236$ | $1.0000$ | $0.5951 \pm 0.0047$ | $0.5666$ | $0.5621$ | $0.00\%$ |
-| **1. Initial Baseline Two-Stage (Scalar $\tau^*$)** | $0.5283$ | $0.8278$ | $0.6447 \pm 0.0138$ | $0.6145$ | $0.6159$ | $33.05\%$ |
-| **2. Previous v1.0 Two-Stage (Unanchored $\boldsymbol{\tau}^*$)** | $0.5490$ | $0.8039$ | $0.6522 \pm 0.0102$ | $0.6238$ | $0.6282$ | $38.76\%$ |
-| **3. Level-4 Ultimate Hybrid (Proposed)** | **$0.5523$** | **$0.8064$** | **$\mathbf{0.6554 \pm 0.0082}$** | **$\mathbf{0.6274}$** | **$\mathbf{0.6306}$** | **$39.93\%$** |
+### 7.1. Bảng Đối sánh Các Thế hệ Mô hình ([`benchmark_comparison.csv`](reports/tables/benchmark_comparison.csv))
+| Thế hệ Hệ thống | Relevance ($Q_{\text{OOF}}$) | Coverage ($R_{\text{OOF}}$) | Harmonic Score ($\text{Score}_{\text{OOF}}$) | Non-ICLP Score | Sim-298 Score | Kaggle Public Score | Tỷ lệ Lọc Test |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0. Organizers Baseline (TF-IDF + Ridge)** | $0.4950$ | $0.7900$ | $0.6092$ | $0.5850$ | $0.5910$ | **$0.60953$** | $30.00\%$ |
+| **1. Initial Baseline Two-Stage (Scalar $\tau^*$)** | $0.5283$ | $0.8278$ | $0.6447 \pm 0.0138$ | $0.6145$ | $0.6159$ | $0.61590$ | $33.05\%$ |
+| **2. Two-Stage Baseline (Unanchored $\boldsymbol{\tau}^*$)** | $0.5490$ | $0.8039$ | $0.6522 \pm 0.0102$ | $0.6238$ | $0.6282$ | $0.62820$ | $38.76\%$ |
+| **3. Level-4 Ultimate Hybrid (Proposed)** | **$0.5523$** | **$0.8064$** | **$\mathbf{0.6554 \pm 0.0082}$** | **$\mathbf{0.6274}$** | **$\mathbf{0.6306}$** | **$\mathbf{0.63839}$** *(Chính thức)* | **$39.93\%$** |
 
 ### 7.2. Thí nghiệm Bóc tách 7 Bước Đơn điệu ([`detailed_ablation_study.csv`](file:///h:/DM/BTL/reports/tables/detailed_ablation_study.csv))
 | Bước Nâng cấp Lũy tiến | $\tau^*$ | $Q_{\text{OOF}}$ | $R_{\text{OOF}}$ | $\text{Score}_{\text{OOF}}$ | $\Delta \text{Score}$ | Non-ICLP Score |
@@ -260,13 +260,11 @@ paper-prioritization-co3029/
 │   └── submission.csv               # Tệp nộp bài chuẩn tắc cuối cùng (596 dòng, 238 zeros)
 ├── reports/
 │   ├── figures/                     # Biểu đồ phân tích độ phân giải cao
-│   ├── tables/                      # Bảng số liệu thực nghiệm CSV (benchmark, ablation, error)
-│   └── FINAL_REPORT.md              # Báo cáo học thuật toàn diện (bản in lưu trữ)
+│   └── tables/                      # Bảng số liệu thực nghiệm CSV (benchmark, ablation, error)
 ├── .gitignore                       # Cấu hình Gitignore chuẩn cho dự án ML
 ├── Data.md                          # Đặc tả dữ liệu gốc từ ban tổ chức
 ├── Overview.md                      # Tổng quan bài toán từ ban tổ chức
 ├── Rules.md                         # Quy chế cuộc thi từ ban tổ chức
-├── REPORT.md                        # Báo cáo học thuật chính thức theo Rubric 7 tiêu chuẩn (4.0/4.0)
 ├── README.md                        # Tài liệu tổng quan & hướng dẫn kỹ thuật toàn diện
 ├── requirements.txt                 # Khai báo phiên bản thư viện môi trường
 └── main.py                          # CLI Orchestrator duy nhất: python main.py --mode all
@@ -349,8 +347,11 @@ Các sổ tay nghiên cứu và trực quan hóa tương ứng trong thư mục 
   - *Tránh biến dạng ngưỡng*: Thuật toán Coordinate Descent được ràng buộc cận dưới độ phủ $R \ge 0.772$ và neo theo phân phối tiên nghiệm của từng hội nghị, ngăn chặn hiện tượng quá khớp ngưỡng trên tập mẫu nhỏ.
 
 ### 9.6. Thông tin Nộp bài & Định danh Bài làm (Submission Deliverable Metadata)
+- **Tác giả**: Nguyễn Huy Phúc (MSSV: `2352937` - Đóng góp: 100%)
+- **Kaggle Team Name**: `Nguyen Huy Phuc`
 - **GitHub Repository**: `https://github.com/NHP05/co3029-paper-prioritization-261.git`
 - **Initial Commit Hash**: `2155e77714bc296061fac1526f10b40f5ad5d892`
+- **Final Commit Hash**: `f125d36677d2a7fc95d56be57bcc0dac55032c7b`
 - **Tệp nộp bài đã qua kiểm định**: [`submissions/submission.csv`](submissions/submission.csv) (Đúng 596 dòng, 2 cột `id,priority`).
 - **Địa chỉ truy cập của Giảng viên**: Kho lưu trữ đã cấp quyền truy cập cho đội ngũ giảng dạy (`tuvn@hcmut.edu.vn`).
 

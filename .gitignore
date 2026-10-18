@@ -73,15 +73,36 @@ submissions/submission_*.csv
 /submission.csv
 /Submission.csv
 
-# Competition specification and local report ignores per user directive
+# Competition specification copies ignored per user directive
 /Overview.md
 /Rules.md
 /Data.md
-/REPORT.md
-reports/FINAL_REPORT.md
-reports/Final_Report.pdf
+
+# =====================================================================
+# BÁO CÁO & XUẤT BẢN ARTIFACTS (Theo chỉ thị ảnh 87f)
+# =====================================================================
+# Bỏ qua các tệp gói bundle zip và pdf phát sinh tự động để tránh nặng repo
+*.zip
+reports/*.zip
+latex_report_bundle.zip
+
+# Bỏ qua các tệp xuất PDF nhị phân (chỉ lưu trữ trên release hoặc nộp LMS)
 *.pdf
 reports/*.pdf
+Report.pdf
+Final_Report.pdf
+
+# Bỏ qua tệp Markdown dự phòng tạm thời (bảo toàn tệp chính REPORT.md)
+FINAL_REPORT.md
+reports/FINAL_REPORT.md
+
+# Tùy chọn cho report.tex (nếu muốn giữ nguyên source tex thì bỏ comment):
+# reports/report.tex
+
+# Giữ lại các thư mục quan trọng
+!reports/
+!reports/figures/
+!reports/tables/
 
 # Keep directory structures intact
 !.gitkeep

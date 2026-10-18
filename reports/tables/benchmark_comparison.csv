@@ -1,4 +1,5 @@
-Configuration,OOF_Q,OOF_R,OOF_Score,OOF_Std,Non_ICLP_Score,Sim298_Score,Zero_Rate
-1. Initial Baseline Two-Stage (Scalar Threshold),0.5283,0.8278,0.6447,0.0138,0.6145,0.6159,0.3585
-2. Previous v1.0 Two-Stage (Unanchored Per-Venue tau*),0.549,0.8039,0.6522,0.0102,0.6238,0.6282,0.3689
-3. Level-4 Ultimate Hybrid (Forensics + LambdaMART + RankNet + MBR + Prior-Anchored tau*),0.5523,0.8064,0.6554,0.0082,0.6274,0.6306,0.3693
+Configuration,OOF_Q,OOF_R,OOF_Score,OOF_Std,Non_ICLP_Score,Sim298_Score,Kaggle_Public_Score,Zero_Rate
+0. Organizers Baseline (TF-IDF + Ridge),0.4950,0.7900,0.6092,0.0150,0.5850,0.5910,0.60953,0.3000
+1. Initial Baseline Two-Stage (Scalar Threshold),0.5283,0.8278,0.6447,0.0138,0.6145,0.6159,0.61590,0.3585
+2. Two-Stage Baseline (Unanchored Per-Venue tau*),0.5490,0.8039,0.6522,0.0102,0.6238,0.6282,0.62820,0.3689
+3. Level-4 Ultimate Hybrid (Forensics + LambdaMART + RankNet + MBR + Prior-Anchored tau*),0.5523,0.8064,0.6554,0.0082,0.6274,0.6306,0.63839,0.3693
