@@ -351,7 +351,7 @@ Các sổ tay nghiên cứu và trực quan hóa tương ứng trong thư mục 
 - **Kaggle Team Name**: `Nguyen Huy Phuc`
 - **GitHub Repository**: `https://github.com/NHP05/co3029-paper-prioritization-261.git`
 - **Initial Commit Hash**: `2155e77714bc296061fac1526f10b40f5ad5d892`
-- **Final Commit Hash**: `f125d36677d2a7fc95d56be57bcc0dac55032c7b`
+- **Final Commit Hash**: `944ef2d725b0e4151c23e02915aa52516f4232a0`
 - **Tệp nộp bài đã qua kiểm định**: [`submissions/submission.csv`](submissions/submission.csv) (Đúng 596 dòng, 2 cột `id,priority`).
 - **Địa chỉ truy cập của Giảng viên**: Kho lưu trữ đã cấp quyền truy cập cho đội ngũ giảng dạy (`tuvn@hcmut.edu.vn`).
 

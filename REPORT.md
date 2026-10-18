@@ -5,8 +5,7 @@
 **Tác giả (Danh sách thành viên)**:  Thành viên 1: Nguyễn Huy Phúc - 2352937 (Đóng góp: 100%)  
 **Ngày báo cáo**: Ngày 18 Tháng 10 Năm 2026  
 **Kho mã nguồn (GitHub Repository)**: [https://github.com/NHP05/co3029-paper-prioritization-261.git](https://github.com/NHP05/co3029-paper-prioritization-261.git)  
-**Final Commit Hash**: 
-
+**Final Commit Hash**: 944ef2d725b0e4151c23e02915aa52516f4232a0  
 **Tệp nộp bài thực nghiệm**: submissions/submission.csv  
 
 ---
