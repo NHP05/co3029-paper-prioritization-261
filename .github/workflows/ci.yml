@@ -2,9 +2,9 @@ name: CO3029 Paper Prioritization CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, Method2 ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, Method2 ]
 
 jobs:
   verify-and-test:
@@ -29,5 +29,8 @@ jobs:
           python -c "import ast, pathlib; [ast.parse(p.read_text(encoding='utf-8')) for p in pathlib.Path('.').rglob('*.py') if '.venv' not in str(p)]"
 
       - name: Run Unit & Integration Tests
+        env:
+          PYTHONPATH: .
         run: |
-          pytest tests/ -v
+          python -m pytest tests/ -v
+
