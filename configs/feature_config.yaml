@@ -1,0 +1,105 @@
+preprocessing:
+  missing_author_token: "Unknown_Author"
+  missing_venue_token: "unknown_venue"
+  normalize_unicode: true
+  unescape_html: true
+  lowercase_title_clean: true
+  kryptotag_id_ranges:
+    - [1013, 1044]
+    - [1047, 1048]
+    - [1154, 1183]
+  medical_kr4hc_id_ranges:
+    - [1000, 1012]
+  cavs_2020_id_ranges:
+    - [1927, 1957]
+
+text_embeddings:
+  enabled: true
+  preferred_models:
+    - "allenai/specter2_base"
+    - "allenai/scibert_scivocab_uncased"
+    - "BAAI/bge-large-en-v1.5"
+    - "sentence-transformers/all-mpnet-base-v2"
+  allow_remote_download: false
+  fallback_method: "multi_view_svd_tfidf"
+  embedding_dim: 128
+  svd_resolutions: [32, 64, 128]
+  batch_size: 128
+  use_amp_bfloat16: true
+  pin_memory: true
+  cache_file: "data/features/dense_embeddings.npz"
+
+sparse_tfidf:
+  word_ngram_range: [1, 3]
+  word_max_features: 18000
+  word_min_df: 2
+  word_max_df: 0.95
+  word_sublinear_tf: true
+  char_ngram_range: [3, 5]
+  char_max_features: 14000
+  char_min_df: 3
+  svd_components: 24
+  scientific_stopwords:
+    - "the"
+    - "and"
+    - "for"
+    - "with"
+    - "from"
+    - "into"
+    - "towards"
+    - "using"
+    - "based"
+    - "paper"
+    - "study"
+    - "approach"
+    - "method"
+    - "methods"
+    - "new"
+    - "novel"
+
+clustering:
+  high_label_threshold: 4
+  low_label_value: 1
+  n_clusters_high: 6
+  n_clusters_high_fine: 12
+  n_clusters_low: 4
+  n_clusters_low_fine: 8
+  n_clusters_all: 12
+  gmm_components: 6
+  knn_neighbors: [5, 8, 15, 20, 35]
+  random_state: 42
+  max_iter: 300
+
+coauthorship_mining:
+  positive_label_threshold: 2
+  core_label_threshold: 4
+  min_support_count: 2
+  max_itemset_size: 3
+  confidence_threshold: 0.6
+  smoothing_alpha: 4.0
+  first_last_smoothing_alpha: 3.5
+  impute_missing_with_venue: true
+  pagerank_damping: 0.85
+  pagerank_iterations: 20
+  hits_iterations: 15
+  two_hop_smoothing: 3.0
+
+target_encoding:
+  smoothing_m: 8.0
+  author_smoothing_m: 4.0
+  doi_prefix_smoothing_m: 3.5
+  subvenue_smoothing_m: 3.0
+  bilateral_sigmas: [2.0, 5.0, 12.0]
+  bilateral_stem_gamma: 2.0
+  bilateral_prior_strength: 1.2
+  exact_match_smoothing: 0.25
+  neighbor_window_ids: [1, 2, 3, 5, 10]
+  encode_columns:
+    - "venue"
+    - "year"
+    - "venue_year"
+    - "doi_prefix"
+    - "doi_volume_stem"
+    - "subvenue_type"
+    - "venue_year_doi_prefix"
+    - "venue_year_stem"

@@ -1,0 +1,7 @@
+Method,Optimal_Tau,CV_Mean_Q,CV_Mean_R,CV_Mean_Score,CV_Std_Score,Zero_Priority_Rate
+"0. Baseline: Recommend All (No Gatekeeper, TF-IDF Ridge)",0.0,0.4236,1.0,0.5951,0.0047,0.0
+1. Clustering Only (Multi-Scale K-Means + GMM + Cosine k-NN),0.53,0.493,0.8127,0.6133,0.011,0.3035
+2. Itemset & Graph Mining Only (FP-Growth + PageRank/2-Hop + Author TE),0.45,0.3963,0.9931,0.5664,0.013,0.0128
+3. Classification Only (TF-IDF CORAL Ordinal Logistic Stack),0.58,0.5256,0.792,0.6317,0.0066,0.3472
+4. Regression Only (Asymmetric Exp-Weighted Ridge + Threshold),0.28,0.515,0.8196,0.6324,0.0092,0.3103
+5. Level-4 Two-Stage Hybrid (MBR + LambdaMART + RankNet + Prior-Anchored tau*),0.4,0.5523,0.8064,0.6554,0.0076,0.3693

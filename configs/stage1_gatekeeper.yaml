@@ -1,0 +1,64 @@
+stage1_gatekeeper:
+  target_definition: "Label >= 2"
+  enable_coral_ordinal: true
+  enable_per_venue_calibration: false
+  calibration_blend: 0.35
+
+  ensemble_weights:
+    logistic_sparse: 0.42
+    lgbm_tabular: 0.34
+    HistGB_tabular: 0.24
+
+  logistic_regression:
+    C: 1.25
+    max_iter: 1000
+    class_weight: null
+    solver: "lbfgs"
+    random_state: 42
+
+  lightgbm:
+    n_estimators: 340
+    learning_rate: 0.03
+    num_leaves: 15
+    max_depth: 4
+    min_child_samples: 25
+    subsample: 0.85
+    colsample_bytree: 0.75
+    reg_alpha: 1.0
+    reg_lambda: 5.0
+    random_state: 42
+    verbose: -1
+
+  hist_gb:
+    max_iter: 250
+    learning_rate: 0.035
+    max_leaf_nodes: 15
+    max_depth: 4
+    min_samples_leaf: 25
+    l2_regularization: 5.0
+    random_state: 42
+
+  threshold_optimization:
+    tau_min: 0.15
+    tau_max: 0.85
+    tau_steps: 141
+    venue_adaptive_shift: true
+    optimize_on_non_iclp: true
+    coordinate_descent_rounds: 5
+    q_relevance_boost_weight: 0.16
+    target_q_floor: 0.585
+    target_r_range: [0.772, 0.825]
+    min_zero_rate: 0.32
+    max_zero_rate: 0.42
+    venue_zero_rate_corridors:
+      cav: [0.40, 0.50]
+      lics: [0.42, 0.53]
+      kr: [0.21, 0.32]
+      lpnmr: [0.12, 0.24]
+      iclp: [0.20, 0.34]
+    venue_train_skip_priors:
+      cav: 0.4566
+      lics: 0.4768
+      kr: 0.2678
+      lpnmr: 0.1810
+      iclp: 0.2566

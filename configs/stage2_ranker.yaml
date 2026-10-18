@@ -1,0 +1,85 @@
+stage2_ranker:
+  target_definition: "hybrid_pointwise_listwise_mbr_ranker"
+  scale_output_range: [1.0, 10.0]
+
+  exponential_weighting:
+    enabled: true
+    base: 2.0
+    blend_ratio: 0.45
+
+  lambdamart:
+    enabled: true
+    n_estimators: 140
+    learning_rate: 0.02
+    num_leaves: 15
+    max_depth: 4
+    min_child_samples: 25
+    subsample: 0.85
+    colsample_bytree: 0.75
+    reg_alpha: 2.0
+    reg_lambda: 10.0
+    label_gain: [0, 1, 2, 4, 8]
+    ndcg_eval_at: [10, 30, 50, 100]
+
+  neural_ranknet:
+    enabled: true
+    hidden_dim: 128
+    dropout: 0.25
+    epochs: 35
+    batch_size: 128
+    learning_rate: 0.002
+    weight_decay: 0.015
+    lambda_ord: 0.40
+    lambda_list: 0.35
+    temp_gain: 0.40
+    temp_score: 0.50
+
+  minimum_bayes_risk:
+    enabled: true
+    beta_1_pointwise: 0.68
+    beta_2_expected_gain: 0.18
+    beta_3_core_prob: 0.14
+    lambda_fp_penalty: 0.18
+    marginal_omega_1: 0.52
+
+  core_booster:
+    enabled: true
+    alpha_candidates: [0.50, 0.60, 0.70, 0.80, 0.90, 1.00]
+    default_alpha: 0.70
+
+  postprocessing:
+    temperature: 0.65
+    anti_tie_jitter_scale: 1.0e-6
+
+  ensemble_weights:
+    ridge_sparse: 0.46
+    lgbm_regressor: 0.27
+    hist_gb_regressor: 0.17
+    lambdamart_ranker: 0.05
+    neural_ranknet: 0.05
+
+  ridge_regression:
+    alpha: 2.0
+    random_state: 42
+
+  lightgbm:
+    n_estimators: 320
+    learning_rate: 0.025
+    num_leaves: 15
+    max_depth: 4
+    min_child_samples: 25
+    subsample: 0.85
+    colsample_bytree: 0.75
+    reg_alpha: 1.5
+    reg_lambda: 5.0
+    random_state: 42
+    verbose: -1
+
+  hist_gb:
+    max_iter: 240
+    learning_rate: 0.03
+    max_leaf_nodes: 15
+    max_depth: 4
+    min_samples_leaf: 25
+    l2_regularization: 5.0
+    random_state: 42

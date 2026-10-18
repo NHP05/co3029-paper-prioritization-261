@@ -1,0 +1,83 @@
+project:
+  name: "paper-prioritization-co3029"
+  version: "2.0.0"
+  seed: 42
+  report_date: "2026-10-18"
+
+paths:
+  raw_train: "data/raw/train.csv"
+  raw_test: "data/raw/Test.csv"
+  raw_submission: "data/raw/Submission.csv"
+  fallback_train: "train.csv"
+  fallback_test: "Test.csv"
+  fallback_submission: "Submission.csv"
+  processed_dir: "data/processed"
+  processed_train: "data/processed/train_clean.csv"
+  processed_test: "data/processed/test_clean.csv"
+  features_dir: "data/features"
+  submissions_dir: "submissions"
+  default_submission: "submissions/submission.csv"
+  root_submission_out: "submission.csv"
+  reports_dir: "reports"
+  figures_dir: "reports/figures"
+  tables_dir: "reports/tables"
+  logs_dir: "logs"
+
+schema:
+  id_col: "id"
+  title_col: "title"
+  venue_col: "venue"
+  year_col: "year"
+  authors_col: "authors"
+  doi_col: "doi"
+  target_col: "Label"
+  priority_col: "priority"
+  expected_train_rows: 2494
+  expected_test_rows: 596
+  train_columns:
+    - "id"
+    - "title"
+    - "venue"
+    - "year"
+    - "authors"
+    - "doi"
+    - "Label"
+  test_columns:
+    - "id"
+    - "title"
+    - "venue"
+    - "year"
+    - "authors"
+    - "doi"
+  submission_columns:
+    - "id"
+    - "priority"
+
+validation:
+  n_splits: 8
+  simulated_split_size: 298
+  n_simulations: 30
+  shuffle: true
+  random_state: 42
+  stratify_cols:
+    - "Label"
+    - "venue"
+
+domain_adaptation:
+  enabled: true
+  iclp_weight: 0.94
+  non_iclp_weight: 1.04
+  test_venues:
+    - "cav"
+    - "lics"
+    - "kr"
+    - "lpnmr"
+
+runtime:
+  auto_device: true
+  prefer_device: "auto"
+  allow_tf32: true
+  cudnn_benchmark: true
+  use_bfloat16: true
+  max_workers: null
+  log_level: "INFO"
