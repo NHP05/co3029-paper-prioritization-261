@@ -26,105 +26,81 @@ class VonMisesFisherClustering:
 
     def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "VonMisesFisherClustering":
         """Fits movMF model using Expectation-Maximization on L2-normalized vectors."""
-        N, d = X.shape
+        X_norm = X / (np.linalg.norm(X, axis=1, keepdims=True) + 1e-12)
+        N, d = X_norm.shape
         K = self.K
 
         # Initialize centers using spherical k-means++ style initialization
         rng = np.random.RandomState(42)
         center_indices = [rng.randint(N)]
         for _ in range(1, K):
-            # Compute max cosine similarity to existing centers
-            cur_centers = X[center_indices]
-            sims = np.dot(X, cur_centers.T)
+            cur_centers = X_norm[center_indices]
+            sims = np.dot(X_norm, cur_centers.T)
             max_sim = np.max(sims, axis=1)
-            dist = 1.0 - max_sim
-            dist = np.maximum(dist, 0.0)
-            probs = dist / (np.sum(dist) + 1e-12)
+            dist = np.maximum(0.0, 1.0 - max_sim)
+            sum_dist = float(np.sum(dist))
+            if sum_dist <= 1e-12:
+                probs = np.full(N, 1.0 / N, dtype=np.float64)
+            else:
+                probs = (dist / sum_dist).astype(np.float64)
+                probs = probs / np.sum(probs)
             next_idx = rng.choice(N, p=probs)
             center_indices.append(next_idx)
 
-        self.centers = X[center_indices].copy()  # (K, d)
+        self.centers = X_norm[center_indices].copy()  # (K, d)
         self.kappas = np.full(K, 5.0, dtype=np.float32)
         self.weights = np.full(K, 1.0 / K, dtype=np.float32)
 
         prev_ll = -np.inf
 
         for it in range(self.max_iter):
-            # E-step: compute log responsibilities
-            # log p(x_i | c_k) = kappa_k * (x_i . mu_k) + log_C_d(kappa_k) + log(weight_k)
-            # Simplified C_d log approximation: (d/2 - 1)*log(kappa) - (d/2)*log(2*pi)
-            dot_prods = np.dot(X, self.centers.T)  # (N, K)
+            dot_prods = np.dot(X_norm, self.centers.T)  # (N, K)
             log_resp = dot_prods * self.kappas + np.log(self.weights + 1e-12)
             log_denom = logsumexp(log_resp, axis=1, keepdims=True)
             gamma = np.exp(log_resp - log_denom)  # (N, K)
 
             # M-step: update weights, centers, kappas
-            N_k = np.sum(gamma, axis=0) + 1e-8  # (K,)
-            self.weights = N_k / N
+            N_k = np.sum(gamma, axis=0) + 1e-12
+            self.weights = (N_k / N).astype(np.float32)
 
-            # Weighted sum of vectors
-            R_k_vec = np.dot(gamma.T, X)  # (K, d)
-            R_k_norm = np.linalg.norm(R_k_vec, axis=1, keepdims=True) + 1e-8
-            self.centers = R_k_vec / R_k_norm
+            # Centers: weighted average normalized to unit length
+            weighted_sums = np.dot(gamma.T, X_norm)  # (K, d)
+            norms = np.linalg.norm(weighted_sums, axis=1, keepdims=True) + 1e-12
+            self.centers = (weighted_sums / norms).astype(np.float32)
 
-            # Update concentration parameter kappa via Banerjee et al. approximation
-            r_bar = (R_k_norm.squeeze() / N_k).clip(0.01, 0.99)
-            self.kappas = (r_bar * (d - r_bar**2) / (1.0 - r_bar**2)).astype(np.float32)
-            self.kappas = np.clip(self.kappas, 1.0, 50.0)
+            r_bar = (norms.squeeze() / N_k).astype(np.float32)
+            r_bar = np.clip(r_bar, 1e-4, 0.99)
+            self.kappas = np.clip((r_bar * d - (r_bar ** 3)) / (1.0 - (r_bar ** 2)), 1.0, 50.0).astype(np.float32)
 
-            cur_ll = np.sum(log_denom)
-            if np.abs(cur_ll - prev_ll) < self.tol:
+            cur_ll = float(np.sum(log_denom))
+            if abs(cur_ll - prev_ll) < self.tol:
                 break
             prev_ll = cur_ll
 
-        # Compute cluster expected gains if labels are provided
         if y is not None:
-            g = (y - 1.0) / 4.0
-            gamma = self.predict_proba(X)
-            N_k = np.sum(gamma, axis=0) + 1e-8
-            self.cluster_gains = (np.dot(gamma.T, g) / N_k).astype(np.float32)
+            dot_prods = np.dot(X_norm, self.centers.T)
+            log_resp = dot_prods * self.kappas + np.log(self.weights + 1e-12)
+            gamma = np.exp(log_resp - logsumexp(log_resp, axis=1, keepdims=True))
+
+            gains = (y - 1.0) / 4.0
+            cluster_sums = np.dot(gamma.T, gains)
+            cluster_counts = np.sum(gamma, axis=0) + 1e-12
+            self.cluster_gains = (cluster_sums / cluster_counts).astype(np.float32)
         else:
             self.cluster_gains = np.full(K, 0.5, dtype=np.float32)
 
         return self
 
-    def predict_proba(self, X: np.ndarray) -> np.ndarray:
-        """Computes soft cluster posterior membership gamma_ik."""
-        if self.centers is None or self.kappas is None or self.weights is None:
-            raise ValueError("Model is not fitted.")
-        dot_prods = np.dot(X, self.centers.T)
-        log_resp = dot_prods * self.kappas + np.log(self.weights + 1e-12)
-        log_denom = logsumexp(log_resp, axis=1, keepdims=True)
-        return np.exp(log_resp - log_denom)
-
     def extract_features(self, X: np.ndarray) -> np.ndarray:
-        """Extracts cluster posterior features: expected gain, entropy, elite vs reject diff."""
-        gamma = self.predict_proba(X)  # (N, K)
+        """Extracts cluster posterior memberships and expected cluster gain features."""
+        if self.centers is None:
+            raise ValueError("VonMisesFisherClustering is not fitted.")
 
-        # 1. Expected gain
-        exp_gain = np.dot(gamma, self.cluster_gains)  # (N,)
+        X_norm = X / (np.linalg.norm(X, axis=1, keepdims=True) + 1e-12)
+        dot_prods = np.dot(X_norm, self.centers.T)
+        log_resp = dot_prods * self.kappas + np.log(self.weights + 1e-12)
+        gamma = np.exp(log_resp - logsumexp(log_resp, axis=1, keepdims=True))
 
-        # 2. Shannon entropy
-        entropy = -np.sum(gamma * np.log(gamma + 1e-12), axis=1)  # (N,)
-
-        # 3. Max cluster prob
-        max_prob = np.max(gamma, axis=1)
-
-        # 4. Elite cluster affinity vs reject cluster affinity
-        elite_mask = self.cluster_gains >= 0.75
-        reject_mask = self.cluster_gains <= 0.25
-        elite_prob = np.sum(gamma[:, elite_mask], axis=1) if np.any(elite_mask) else max_prob
-        reject_prob = np.sum(gamma[:, reject_mask], axis=1) if np.any(reject_mask) else (1.0 - max_prob)
-
-        elite_reject_diff = elite_prob - reject_prob
-
-        features = np.column_stack([
-            exp_gain,
-            entropy,
-            max_prob,
-            elite_prob,
-            reject_prob,
-            elite_reject_diff,
-            gamma,  # full membership vector
-        ])
-        return features.astype(np.float32)
+        expected_gain = np.dot(gamma, self.cluster_gains[:, None])
+        features = np.column_stack([gamma, expected_gain]).astype(np.float32)
+        return features

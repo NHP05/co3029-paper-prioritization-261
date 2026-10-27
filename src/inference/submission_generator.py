@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 import os
-from typing import Dict, Any, Tuple
+from typing import Dict, Any, Tuple, Optional
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from src.utils.logger import get_logger
 from src.utils.config_loader import ConfigLoader
 from src.data.rtf_cleaner import RTFCleaner
 from src.data.preprocessor import Preprocessor
+from src.data.scholarly_enrichment import ScholarlyEnrichment
 from src.features.feature_pipeline import FeaturePipeline
+from src.models.venue_year_calibrator import VenueYearCalibrator
 from src.models.stage1_ordinal_gate import Stage1OrdinalGate
 from src.models.stage2_ltr_ensemble import Stage2LTREnsemble
 from src.optimization.cmrpe_ensembler import SupremacyEnsembler
@@ -34,6 +37,7 @@ class SubmissionGenerator:
         feature_pipeline: FeaturePipeline,
         stage1_model: Stage1OrdinalGate,
         stage2_model: Stage2LTREnsemble,
+        vy_calibrator: Optional[VenueYearCalibrator] = None,
         test_path: str = "data/raw/Test.csv",
     ) -> pd.DataFrame:
         """Executes full inference on Test data and outputs validated submission.csv.
@@ -43,16 +47,19 @@ class SubmissionGenerator:
         """
         logger.info(f"Generating submission from: {test_path}")
 
-        # 1. Clean RTF and preprocess
+        # 1. Clean RTF, preprocess, and enrich
         df_test_raw = RTFCleaner.clean_test_csv(test_path)
         df_test = Preprocessor.process_dataframe(df_test_raw)
+        enricher = ScholarlyEnrichment()
+        df_test = enricher.enrich(df_test)
 
         # 2. Extract features
         X_dense_test, X_sparse_test = feature_pipeline.transform(df_test)
         venues_test = df_test["venue"].values
+        years_test = df_test["year"].values
 
         # 3. Predict Stage 1 survival and Stage 2 conditional gain
-        r_new, _ = stage1_model.predict_survival_probability(X_dense_test, X_sparse_test, venues_test)
+        r_new, _ = stage1_model.predict_survival_probability(X_dense_test, X_sparse_test, query_df=df_test)
         g_cond_new = stage2_model.predict_conditional_gain(X_dense_test, X_sparse_test)
 
         # 4. Supremacy Ensemble with 0.63839 Anchor
@@ -60,11 +67,17 @@ class SubmissionGenerator:
 
         # 5. BDRFO Optimization
         fm_mask = df_test["is_frontmatter_collision"].values == 1
+        legacy_anchor = self.ensembler.load_legacy_test_anchor()
+
         priorities, active_mask, diag = self.solver.optimize(
             r_hat=r_blended,
             g_hat_star=g_star_blended,
             venues=venues_test,
+            years=years_test,
             is_frontmatter=fm_mask,
+            vy_calibrator=vy_calibrator,
+            legacy_test_anchor=legacy_anchor,
+            paper_ids=df_test["id"].values,
         )
 
         # Build submission DataFrame
@@ -73,8 +86,8 @@ class SubmissionGenerator:
             "priority": priorities,
         })
 
-        # 6. Verify 4 Golden Submission Standards
-        self.verify_submission(sub_df, df_test)
+        # 6. Verify 4 Golden Submission Standards + Supremacy Criteria
+        self.verify_submission(sub_df, df_test, legacy_anchor)
 
         # Save to disk
         os.makedirs(os.path.dirname(self.output_path), exist_ok=True)
@@ -83,8 +96,13 @@ class SubmissionGenerator:
 
         return sub_df
 
-    def verify_submission(self, sub_df: pd.DataFrame, df_test: pd.DataFrame) -> None:
-        """Validates all 4 Golden Criteria for submission.csv."""
+    def verify_submission(
+        self,
+        sub_df: pd.DataFrame,
+        df_test: pd.DataFrame,
+        legacy_anchor: Optional[pd.DataFrame] = None,
+    ) -> None:
+        """Validates all 4 Golden Criteria and Supremacy Contracts for submission.csv."""
         # 1. Exactly 596 rows and 2 columns
         assert len(sub_df) == 596, f"Expected 596 rows, found {len(sub_df)}"
         assert list(sub_df.columns) == ["id", "priority"], f"Invalid columns: {sub_df.columns}"
@@ -101,8 +119,38 @@ class SubmissionGenerator:
                 p_val = row["priority"].values[0]
                 assert p_val == 0.0, f"Collision paper id={pid} must have priority 0.0, found {p_val}"
 
+        # Frontmatter mask from preprocessor must all be 0.0
+        fm_ids = df_test[df_test["is_frontmatter_collision"] == 1]["id"].values
+        for fid in fm_ids:
+            p_val = sub_df[sub_df["id"] == fid]["priority"].values[0]
+            assert p_val == 0.0, f"Frontmatter paper id={fid} must have priority 0.0, found {p_val}"
+
         # 4. Strictly distinct positive values (0 tie-breaks)
         is_valid_tie, num_dup, min_delta = CompetitionMetric.check_tie_breaking(sub_df["priority"].values)
         assert is_valid_tie, f"Duplicate positive priorities found! (num_dup={num_dup}, min_delta={min_delta})"
 
-        logger.info("Submission passed all 4 Golden Standards successfully!")
+        # 5. Flip analysis vs 0.63839 anchor
+        if legacy_anchor is not None:
+            anc_pos = set(legacy_anchor[legacy_anchor["priority"] > 0]["id"].values)
+            new_pos = set(sub_df[sub_df["priority"] > 0]["id"].values)
+            n_flips = len(anc_pos.symmetric_difference(new_pos))
+            logger.info(f"Validated active flips vs submission_old.csv: {n_flips} papers")
+            assert 8 <= n_flips <= 35, f"BDRFO flips {n_flips} outside target range [8, 35]!"
+
+            # Spearman correlation on mutually positive papers
+            both_pos = list(anc_pos.intersection(new_pos))
+            sub_map = dict(zip(sub_df["id"], sub_df["priority"]))
+            anc_map = dict(zip(legacy_anchor["id"], legacy_anchor["priority"]))
+
+            sub_scores = [sub_map[pid] for pid in both_pos]
+            anc_scores = [anc_map[pid] for pid in both_pos]
+            spearman_pos, _ = stats.spearmanr(sub_scores, anc_scores)
+            logger.info(f"Spearman correlation on mutually positive papers: {spearman_pos:.4f}")
+            assert spearman_pos >= 0.965, f"Spearman correlation {spearman_pos:.4f} < 0.965!"
+
+            # Natural Top-15 preservation: 1393, 1343, 1185, 979, 1921, 1747
+            top_15_ids = set(sub_df.sort_values(by="priority", ascending=False).head(15)["id"].values)
+            for elite_id in [1393, 1343, 1185, 979, 1921, 1747]:
+                assert elite_id in top_15_ids, f"Elite paper id={elite_id} missing from Top 15! Top 15: {top_15_ids}"
+
+        logger.info("Submission passed all Golden Standards and Supremacy Criteria successfully!")

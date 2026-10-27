@@ -1,4 +1,4 @@
-"""End-to-end Feature Pipeline coordinating sparse and dense representations."""
+"""End-to-end Feature Pipeline coordinating transductive unsupervised and fold-supervised features."""
 
 from __future__ import annotations
 from typing import Dict, Any, Tuple
@@ -19,18 +19,17 @@ logger = get_logger(__name__)
 
 
 class FeaturePipeline:
-    """Coordinates multi-modal feature extraction across all Method 3 representations."""
+    """Coordinates multi-modal feature extraction with strict zero-leakage out-of-fold guarantees."""
 
     def __init__(self) -> None:
         self.tfidf_miner = SparseOrthoTFIDF()
         self.supcon_embedder = OrdinalSupConEmbedder()
-        self.vmf_miner_16 = VonMisesFisherClustering(n_clusters=16)
-        self.vmf_miner_32 = VonMisesFisherClustering(n_clusters=32)
+        self.vmf_miner = VonMisesFisherClustering(n_clusters=16)
         self.itemset_miner = ClosedItemsetMiner()
         self.ralp_miner = HeteroGraphRALP()
         self.session_miner = SessionSequenceMiner()
         self.citation_miner = CitationGraphMiner()
-        self.is_fitted = False
+        self.is_unsupervised_fitted = False
 
     def _extract_tabular_basics(self, df: pd.DataFrame) -> np.ndarray:
         """Extracts basic numerical and categorical metadata signals."""
@@ -81,91 +80,117 @@ class FeaturePipeline:
             is_survey,
             is_theory,
         ])
-        return features
+        return features.astype(np.float32)
 
-    def fit_transform(self, train_df: pd.DataFrame) -> Tuple[np.ndarray, sparse.csr_matrix]:
-        """Fits all feature miners on train_df and returns dense features and sparse matrix."""
-        logger.info(f"Fitting FeaturePipeline on {len(train_df)} training samples...")
-        labels = train_df["Label"].values if "Label" in train_df.columns else None
+    def fit_unsupervised(self, all_papers_df: pd.DataFrame) -> Tuple[sparse.csr_matrix, np.ndarray]:
+        """Fits unsupervised representations across all available papers (Train + Test)."""
+        logger.info(f"Fitting unsupervised pipeline on {len(all_papers_df)} total papers...")
 
-        # 1. TF-IDF & SVD
-        X_sparse, X_svd, polarity = self.tfidf_miner.fit_transform(train_df)
+        # 1. 42K+ sparse multi-modal TF-IDF and whitened SVD
+        X_sp, X_svd, polarity = self.tfidf_miner.fit_transform(all_papers_df)
 
-        # 2. Spherical Embeddings
-        Z_spherical = self.supcon_embedder.fit_transform(X_svd, labels=labels)
+        # 2. Build transductive graph bipartite structure
+        self.ralp_miner.build_transductive_graph(all_papers_df)
 
-        # 3. movMF Clustering
-        self.vmf_miner_16.fit(Z_spherical, y=labels)
-        vmf_feats_16 = self.vmf_miner_16.extract_features(Z_spherical)
+        self.is_unsupervised_fitted = True
+        logger.info(f"Unsupervised representations ready: Sparse {X_sp.shape}, SVD {X_svd.shape}")
+        return X_sp, X_svd
 
-        self.vmf_miner_32.fit(Z_spherical, y=labels)
-        vmf_feats_32 = self.vmf_miner_32.extract_features(Z_spherical)
+    def fit_fold_supervised(
+        self,
+        train_df: pd.DataFrame,
+        X_sp_train: sparse.csr_matrix,
+        X_svd_train: np.ndarray,
+        sample_weights: np.ndarray | None = None,
+    ) -> None:
+        """Fits fold-supervised miners strictly using only the training split."""
+        y_train = train_df["Label"].values.astype(float)
 
-        # 4. Itemset Mining
-        self.itemset_miner.fit(train_df)
-        itemset_feats = self.itemset_miner.extract_features(train_df)
+        # 1. Multi-alpha stackers on 42K sparse TF-IDF
+        self.tfidf_miner.fit_fold_stackers(X_sp_train, y_train, sample_weights)
 
-        # 5. RALP Graph Mining
-        self.ralp_miner.fit(train_df)
-        ralp_feats = self.ralp_miner.extract_features(train_df)
+        # 2. Set training labels on transductive graph & run propagation
+        self.ralp_miner.set_fold_training_labels(train_df)
+        self.current_prop_results = self.ralp_miner.run_transductive_propagation()
 
-        # 6. Session Sequence Mining
+        # 3. Proceedings session sequence miner
         self.session_miner.fit(train_df)
-        session_feats = self.session_miner.extract_features(train_df, embeddings=Z_spherical)
 
-        # 7. Citation Mining
+        # 4. Closed itemset miner
+        self.itemset_miner.fit(train_df)
+
+        # 5. Von Mises-Fisher spherical clustering
+        self.vmf_miner.fit(X_svd_train, y=y_train)
+
+        # 6. Citation graph miner
         self.citation_miner.fit(train_df)
-        citation_feats = self.citation_miner.extract_features(train_df)
 
-        # 8. Basic Tabular
-        tabular_feats = self._extract_tabular_basics(train_df)
+    def extract_fold_features(
+        self,
+        query_df: pd.DataFrame,
+        X_sp_query: sparse.csr_matrix,
+        X_svd_query: np.ndarray,
+    ) -> Tuple[np.ndarray, sparse.csr_matrix]:
+        """Extracts dense feature representations for query fold using fitted fold miners."""
+        # 1. Tabular basics
+        f_basics = self._extract_tabular_basics(query_df)
 
-        # Combine all dense features
-        X_dense = np.column_stack([
-            tabular_feats,
-            polarity.values[:, None],
-            X_svd,
-            Z_spherical,
-            vmf_feats_16,
-            vmf_feats_32,
-            itemset_feats,
-            ralp_feats,
-            session_feats,
-            citation_feats,
+        # 2. SVD components
+        f_svd = X_svd_query
+
+        # 3. Multi-alpha stackers from 42K sparse TF-IDF
+        f_stackers = self.tfidf_miner.predict_fold_stackers(X_sp_query)
+
+        # 4. Transductive RALP graph features
+        f_ralp = self.ralp_miner.extract_features(query_df, self.current_prop_results)
+
+        # 5. Proceedings session sequence features
+        f_session = self.session_miner.extract_features(query_df)
+
+        # 6. Closed itemset features
+        f_itemsets = self.itemset_miner.extract_features(query_df)
+
+        # 7. vMF spherical clustering features
+        f_vmf = self.vmf_miner.extract_features(X_svd_query)
+
+        # 8. Citation graph features
+        f_citation = self.citation_miner.extract_features(query_df)
+
+        # 9. Keyword polarity
+        f_polarity = query_df["title"].apply(SparseOrthoTFIDF.compute_keyword_polarity).values[:, None]
+
+        dense_features = np.column_stack([
+            f_basics,
+            f_svd,
+            f_stackers,
+            f_ralp,
+            f_session,
+            f_itemsets,
+            f_vmf,
+            f_citation,
+            f_polarity,
         ]).astype(np.float32)
 
-        self.is_fitted = True
-        logger.info(f"Feature extraction complete: Dense shape={X_dense.shape}, Sparse shape={X_sparse.shape}")
-        return X_dense, X_sparse
+        return dense_features, X_sp_query
 
-    def transform(self, df: pd.DataFrame) -> Tuple[np.ndarray, sparse.csr_matrix]:
-        """Transforms query DataFrame using fitted pipeline."""
-        if not self.is_fitted:
-            raise ValueError("FeaturePipeline is not fitted.")
+    def fit_transform(
+        self,
+        df_train: pd.DataFrame,
+        all_papers_df: pd.DataFrame | None = None,
+        sample_weights: np.ndarray | None = None,
+    ) -> Tuple[np.ndarray, sparse.csr_matrix]:
+        """Convenience method fitting pipeline on training data and returning dense + sparse matrices."""
+        if all_papers_df is None:
+            all_papers_df = df_train
+        X_sp_all, X_svd_all = self.fit_unsupervised(all_papers_df)
+        N_train = len(df_train)
+        X_sp_train = X_sp_all[:N_train]
+        X_svd_train = X_svd_all[:N_train]
+        self.fit_fold_supervised(df_train, X_sp_train, X_svd_train, sample_weights=sample_weights)
+        return self.extract_fold_features(df_train, X_sp_train, X_svd_train)
 
-        X_sparse, X_svd, polarity = self.tfidf_miner.transform(df)
-        Z_spherical = self.supcon_embedder.transform(X_svd)
+    def transform(self, df_query: pd.DataFrame) -> Tuple[np.ndarray, sparse.csr_matrix]:
+        """Extracts features for query data (e.g. Test) using fitted pipeline."""
+        X_sp_query, X_svd_query, _ = self.tfidf_miner.transform(df_query)
+        return self.extract_fold_features(df_query, X_sp_query, X_svd_query)
 
-        vmf_feats_16 = self.vmf_miner_16.extract_features(Z_spherical)
-        vmf_feats_32 = self.vmf_miner_32.extract_features(Z_spherical)
-
-        itemset_feats = self.itemset_miner.extract_features(df)
-        ralp_feats = self.ralp_miner.extract_features(df)
-        session_feats = self.session_miner.extract_features(df, embeddings=Z_spherical)
-        citation_feats = self.citation_miner.extract_features(df)
-        tabular_feats = self._extract_tabular_basics(df)
-
-        X_dense = np.column_stack([
-            tabular_feats,
-            polarity.values[:, None],
-            X_svd,
-            Z_spherical,
-            vmf_feats_16,
-            vmf_feats_32,
-            itemset_feats,
-            ralp_feats,
-            session_feats,
-            citation_feats,
-        ]).astype(np.float32)
-
-        return X_dense, X_sparse

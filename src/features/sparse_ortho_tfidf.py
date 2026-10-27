@@ -1,4 +1,4 @@
-"""Sparse Multi-Modal TF-IDF and SVD representations with linear projections."""
+"""Sparse Multi-Modal TF-IDF (42K+ dimensions) with Multi-Alpha Ridge and Logistic Stackers."""
 
 from __future__ import annotations
 import re
@@ -33,26 +33,43 @@ NEGATIVE_DOMAIN_KEYWORDS = [
 
 
 class SparseOrthoTFIDF:
-    """Extracts ~40,000+ dimensional sparse TF-IDF and dense projections."""
+    """Extracts 42,000+ dimensional sparse TF-IDF and Out-of-Fold linear stackers."""
 
     def __init__(self) -> None:
         cfg = ConfigLoader.get_feature_config()
         self.tfidf_cfg = cfg.get("tfidf", {})
         self.svd_cfg = cfg.get("svd", {})
 
+        # 1. Word n-grams
         self.word_vec = TfidfVectorizer(
-            ngram_range=tuple(self.tfidf_cfg.get("word_ngram_range", [1, 3])),
-            min_df=self.tfidf_cfg.get("word_min_df", 2),
-            max_features=self.tfidf_cfg.get("word_max_features", 25000),
-            sublinear_tf=self.tfidf_cfg.get("sublinear_tf", True),
+            ngram_range=(1, 3),
+            min_df=2,
+            max_features=18000,
+            sublinear_tf=True,
         )
 
+        # 2. Char-wb n-grams
         self.char_vec = TfidfVectorizer(
-            ngram_range=tuple(self.tfidf_cfg.get("char_ngram_range", [3, 5])),
+            ngram_range=(3, 5),
             analyzer="char_wb",
-            min_df=self.tfidf_cfg.get("char_min_df", 3),
-            max_features=self.tfidf_cfg.get("char_max_features", 18000),
-            sublinear_tf=self.tfidf_cfg.get("sublinear_tf", True),
+            min_df=2,
+            max_features=16000,
+            sublinear_tf=True,
+        )
+
+        # 3. Venue-conditioned word tokens
+        self.venue_word_vec = TfidfVectorizer(
+            ngram_range=(1, 2),
+            min_df=2,
+            max_features=8000,
+            sublinear_tf=True,
+        )
+
+        # 4. Author tokens
+        self.author_vec = TfidfVectorizer(
+            token_pattern=r"(?u)\b[\w-]+\b",
+            min_df=1,
+            max_features=6000,
         )
 
         self.svd = TruncatedSVD(
@@ -60,6 +77,9 @@ class SparseOrthoTFIDF:
             random_state=self.svd_cfg.get("random_state", 42),
         )
 
+        # Multi-alpha stackers
+        self.alphas = [0.3, 1.0, 3.0, 10.0]
+        self.stacker_models: Dict[str, Any] = {}
         self.is_fitted = False
 
     @staticmethod
@@ -70,59 +90,121 @@ class SparseOrthoTFIDF:
         neg_hits = sum(1 for kw in NEGATIVE_DOMAIN_KEYWORDS if kw in t_lower)
         return float(pos_hits - 1.5 * neg_hits)
 
-    def _prepare_corpus(self, df: pd.DataFrame) -> Tuple[List[str], List[str]]:
-        """Prepares text with venue and author interactions."""
+    def _prepare_corpora(self, df: pd.DataFrame) -> Tuple[List[str], List[str], List[str], List[str]]:
+        """Prepares text streams for the 4 sparse sub-matrices."""
         word_corpus = []
         char_corpus = []
+        venue_corpus = []
+        author_corpus = []
 
         for _, row in df.iterrows():
             title = str(row.get("title", ""))
-            venue = str(row.get("venue", ""))
+            venue = str(row.get("venue", "")).lower()
             authors = str(row.get("authors", ""))
             role = str(row.get("paper_role", "THEORY_ALGO"))
 
-            # Token interactions
-            venue_tokens = f"__VENUE_{venue}__ __ROLE_{role}__"
-            author_tokens = " ".join([f"__AUTH_{a.strip().replace(' ', '_')}__" for a in authors.split(",")[:4] if a.strip()])
-
-            full_text = f"{title} {venue_tokens} {author_tokens}"
-            word_corpus.append(full_text)
+            word_corpus.append(f"{title} __ROLE_{role}__")
             char_corpus.append(title)
+            venue_corpus.append(f"{venue}__{title}")
 
-        return word_corpus, char_corpus
+            author_tokens = " ".join([f"auth__{a.strip().replace(' ', '_')}" for a in authors.split(",")[:4] if a.strip()])
+            author_corpus.append(author_tokens if author_tokens else "unknown_author")
 
-    def fit_transform(self, df: pd.DataFrame) -> Tuple[sparse.csr_matrix, np.ndarray, pd.Series]:
-        """Fits vectorizers and transforms DataFrame to sparse matrix and SVD components."""
-        word_corpus, char_corpus = self._prepare_corpus(df)
+        return word_corpus, char_corpus, venue_corpus, author_corpus
 
-        X_word = self.word_vec.fit_transform(word_corpus)
-        X_char = self.char_vec.fit_transform(char_corpus)
+    def fit_transform(self, all_df: pd.DataFrame) -> Tuple[sparse.csr_matrix, np.ndarray, pd.Series]:
+        """Fits vocabulary vectorizers on all_df (Train + Test unsupervised) and extracts 42K+ sparse matrix."""
+        words, chars, venues, authors = self._prepare_corpora(all_df)
 
-        X_sparse = sparse.hstack([X_word, X_char], format="csr")
-        logger.info(f"Built sparse TF-IDF matrix: shape={X_sparse.shape} (dim={X_sparse.shape[1]})")
+        X_word = self.word_vec.fit_transform(words)
+        X_char = self.char_vec.fit_transform(chars)
+        X_venue = self.venue_word_vec.fit_transform(venues)
+        X_auth = self.author_vec.fit_transform(authors)
+
+        X_sparse = sparse.hstack([X_word, X_char, X_venue, X_auth], format="csr")
+        logger.info(f"Built 42K+ sparse TF-IDF matrix: shape={X_sparse.shape} (dim={X_sparse.shape[1]})")
 
         X_svd = self.svd.fit_transform(X_sparse)
-        # Whitening
         std_svd = np.std(X_svd, axis=0, keepdims=True) + 1e-8
         X_svd = X_svd / std_svd
 
-        polarity = df["title"].apply(self.compute_keyword_polarity)
+        polarity = all_df["title"].apply(self.compute_keyword_polarity)
         self.is_fitted = True
         return X_sparse, X_svd, polarity
 
     def transform(self, df: pd.DataFrame) -> Tuple[sparse.csr_matrix, np.ndarray, pd.Series]:
-        """Transforms DataFrame to sparse matrix and SVD components using fitted vectorizers."""
+        """Transforms query dataframe using fitted vocabulary."""
         if not self.is_fitted:
-            raise ValueError("SparseOrthoTFIDF is not fitted yet.")
+            raise ValueError("SparseOrthoTFIDF is not fitted.")
 
-        word_corpus, char_corpus = self._prepare_corpus(df)
-        X_word = self.word_vec.transform(word_corpus)
-        X_char = self.char_vec.transform(char_corpus)
+        words, chars, venues, authors = self._prepare_corpora(df)
 
-        X_sparse = sparse.hstack([X_word, X_char], format="csr")
+        X_word = self.word_vec.transform(words)
+        X_char = self.char_vec.transform(chars)
+        X_venue = self.venue_word_vec.transform(venues)
+        X_auth = self.author_vec.transform(authors)
+
+        X_sparse = sparse.hstack([X_word, X_char, X_venue, X_auth], format="csr")
         X_svd = self.svd.transform(X_sparse)
         std_svd = np.std(X_svd, axis=0, keepdims=True) + 1e-8
         X_svd = X_svd / std_svd
 
         polarity = df["title"].apply(self.compute_keyword_polarity)
         return X_sparse, X_svd, polarity
+
+    def fit_fold_stackers(
+        self,
+        X_sp_train: sparse.csr_matrix,
+        y_train: np.ndarray,
+        sample_weights: np.ndarray | None = None,
+    ) -> None:
+        """Trains multi-alpha linear stackers strictly on the training fold."""
+        self.stacker_models.clear()
+
+        # Targets:
+        targets = {
+            "p_ge_2": (y_train >= 2).astype(int),
+            "p_ge_3": (y_train >= 3).astype(int),
+            "p_ge_4": (y_train >= 4).astype(int),
+            "p_eq_5": (y_train == 5).astype(int),
+        }
+
+        # 1. Logistic classifiers across alphas for discrete targets
+        for tgt_name, y_bin in targets.items():
+            for alpha in self.alphas:
+                c_val = 1.0 / alpha
+                clf = LogisticRegression(C=c_val, max_iter=200, solver="lbfgs", random_state=42)
+                clf.fit(X_sp_train, y_bin, sample_weight=sample_weights)
+                self.stacker_models[f"logistic_{tgt_name}_{alpha}"] = clf
+
+        # 2. Ridge regressors for exponential utility 2^{y-1}
+        util_target = (2.0 ** (y_train - 1.0)) / 16.0
+        for alpha in self.alphas:
+            ridge = Ridge(alpha=alpha * 10.0, random_state=42)
+            ridge.fit(X_sp_train, util_target, sample_weight=sample_weights)
+            self.stacker_models[f"ridge_util_{alpha}"] = ridge
+
+    def predict_fold_stackers(self, X_sp_query: sparse.csr_matrix) -> np.ndarray:
+        """Predicts stacked feature representations for query fold."""
+        features_list = []
+
+        # Predict logistic probabilities
+        for tgt_name in ["p_ge_2", "p_ge_3", "p_ge_4", "p_eq_5"]:
+            for alpha in self.alphas:
+                clf = self.stacker_models.get(f"logistic_{tgt_name}_{alpha}")
+                if clf is not None:
+                    p = clf.predict_proba(X_sp_query)[:, 1]
+                    features_list.append(p)
+
+        # Predict ridge utilities
+        for alpha in self.alphas:
+            ridge = self.stacker_models.get(f"ridge_util_{alpha}")
+            if ridge is not None:
+                u = ridge.predict(X_sp_query)
+                features_list.append(u)
+
+        if not features_list:
+            return np.zeros((X_sp_query.shape[0], 0), dtype=np.float32)
+
+        stack_matrix = np.column_stack(features_list).astype(np.float32)
+        return stack_matrix

@@ -1,4 +1,4 @@
-"""Stage 1 Cumulative Ordinal Gatekeeper with Multi-Modal Ensemble."""
+"""Stage 1 Cumulative Ordinal Gatekeeper with Multi-Modal Ensemble and (Venue, Year) Calibration."""
 
 from __future__ import annotations
 from typing import Dict, Any, List, Tuple
@@ -11,13 +11,13 @@ from sklearn.preprocessing import MaxAbsScaler
 
 from src.utils.logger import get_logger
 from src.utils.config_loader import ConfigLoader
-from src.models.venn_abers_calibrator import VennAbersCalibrator
+from src.models.venue_year_calibrator import VenueYearCalibrator
 
 logger = get_logger(__name__)
 
 
 class Stage1OrdinalGate:
-    """Cumulative 4-threshold ordinal gate predicting survival probability r_hat = P(y >= 2)."""
+    """Cumulative 4-threshold ordinal gate predicting calibrated survival probability r_hat = P(y >= 2)."""
 
     def __init__(self) -> None:
         cfg = ConfigLoader.get_stage1_config()
@@ -28,7 +28,7 @@ class Stage1OrdinalGate:
         self.lgbm_models: Dict[int, LGBMClassifier] = {}
         self.linear_models: Dict[int, LogisticRegression] = {}
         self.scaler = MaxAbsScaler()
-        self.calibrator = VennAbersCalibrator(brier_guard=True)
+        self.vy_calibrator = VenueYearCalibrator(m0=8.0)
         self.is_fitted = False
 
     def fit(
@@ -36,13 +36,16 @@ class Stage1OrdinalGate:
         X_dense: np.ndarray,
         X_sparse: sparse.csr_matrix,
         y: np.ndarray,
-        venues: np.ndarray,
+        train_df: pd.DataFrame,
         sample_weights: np.ndarray | None = None,
     ) -> "Stage1OrdinalGate":
-        """Fits binary classifiers for each ordinal threshold k in {1, 2, 3, 4}."""
-        logger.info(f"Training Stage 1 Ordinal Gate across {len(self.thresholds)} thresholds...")
+        """Fits binary classifiers for each ordinal threshold k in {1, 2, 3, 4} strictly on fold training data."""
+        logger.info(f"Training Stage 1 Ordinal Gate across {len(self.thresholds)} thresholds on {len(y)} samples...")
 
-        # Scale dense features to [-1, 1] so logistic regression converges rapidly
+        # 1. Fit hierarchical (venue, year) calibrator on fold training data
+        self.vy_calibrator.fit(train_df)
+
+        # 2. Scale dense features to [-1, 1] so logistic regression converges rapidly
         X_dense_scaled = self.scaler.fit_transform(X_dense)
         X_dense_sparse = sparse.csr_matrix(X_dense_scaled)
         X_full = sparse.hstack([X_sparse, X_dense_sparse], format="csr")
@@ -50,9 +53,8 @@ class Stage1OrdinalGate:
         for k in self.thresholds:
             z_k = (y > k).astype(int)
             pos_ratio = float(np.mean(z_k))
-            logger.info(f"Threshold k={k}: positive ratio={pos_ratio:.3f}")
 
-            # 1. LightGBM on dense features
+            # LightGBM on dense features
             lgbm = LGBMClassifier(
                 n_estimators=self.lgbm_params.get("n_estimators", 350),
                 learning_rate=self.lgbm_params.get("learning_rate", 0.035),
@@ -67,15 +69,10 @@ class Stage1OrdinalGate:
             lgbm.fit(X_dense, z_k, sample_weight=sample_weights)
             self.lgbm_models[k] = lgbm
 
-            # 2. Logistic Regression on full sparse + scaled dense
+            # Logistic Regression on full sparse + scaled dense
             lr = LogisticRegression(C=1.0, max_iter=300, solver="lbfgs", random_state=42)
             lr.fit(X_full, z_k, sample_weight=sample_weights)
             self.linear_models[k] = lr
-
-        # Fit calibrator on raw P(y > 1) = P(y >= 2)
-        raw_r = self.predict_raw_cumulative(X_dense, X_sparse)[1]  # k=1 gives P(y > 1) = P(y >= 2)
-        y_surv = (y >= 2).astype(float)
-        self.calibrator.fit(raw_r, y_surv, venues)
 
         self.is_fitted = True
         return self
@@ -102,9 +99,14 @@ class Stage1OrdinalGate:
         self,
         X_dense: np.ndarray,
         X_sparse: sparse.csr_matrix,
-        venues: np.ndarray,
+        query_df: pd.DataFrame,
     ) -> Tuple[np.ndarray, np.ndarray]:
         """Predicts survival probability r_hat = P(y >= 2) and full 5-class distribution.
+
+        Args:
+            X_dense: Dense feature matrix.
+            X_sparse: Sparse feature matrix.
+            query_df: DataFrame containing query metadata (venue, year, is_frontmatter_collision).
 
         Returns:
             Tuple of (r_hat_calibrated, probs_5class).
@@ -119,8 +121,18 @@ class Stage1OrdinalGate:
 
         # Raw survival probability is P(y > 1) = P(y >= 2)
         raw_r = p1
-        # Apply regularized venue-conditioned calibration
-        r_cal = self.calibrator.calibrate(raw_r, venues)
+
+        # Apply (venue, year) empirical Bayes calibration
+        venues = query_df["venue"].values
+        years = query_df["year"].values
+        is_frontmatter = query_df.get("is_frontmatter_collision", pd.Series(0, index=query_df.index)).values == 1
+
+        r_cal = self.vy_calibrator.calibrate_probabilities(
+            raw_probs=raw_r,
+            venues=venues,
+            years=years,
+            is_frontmatter=is_frontmatter,
+        )
 
         # 5-class posterior distribution
         N = len(X_dense)
