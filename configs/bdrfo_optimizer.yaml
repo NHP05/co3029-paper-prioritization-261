@@ -1,0 +1,29 @@
+solver:
+  max_iterations: 30
+  tolerance: 1e-6
+  min_tie_break_delta: 0.0001
+  priority_range: [1.0, 10.0]
+  remove_static_venue_penalty: true
+
+soft_venue_box_constraints:
+  cav:
+    min_zero_rate: 0.410
+    max_zero_rate: 0.465
+  lics:
+    min_zero_rate: 0.440
+    max_zero_rate: 0.490
+  kr:
+    min_zero_rate: 0.200
+    max_zero_rate: 0.275
+  lpnmr:
+    min_zero_rate: 0.135
+    max_zero_rate: 0.195
+  global_active:
+    min_active: 356
+    max_active: 372
+
+supremacy_ensemble:
+  enabled: true
+  min_anchor_weight: 0.15
+  max_anchor_weight: 0.50
+  optimize_objective: "harmonic_oof"

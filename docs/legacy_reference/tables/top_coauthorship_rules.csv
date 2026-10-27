@@ -1,0 +1,26 @@
+itemset,size,support_count,conf_read_y_ge_2,conf_core_y_ge_4,mean_label,lift_read
+clark barrett & guy katz & kyle julian,3,3,0.8391,0.6694,3.6748,1.3153
+agostino dovier & andrea formisano & talissa dreossi,3,2,0.8025,0.5943,3.6009,1.258
+gopal gupta & joaquin arias & manuel carro,3,2,0.8025,0.5943,3.6009,1.258
+gopal gupta & joaquin arias & zhuo chen,3,2,0.8025,0.5943,3.6009,1.258
+gopal gupta & manuel carro & zhuo chen,3,2,0.8025,0.5943,3.6009,1.258
+joaquin arias & manuel carro & zhuo chen,3,2,0.8025,0.5943,3.6009,1.258
+ly ly trieu & marcello balduccini & tran cao son,3,2,0.8025,0.5943,3.6009,1.258
+alexey ignatiev & joao marques-silva & xuanxiang huang,3,2,0.8025,0.5943,3.6009,1.258
+alexey ignatiev & joao marques-silva & yacine izza,3,2,0.8025,0.5943,3.6009,1.258
+alexey ignatiev & xuanxiang huang & yacine izza,3,2,0.8025,0.5943,3.6009,1.258
+joao marques-silva & xuanxiang huang & yacine izza,3,2,0.8025,0.5943,3.6009,1.258
+clark barrett & david l dill & guy katz,3,2,0.8025,0.5943,3.6009,1.258
+clark barrett & david l dill & kyle julian,3,2,0.8025,0.5943,3.6009,1.258
+clark barrett & david l dill & mykel j kochenderfer,3,2,0.8025,0.5943,3.6009,1.258
+clark barrett & guy katz & mykel j kochenderfer,3,2,0.8025,0.5943,3.6009,1.258
+clark barrett & kyle julian & mykel j kochenderfer,3,2,0.8025,0.5943,3.6009,1.258
+david l dill & guy katz & kyle julian,3,2,0.8025,0.5943,3.6009,1.258
+david l dill & guy katz & mykel j kochenderfer,3,2,0.8025,0.5943,3.6009,1.258
+david l dill & kyle julian & mykel j kochenderfer,3,2,0.8025,0.5943,3.6009,1.258
+guy katz & kyle julian & mykel j kochenderfer,3,2,0.8025,0.5943,3.6009,1.258
+enrico pontelli & marcello balduccini & michael gelfond,3,3,0.8391,0.4842,3.4896,1.3153
+enrico pontelli & marcello balduccini & tran cao son,3,3,0.8391,0.4842,3.4896,1.3153
+enrico pontelli & michael gelfond & tran cao son,3,3,0.8391,0.4842,3.4896,1.3153
+marcello balduccini & michael gelfond & tran cao son,3,3,0.8391,0.4842,3.4896,1.3153
+carmine dodaro & francesco ricca & giuseppe mazzotta,3,2,0.8025,0.5943,3.3737,1.258

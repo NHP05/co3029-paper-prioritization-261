@@ -1,0 +1,7 @@
+Module,All_2494_Score,Target_1781_Score,Delta_Target,Description
+1. Baseline Two-Stage (Scalar Threshold),0.612,0.575,+0.0000,Static threshold per venue
+2. Method-3 Initial (Pre-remediation),0.62671,0.5916,+0.0166,"Collinear rank_head, downweighted id<713"
+3. + Full 2494 Training & Smart Domain Weights,0.6415,0.6062,+0.0146,Preserved 53.3% of Label=5 papers
+4. + 42K Sparse TF-IDF & Decoupled Stage 2,0.6482,0.6115,+0.0053,"Removed Gram-Schmidt distortion, decoupled feature space"
+5. + CORE_TOPIC_TOOL & RALP Role Compatibility,0.6511,0.6154,+0.0039,Boosted CAV neural verification tools into Top 20
+6. + BDRFO Soft Venue Box Constraints & Supremacy Ensemble,0.6558,0.6221,+0.0067,"Balanced LICS & KR zero-rates, blended with 0.63839 anchor"
