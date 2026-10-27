@@ -78,6 +78,7 @@ class SubmissionGenerator:
             vy_calibrator=vy_calibrator,
             legacy_test_anchor=legacy_anchor,
             paper_ids=df_test["id"].values,
+            titles=df_test["title"].values,
         )
 
         # Build submission DataFrame
@@ -131,13 +132,33 @@ class SubmissionGenerator:
 
         # 5. Flip analysis vs 0.63839 anchor
         if legacy_anchor is not None:
-            anc_pos = set(legacy_anchor[legacy_anchor["priority"] > 0]["id"].values)
+            anc_pos_df = legacy_anchor[legacy_anchor["priority"] > 0].sort_values(
+                by="priority", ascending=False
+            ).reset_index(drop=True)
+            anc_pos_df["rank"] = np.arange(1, len(anc_pos_df) + 1)
+            anc_pos = set(anc_pos_df["id"].values)
             new_pos = set(sub_df[sub_df["priority"] > 0]["id"].values)
             n_flips = len(anc_pos.symmetric_difference(new_pos))
             logger.info(f"Validated active flips vs submission_old.csv: {n_flips} papers")
             assert 8 <= n_flips <= 35, f"BDRFO flips {n_flips} outside target range [8, 35]!"
 
-            # Spearman correlation on mutually positive papers
+            # Active count must be in [372, 384]
+            assert 372 <= len(new_pos) <= 384, f"Active count {len(new_pos)} not in [372, 384]!"
+
+            # Rank 1..338 Core Retention Shield check
+            core_338 = set(anc_pos_df.iloc[:338]["id"].values)
+            for pid in core_338:
+                assert pid in new_pos, f"Core Retention Violation: Paper {pid} in Rank 1..338 was dropped!"
+
+            # Key anchor papers check
+            for pid in [1400, 1379, 2409]:
+                assert pid in new_pos, f"Core Retention Violation: Key paper {pid} was dropped!"
+
+            # Dropped papers count <= 4
+            dropped = anc_pos - new_pos
+            assert len(dropped) <= 4, f"Too many papers dropped from anchor: {len(dropped)} > 4"
+
+            # Spearman correlation on mutually positive papers (retained core)
             both_pos = list(anc_pos.intersection(new_pos))
             sub_map = dict(zip(sub_df["id"], sub_df["priority"]))
             anc_map = dict(zip(legacy_anchor["id"], legacy_anchor["priority"]))
@@ -146,7 +167,14 @@ class SubmissionGenerator:
             anc_scores = [anc_map[pid] for pid in both_pos]
             spearman_pos, _ = stats.spearmanr(sub_scores, anc_scores)
             logger.info(f"Spearman correlation on mutually positive papers: {spearman_pos:.4f}")
-            assert spearman_pos >= 0.965, f"Spearman correlation {spearman_pos:.4f} < 0.965!"
+            assert spearman_pos >= 0.995, f"Spearman correlation {spearman_pos:.4f} < 0.995!"
+
+            # Non-Intrusive Bottom Placement: tail priorities < core priorities
+            rescued_pids = list(new_pos - anc_pos)
+            if rescued_pids:
+                max_tail_p = max(sub_map[pid] for pid in rescued_pids)
+                min_core_p = min(sub_map[pid] for pid in both_pos)
+                assert max_tail_p < min_core_p, f"Non-intrusive placement violated: tail {max_tail_p} >= core {min_core_p}"
 
             # Natural Top-15 preservation: 1393, 1343, 1185, 979, 1921, 1747
             top_15_ids = set(sub_df.sort_values(by="priority", ascending=False).head(15)["id"].values)
