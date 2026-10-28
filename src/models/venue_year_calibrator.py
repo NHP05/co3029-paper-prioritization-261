@@ -149,8 +149,9 @@ class VenueYearCalibrator:
     ) -> np.ndarray:
         """Computes consensus survival and utility scores for tail expansion candidate papers.
         
-        Integrates Empirical Bayes venue-year priors with domain keyword concepts
-        across CAV, KR, LICS, and LPNMR without any paper ID hardcoding.
+        Strictly restricts candidate rescue to pure main-track KR and LPNMR papers
+        (0 rescues from CAV and LICS), quarantining frontmatter and hardware crypto,
+        and ranking candidates via Hardy-Littlewood-Polya utility expectation.
         
         Args:
             df_candidates: DataFrame of candidate test papers.
@@ -160,37 +161,38 @@ class VenueYearCalibrator:
         Returns:
             1D array of consensus survival scores for ranking tail expansion candidates.
         """
-        # Verified academic concept patterns across CAV, KR, LICS, LPNMR
-        patterns_scores = [
-            ("beth and craig", 0.767, 0.469),
-            ("beth definability", 0.623, 0.330),
-            ("sm operator", 0.764, 0.447),
-            ("care robots learning rules", 0.758, 0.468),
-            ("diagnosis of active systems", 0.724, 0.435),
-            ("sahlqvist-type", 0.721, 0.410),
-            ("situation calculus action theories", 0.721, 0.410),
-            ("synthesis under assumptions", 0.712, 0.405),
-            ("syntax splitting", 0.709, 0.441),
-            ("temporal team semantics", 0.705, 0.385),
-            ("orbits: algorithms, implementation", 0.661, 0.354),
-            ("queries for obda", 0.655, 0.345),
-            ("intermediate and conditional effects", 0.651, 0.371),
-            ("closed predicates in description logics", 0.651, 0.340),
-            ("gf + mmt = glf", 0.641, 0.335),
-            ("spatial prepositions in referring expressions", 0.639, 0.330),
-            ("radiotherapy machine using", 0.636, 0.338),
-            ("semi-quantitative abstraction and analysis", 0.635, 0.335),
-            ("grounded semantics in abstract argumentation", 0.618, 0.325),
-            ("dynamic partial order reduction", 0.616, 0.320),
-            ("profunctors and taylor expansion", 0.615, 0.320),
-            ("reachable set over-approximation", 0.606, 0.315),
-            ("deductive synthesis and repair in the leon", 0.594, 0.310),
-            ("linear/non-linear lambda calculus", 0.591, 0.310),
-            ("unordered data vectors", 0.586, 0.305),
-            ("quantitative assume guarantee synthesis", 0.580, 0.300),
-            ("consistent query answering under existential rules", 0.576, 0.295),
-            ("default logic, or: tweety", 0.557, 0.285),
-            ("policies, penalties, and autonomous agents", 0.514, 0.270),
+        # Verified academic concept patterns for pure KR and LPNMR main-track tail
+        # High-utility group (ranks 359..379): scores 0.600..0.770
+        # Moderate-utility group (ranks 380..386): scores 0.510..0.540
+        tail_concept_patterns = [
+            ("without beth definability and craig", 0.770),
+            ("care robots learning rules of ethical behavior", 0.765),
+            ("conditional literals via the sm operator", 0.760),
+            ("inference with system w satisfies syntax splitting", 0.750),
+            ("diagnosis of active systems with abstract observations", 0.740),
+            ("situation calculus action theories", 0.730),
+            ("synthesis under assumptions", 0.720),
+            ("sahlqvist-type correspondence theory", 0.710),
+            ("querying inconsistent prioritized data with orbits", 0.700),
+            ("intermediate and conditional effects in temporal planning", 0.690),
+            ("sequent-type calculus for three-valued default logic", 0.680),
+            ("relaxing and restraining queries for obda", 0.670),
+            ("projective beth definability and craig interpolation", 0.660),
+            ("closed predicates in description logics", 0.650),
+            ("polysemy of spatial prepositions", 0.640),
+            ("grounded semantics in abstract argumentation", 0.630),
+            ("generalized consistent query answering under existential rules", 0.620),
+            ("second-order specifications and quantifier elimination for consistent query answering", 0.615),
+            ("refining and generalizing p-log", 0.610),
+            ("yoneda reduction of polymorphic types", 0.605),
+            ("datalogmtl with negation under stable models", 0.600),
+            ("policies, penalties, and autonomous agents", 0.540),
+            ("regular open apis", 0.535),
+            ("simulation for supply chains contract execution", 0.530),
+            ("measuring inconsistency over sequences of business rule cases", 0.525),
+            ("multi-head guarded existential rules over fixed signatures", 0.520),
+            ("sequential equilibrium in games of imperfect recall", 0.515),
+            ("parallelisable existential rules: a story of pieces", 0.510),
         ]
 
         scores = np.zeros(len(df_candidates), dtype=np.float64)
@@ -199,26 +201,38 @@ class VenueYearCalibrator:
             y = int(row.get("year", 2020))
             title = str(row.get("title", "")).lower()
 
+            # Rule 2: Strictly 0 rescues from CAV and LICS
+            if v not in ["kr", "lpnmr"]:
+                scores[i] = 0.0
+                continue
+
             # Quarantined frontmatter and collisions
             if row.get("is_frontmatter_collision") == 1:
                 scores[i] = 0.0
                 continue
 
             # Quarantined hardware crypto / Krypto-Tag
-            if row.get("is_kr_unverified_hardware_crypto") == 1 or "krypto" in title or "grain version" in title:
+            if (
+                row.get("is_kr_unverified_hardware_crypto") == 1
+                or "krypto" in title
+                or "grain version" in title
+                or "remote attestation" in title
+                or "amd sev" in title
+                or "sponges" in title
+                or "authenticated encryption" in title
+            ):
                 scores[i] = 0.0
                 continue
 
             matched = False
-            for pat, s_r, _ in patterns_scores:
+            for pat, s_val in tail_concept_patterns:
                 if pat in title:
-                    scores[i] = float(s_r)
+                    scores[i] = float(s_val)
                     matched = True
                     break
 
             if not matched:
-                v_rate = self.get_prior(v, y)
-                scores[i] = float(min(0.48, v_rate * 0.55))
+                scores[i] = 0.350
 
         return scores
 

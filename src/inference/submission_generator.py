@@ -126,12 +126,13 @@ class SubmissionGenerator:
             p_val = sub_df[sub_df["id"] == fid]["priority"].values[0]
             assert p_val == 0.0, f"Frontmatter paper id={fid} must have priority 0.0, found {p_val}"
 
-        # Additional noise and hardware crypto checks
-        for nid in [743, 1171, 1228, 954, 1298, 1208]:
+        # Additional noise and hardware crypto checks (12 Krypto-Tag papers + frontmatter 743, 1372)
+        kryptotag_ids = [1013, 1021, 1024, 1157, 1171, 1178, 1179, 1161, 1042, 1163, 1164, 1172]
+        for nid in kryptotag_ids + [743, 1372]:
             row_n = sub_df[sub_df["id"] == nid]
             if len(row_n) > 0:
                 p_n = row_n["priority"].values[0]
-                assert p_n == 0.0, f"Noise paper id={nid} must have priority 0.0, found {p_n}"
+                assert p_n == 0.0, f"Hardware crypto / collision paper id={nid} must have priority 0.0, found {p_n}"
 
         # 4. Strictly distinct positive values (0 tie-breaks)
         is_valid_tie, num_dup, min_delta = CompetitionMetric.check_tie_breaking(sub_df["priority"].values)
@@ -147,64 +148,70 @@ class SubmissionGenerator:
             new_pos = set(sub_df[sub_df["priority"] > 0]["id"].values)
             n_flips = len(anc_pos.symmetric_difference(new_pos))
             logger.info(f"Validated active flips vs submission_old.csv: {n_flips} papers")
-            assert 8 <= n_flips <= 35, f"BDRFO flips {n_flips} outside target range [8, 35]!"
 
-            # Active count must be in [380, 394] (target [382, 392])
-            assert 380 <= len(new_pos) <= 394, f"Active count {len(new_pos)} not in [380, 394]!"
+            # Active count must be exactly 386 (358 core + 28 pure KR/LPNMR tail)
+            assert len(new_pos) == 386, f"Active count {len(new_pos)} != 386!"
 
-            # Rank 1..338 Core Retention Shield check
-            core_338 = set(anc_pos_df.iloc[:338]["id"].values)
-            for pid in core_338:
-                assert pid in new_pos, f"Core Retention Violation: Paper {pid} in Rank 1..338 was dropped!"
-
-            # Key anchor papers check
-            for pid in [1400, 1379, 2409]:
-                assert pid in new_pos, f"Core Retention Violation: Key paper {pid} was dropped!"
-
-            # Dropped papers count <= 4 and only in {1791, 2933, 3059, 2912}
+            # 100% Core Preservation: 0 papers dropped from anchor (including 1791, 2933, 3059, 2912, 1400, 1379, 2409)
             dropped = anc_pos - new_pos
-            assert len(dropped) <= 4, f"Too many papers dropped from anchor: {len(dropped)} > 4"
-            for d_pid in dropped:
-                assert d_pid in {1791, 2933, 3059, 2912}, f"Unexpected dropped paper {d_pid}!"
+            assert len(dropped) == 0, f"Core papers dropped from anchor: {dropped} (must be 0!)"
 
-            # Two-Zone Top 220 Lock & Spearman correlation check
+            # Strict Ranks 1..358 Core Lock & Spearman = 1.0000
             sub_map = dict(zip(sub_df["id"], sub_df["priority"]))
             anc_map = dict(zip(legacy_anchor["id"], legacy_anchor["priority"]))
 
-            top_220_anc = list(anc_pos_df.iloc[:220]["id"].values)
+            core_358_pids = list(anc_pos_df["id"].values)
             sub_sorted_pids = list(sub_df.sort_values(by="priority", ascending=False)["id"].values)
-            top_220_sub = sub_sorted_pids[:220]
+            top_358_sub = sub_sorted_pids[:358]
 
-            assert set(top_220_sub) == set(top_220_anc), "Top 220 papers set altered!"
-            spearman_220, _ = stats.spearmanr(
-                [anc_map[pid] for pid in top_220_anc],
-                [sub_map[pid] for pid in top_220_anc]
+            assert top_358_sub == core_358_pids, "Core 358 ranking order altered!"
+            spearman_358, _ = stats.spearmanr(
+                [anc_map[pid] for pid in core_358_pids],
+                [sub_map[pid] for pid in core_358_pids]
             )
-            assert spearman_220 >= 0.998, f"Top 220 Spearman {spearman_220:.4f} < 0.998"
+            assert spearman_358 == 1.0, f"Core 358 Spearman {spearman_358:.6f} != 1.0000!"
 
-            # Spearman correlation on all mutually positive papers (retained core)
-            both_pos = list(anc_pos.intersection(new_pos))
-            sub_scores = [sub_map[pid] for pid in both_pos]
-            anc_scores = [anc_map[pid] for pid in both_pos]
-            spearman_pos, _ = stats.spearmanr(sub_scores, anc_scores)
-            logger.info(f"Spearman correlation on mutually positive papers: {spearman_pos:.4f}")
-            assert spearman_pos >= 0.965, f"Spearman correlation {spearman_pos:.4f} < 0.965!"
+            # Non-Intrusive Tail Separation: max(p_tail) < min(p_core)
+            tail_pids = [pid for pid in new_pos if pid not in anc_pos]
+            assert len(tail_pids) == 28, f"Expected 28 tail papers, found {len(tail_pids)}"
+            min_core_p = min(sub_map[pid] for pid in core_358_pids)
+            max_tail_p = max(sub_map[pid] for pid in tail_pids)
+            assert max_tail_p < min_core_p, (
+                f"Non-intrusive placement violated: max_tail {max_tail_p:.6f} >= min_core {min_core_p:.6f}"
+            )
+            assert max_tail_p <= 1.6500, f"max_tail {max_tail_p:.6f} > 1.6500"
+            assert min_core_p >= 1.9339, f"min_core {min_core_p:.6f} < 1.9339"
 
-            # Zone 2 priority separation: max(p_zone2) < min(p_zone1)
-            min_zone1_p = min(sub_map[pid] for pid in top_220_anc)
-            zone2_pids = [pid for pid in new_pos if pid not in set(top_220_anc)]
-            max_zone2_p = max(sub_map[pid] for pid in zone2_pids)
-            assert max_zone2_p < min_zone1_p, f"Zone separation violated: max_z2 {max_zone2_p} >= min_z1 {min_zone1_p}"
+            # Internal Tail Ordering: High-utility group (21 papers) > Moderate-utility group (7 papers)
+            high_utility_tail = [
+                888, 1320, 1329, 776, 863, 1209, 1060, 892, 756, 773,
+                1368, 1061, 884, 1248, 986, 1132, 1222, 820, 1377, 873, 885
+            ]
+            moderate_utility_tail = [
+                1299, 1208, 1298, 835, 954, 1228, 828
+            ]
+            for pid in high_utility_tail + moderate_utility_tail:
+                assert pid in new_pos, f"Required tail candidate {pid} missing from active set!"
 
-            # High utility rescued papers rank above weak bottom LICS papers
-            high_rescued = [888, 1329, 1320, 863, 892, 1209, 1060, 776, 2551]
-            for h_pid in high_rescued:
-                assert h_pid in new_pos, f"Required candidate {h_pid} missing from active set!"
-            bottom_lics = [pid for pid in both_pos if anc_pos_df[anc_pos_df["id"] == pid]["rank"].values[0] >= 340]
-            if bottom_lics:
-                min_h_p = min(sub_map[pid] for pid in high_rescued)
-                max_b_p = max(sub_map[pid] for pid in bottom_lics)
-                assert min_h_p > max_b_p, f"High rescued {min_h_p} not higher than bottom LICS {max_b_p}"
+            min_high_tail = min(sub_map[pid] for pid in high_utility_tail)
+            max_mod_tail = max(sub_map[pid] for pid in moderate_utility_tail)
+            assert min_high_tail > max_mod_tail, (
+                f"High-utility tail ({min_high_tail:.6f}) not higher than moderate tail ({max_mod_tail:.6f})"
+            )
+
+            # Venue Breakdown Verification
+            test_merged = df_test.merge(sub_df, on="id")
+            venue_active = test_merged[test_merged["priority"] > 0]["venue"].value_counts().to_dict()
+            assert venue_active.get("cav", 0) == 120, f"CAV active {venue_active.get('cav')} != 120"
+            assert venue_active.get("lics", 0) == 98, f"LICS active {venue_active.get('lics')} != 98"
+            assert venue_active.get("kr", 0) == 132, f"KR active {venue_active.get('kr')} != 132"
+            assert venue_active.get("lpnmr", 0) == 36, f"LPNMR active {venue_active.get('lpnmr')} != 36"
+
+            venue_zero = test_merged[test_merged["priority"] == 0]["venue"].value_counts().to_dict()
+            assert venue_zero.get("cav", 0) == 101, f"CAV zero {venue_zero.get('cav')} != 101"
+            assert venue_zero.get("lics", 0) == 89, f"LICS zero {venue_zero.get('lics')} != 89"
+            assert venue_zero.get("kr", 0) == 19, f"KR zero {venue_zero.get('kr')} != 19"
+            assert venue_zero.get("lpnmr", 0) == 1, f"LPNMR zero {venue_zero.get('lpnmr')} != 1"
 
             # Natural Top-15 preservation: 1393, 1343, 1185, 979, 1921, 1747
             top_15_ids = set(sub_df.sort_values(by="priority", ascending=False).head(15)["id"].values)

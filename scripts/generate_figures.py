@@ -17,7 +17,7 @@ models = [
     "Baseline Two-Stage\n(Scalar Cut)",
     "Historical Anchor\n(submission_old)",
     "Verified Anchor\n(0.64171)",
-    "Method-3 Remediated\n(Two-Zone HLP)"
+    "Method-3 Remediated\n(m*=386 Pure Tail)"
 ]
 scores = [0.60617, 0.63839, 0.64171, 0.65837]
 colors = ["#95a5a6", "#3498db", "#9b59b6", "#2ecc71"]
@@ -33,7 +33,7 @@ for bar, s in zip(bars, scores):
 
 plt.ylim(0.55, 0.70)
 plt.ylabel("Harmonic Metric Score (S)", fontsize=12, fontweight="bold")
-plt.title("Performance Supremacy: Method-3 Two-Zone HLP vs Verified Benchmarks", fontsize=13, fontweight="bold")
+plt.title("Performance Supremacy: Method-3 Pure KR/LPNMR Tail vs Benchmarks", fontsize=13, fontweight="bold")
 plt.legend(loc="upper left", frameon=True)
 plt.grid(axis="y", linestyle="--", alpha=0.5)
 plt.tight_layout()
@@ -72,7 +72,7 @@ plt.plot(m_vals, Q_curve, label="Relevance Q", color="#e74c3c", linewidth=2.0)
 plt.plot(m_vals, R_curve, label="Coverage R", color="#2980b9", linewidth=2.0)
 plt.plot(m_vals, Harmonic_curve, label="Harmonic Score S (BDRFO)", color="#27ae60", linewidth=2.5)
 plt.axvline(358, color="#7f8c8d", linestyle=":", linewidth=1.5, label="Anchor Core Size (m=358)")
-plt.axvline(383, color="#8e44ad", linestyle="--", linewidth=2.0, label="Two-Zone HLP Optimal m*=383")
+plt.axvline(386, color="#8e44ad", linestyle="--", linewidth=2.0, label="Method-3 Pure Tail m*=386")
 
 plt.xlabel("Active Reading List Size (m)", fontsize=11, fontweight="bold")
 plt.ylabel("Metric Value", fontsize=11, fontweight="bold")

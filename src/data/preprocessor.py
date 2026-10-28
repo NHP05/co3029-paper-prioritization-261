@@ -23,11 +23,26 @@ VERIFIED_PUBLISHER_PREFIXES = (
     "10.2168/",
 )
 
-# Hardware crypto keywords for kr_unverified_hardware_crypto detection
+# Hardware crypto and Krypto-Tag keywords for kr_unverified_hardware_crypto detection
 HARDWARE_CRYPTO_KEYWORDS = [
+    "cryptographic",
+    "remote attestation",
+    "amd sev",
+    "sponges",
+    "authenticated encryption",
+    "grain version",
+    "address trace",
+    "placement of gates",
+    "ecc designs",
+    "modular inversion",
+    "memory errors",
+    "oram constructions",
+    "sender identification",
+    "controller area network",
+    "ntruencrypt",
+    "power analysis",
     "side-channel",
     "fault attack",
-    "power analysis",
     "fpga",
     "cmos",
     "block cipher",
@@ -219,11 +234,32 @@ class Preprocessor:
         def check_kr_hardware(row: pd.Series) -> int:
             if row["venue"] != "kr":
                 return 0
+            text = f"{row.get('title', '')} {row.get('doi', '')}".lower()
+            kr_kryptotag_specific = [
+                "cryptographic",
+                "remote attestation",
+                "amd sev",
+                "sponges",
+                "authenticated encryption",
+                "grain version",
+                "address trace",
+                "placement of gates",
+                "ecc designs",
+                "modular inversion",
+                "memory errors",
+                "oram constructions",
+                "sender identification",
+                "controller area network",
+                "ntruencrypt",
+                "power analysis",
+                "krypto",
+            ]
+            if any(k in text for k in kr_kryptotag_specific):
+                return 1
             # If it has a verified publisher DOI, protect it!
             if row["is_verified_publisher_doi"] == 1:
                 return 0
-            # Check text for hardware crypto
-            text = f"{row.get('title', '')} {row.get('doi', '')}".lower()
+            # Check text for generic hardware crypto
             if any(k in text for k in HARDWARE_CRYPTO_KEYWORDS):
                 return 1
             return 0
