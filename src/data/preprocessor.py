@@ -71,6 +71,14 @@ KNOWN_FRONTMATTER_DOIS = {
     "1d517ee6c466ba2ca5eb51f2f116e456299fd4e9",
 }
 
+# Known synthetic or placeholder duplicate DOIs across multiple papers
+KNOWN_PLACEHOLDER_DOIS = {
+    "https://ceur-ws.org/vol-3799/abstract2gde24.pdf",
+    "https://www.semanticscholar.org/paper/8e42e29fda871771a1e22ebc95d96aac2bf097f3",
+    "ceur-ws.org/vol-3799/abstract2gde24.pdf",
+    "8e42e29fda871771a1e22ebc95d96aac2bf097f3",
+}
+
 
 class Preprocessor:
     """Preprocesses raw paper metadata with forensic precision."""
@@ -83,11 +91,30 @@ class Preprocessor:
         d = doi.strip().lower()
         return any(d.startswith(prefix) for prefix in VERIFIED_PUBLISHER_PREFIXES)
 
-    @staticmethod
-    def extract_book_volume_and_chapter(doi: str | float, venue: str, year: int) -> tuple[str, int]:
-        """Extracts book volume prefix and chapter number."""
+    @classmethod
+    def is_placeholder_doi(cls, doi: str | float) -> bool:
+        """Checks if DOI is a known imputed or repeated placeholder URL."""
         if not isinstance(doi, str) or not doi.strip():
-            return f"{venue}_{year}_unknown", 0
+            return False
+        d = doi.strip().lower()
+        if "ceur-ws.org/vol-3799/abstract2gde24.pdf" in d:
+            return True
+        if "8e42e29fda871771a1e22ebc95d96aac2bf097f3" in d:
+            return True
+        return d in KNOWN_PLACEHOLDER_DOIS
+
+    @classmethod
+    def extract_book_volume_and_chapter(cls, doi: str | float, venue: str, year: int) -> tuple[str, int]:
+        """Extracts book volume prefix and chapter number.
+        
+        Placeholder/imputed DOIs are quarantined to per-(venue, year) missing volumes.
+        """
+        if not isinstance(doi, str) or not doi.strip():
+            return f"missing_vol_{venue}_{year}", 0
+
+        # Quarantine placeholder repeated DOIs
+        if cls.is_placeholder_doi(doi):
+            return f"missing_vol_{venue}_{year}", 0
 
         d = doi.strip().lower()
         # Pattern 1: Springer style 10.1007/978-3-030-53288-8_12
@@ -119,10 +146,18 @@ class Preprocessor:
         # 1. Frontmatter
         if (
             t_lower.startswith("proceedings of")
+            or "proceedings of" in t_lower
+            or t_lower.startswith("joint proceedings of")
             or "frontmatter" in t_lower
             or "preface" in t_lower
             or "table of contents" in t_lower
             or "conference organization" in t_lower
+            or t_lower == "introduction."
+            or t_lower == "introduction"
+            or t_lower.startswith("introduction.")
+            or bool(re.search(r"proceedings\s*,?\s*part\s+[ivx\d]+", t_lower))
+            or (("computer aided verification" in t_lower or "numerical software verification" in t_lower) and "proceedings" in t_lower)
+            or "krypto-tag" in t_lower
             or doi_lower in KNOWN_FRONTMATTER_DOIS
         ):
             return "FRONTMATTER"
@@ -176,8 +211,9 @@ class Preprocessor:
         # 1. Target domain indicator (id >= 713)
         df["is_target_domain"] = (df["id"] >= 713).astype(int)
 
-        # 2. Verified publisher DOI
+        # 2. Verified publisher DOI and imputed placeholder DOI
         df["is_verified_publisher_doi"] = df["doi"].apply(cls.is_verified_doi).astype(int)
+        df["is_imputed_placeholder_doi"] = df["doi"].apply(cls.is_placeholder_doi).astype(int)
 
         # 3. kr_unverified_hardware_crypto
         def check_kr_hardware(row: pd.Series) -> int:

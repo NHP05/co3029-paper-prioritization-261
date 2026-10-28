@@ -95,9 +95,9 @@ def test_gate6_submission_contract_and_box_constraints() -> None:
     assert len(sub_df) == 596, f"Expected 596 rows, found {len(sub_df)}"
     assert not sub_df["priority"].isna().any(), "Found NaNs"
 
-    # Active count must be in [356, 384]
+    # Active count must be in [356, 394]
     n_active = (sub_df["priority"] > 0).sum()
-    assert 356 <= n_active <= 384, f"Active count {n_active} not in [356, 384]"
+    assert 356 <= n_active <= 394, f"Active count {n_active} not in [356, 394]"
 
     # Spearman correlation vs 0.63839 anchor on positive papers >= 0.965
     anchor_path = "submissions/historical_benchmarks/submission_old.csv"

@@ -15,15 +15,16 @@ os.makedirs(fig_dir, exist_ok=True)
 plt.figure(figsize=(9, 5), dpi=300)
 models = [
     "Baseline Two-Stage\n(Scalar Cut)",
-    "Method-3 Initial\n(Pre-remediation)",
-    "Verified Anchor\n(submission_old)",
-    "Method-3 Remediated\n(BDRFO System)"
+    "Historical Anchor\n(submission_old)",
+    "Verified Anchor\n(0.64171)",
+    "Method-3 Remediated\n(Two-Zone HLP)"
 ]
-scores = [0.60617, 0.62494, 0.63839, 0.65837]
-colors = ["#95a5a6", "#e74c3c", "#3498db", "#2ecc71"]
+scores = [0.60617, 0.63839, 0.64171, 0.65837]
+colors = ["#95a5a6", "#3498db", "#9b59b6", "#2ecc71"]
 
 bars = plt.bar(models, scores, color=colors, width=0.55, edgecolor="black", linewidth=1.2)
-plt.axhline(0.63839, color="#e67e22", linestyle="--", linewidth=1.5, label="Verified Benchmark (0.63839)")
+plt.axhline(0.63839, color="#e67e22", linestyle="--", linewidth=1.5, label="Historical Benchmark (0.63839)")
+plt.axhline(0.64171, color="#8e44ad", linestyle="-.", linewidth=1.5, label="Verified Floor Anchor (0.64171)")
 plt.axhline(0.65000, color="#27ae60", linestyle=":", linewidth=1.5, label="Supremacy Threshold (0.65000)")
 
 for bar, s in zip(bars, scores):
@@ -32,7 +33,7 @@ for bar, s in zip(bars, scores):
 
 plt.ylim(0.55, 0.70)
 plt.ylabel("Harmonic Metric Score (S)", fontsize=12, fontweight="bold")
-plt.title("Performance Supremacy: Method-3 Remediated vs Historical Benchmarks", fontsize=13, fontweight="bold")
+plt.title("Performance Supremacy: Method-3 Two-Zone HLP vs Verified Benchmarks", fontsize=13, fontweight="bold")
 plt.legend(loc="upper left", frameon=True)
 plt.grid(axis="y", linestyle="--", alpha=0.5)
 plt.tight_layout()
@@ -71,7 +72,7 @@ plt.plot(m_vals, Q_curve, label="Relevance Q", color="#e74c3c", linewidth=2.0)
 plt.plot(m_vals, R_curve, label="Coverage R", color="#2980b9", linewidth=2.0)
 plt.plot(m_vals, Harmonic_curve, label="Harmonic Score S (BDRFO)", color="#27ae60", linewidth=2.5)
 plt.axvline(358, color="#7f8c8d", linestyle=":", linewidth=1.5, label="Anchor Core Size (m=358)")
-plt.axvline(380, color="#8e44ad", linestyle="--", linewidth=2.0, label="Tail-Expanded Optimal m*=380")
+plt.axvline(383, color="#8e44ad", linestyle="--", linewidth=2.0, label="Two-Zone HLP Optimal m*=383")
 
 plt.xlabel("Active Reading List Size (m)", fontsize=11, fontweight="bold")
 plt.ylabel("Metric Value", fontsize=11, fontweight="bold")

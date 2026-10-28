@@ -59,8 +59,8 @@ def test_core_rank_1_to_338_zero_drop_shield() -> None:
 def test_bdrfo_monotonic_tail_expansion() -> None:
     """Test 2: BDRFO Monotonic Tail Expansion.
     
-    - 372 <= m_active <= 384 (net addition of +14 to +26 papers).
-    - 100% of tail rescued papers have priority < min(priority(core)).
+    - 380 <= m_active <= 394 (net addition of high-confidence papers).
+    - 100% of tail rescued papers have priority < min(priority(Zone 1 Top 220)).
     - Rescued tail set MUST include top candidate papers:
       id in {888, 1329, 1320, 863, 892, 1209, 1060, 776}.
     """
@@ -75,24 +75,25 @@ def test_bdrfo_monotonic_tail_expansion() -> None:
     sub_df = pd.read_csv(sub_path)
     anc_df = pd.read_csv(anchor_path)
 
-    anc_pos = set(anc_df[anc_df["priority"] > 0]["id"].values)
+    anc_pos_df = anc_df[anc_df["priority"] > 0].sort_values(by="priority", ascending=False).reset_index(drop=True)
+    anc_pos = set(anc_pos_df["id"].values)
     new_pos = set(sub_df[sub_df["priority"] > 0]["id"].values)
 
     # 1. Active count
     m_active = len(new_pos)
-    assert 372 <= m_active <= 384, f"Test 2 Failed: Active count {m_active} not in [372, 384]"
+    assert 380 <= m_active <= 394, f"Test 2 Failed: Active count {m_active} not in [380, 394]"
 
     # 2. Rescued papers set
     rescued = new_pos - anc_pos
-    retained_core = new_pos.intersection(anc_pos)
+    top_220_core = anc_pos_df.iloc[:220]["id"].values
 
     sub_map = dict(zip(sub_df["id"], sub_df["priority"]))
-    min_core_p = min(sub_map[pid] for pid in retained_core)
+    min_zone1_p = min(sub_map[pid] for pid in top_220_core)
     max_tail_p = max(sub_map[pid] for pid in rescued)
 
-    assert max_tail_p < min_core_p, (
-        f"Test 2 Failed: Non-intrusive bottom placement violated! "
-        f"max(p_tail)={max_tail_p:.6f} >= min(p_core)={min_core_p:.6f}"
+    assert max_tail_p < min_zone1_p, (
+        f"Test 2 Failed: Zone 1 top-tier placement violated! "
+        f"max(p_tail)={max_tail_p:.6f} >= min(p_zone1)={min_zone1_p:.6f}"
     )
 
     # 3. Required candidate IDs
