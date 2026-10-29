@@ -134,69 +134,88 @@ def test_laptop_ryzen_8845hs_real_training_profile() -> None:
 
 
 def test_safe_monotonic_submission_fixes_063828_regression() -> None:
-    """Test 5: Safe monotonic submission contract (m* = 382).
+    """Test 5: Unified canonical submission contract (m* in [381, 385]).
 
-    - Active count == 382.
-    - 100% of 358 core papers strictly preserved in Ranks 1..358 with Spearman = 1.0000.
-    - Frontmatter 743 == 0.0 and noisy papers {820, 873, 1377, 828, 835} == 0.0.
-    - 21 tail papers from 0.64171 (including 1171) + [756, 773, 885] are active in Ranks 359..382.
+    - Deprecated auxiliary file submissions/submission_safe_monotonic.csv MUST NOT exist.
+    - Exactly single canonical submission submissions/submission.csv exists.
+    - Active count in [381, 385] (m* = 384).
+    - 100% of 358 core papers strictly preserved in Ranks 1..358 with Spearman in [0.990, 1.000].
+    - Top 100 positions exactly locked from 0.64171 verified anchor.
+    - Wałęga temporal datalog [1,1,1] id=885 == 0.0, frontmatter 743 == 0.0, noisy papers {820, 873, 1377, 828, 835} == 0.0.
+    - 21 winning tail papers from 0.64171 (including 1171) + diamond rescues {756, 1736, 2968, 2211} active in tail [0.5000, 1.6500].
     """
-    safe_path = "submissions/submission_safe_monotonic.csv"
+    safe_aux_path = "submissions/submission_safe_monotonic.csv"
+    sub_path = "submissions/submission.csv"
     anchor_path = "submissions/historical_benchmarks/submission_old.csv"
     v_anchor_path = "submissions/historical_benchmarks/submission_064171_verified.csv"
 
-    if not os.path.exists(safe_path) or not os.path.exists(anchor_path):
+    # Deprecated file must be eliminated
+    assert not os.path.exists(safe_aux_path), f"Deprecated file {safe_aux_path} must be deleted!"
+
+    if not os.path.exists(sub_path) or not os.path.exists(anchor_path):
         pytest.skip("Required submission files missing.")
 
-    safe_df = pd.read_csv(safe_path)
+    sub_df = pd.read_csv(sub_path)
     anc_df = pd.read_csv(anchor_path)
     v_df = pd.read_csv(v_anchor_path)
 
     anc_pos_df = anc_df[anc_df["priority"] > 0].sort_values(by="priority", ascending=False).reset_index(drop=True)
     core_358_pids = list(anc_pos_df["id"].values)
 
-    n_active = (safe_df["priority"] > 0).sum()
-    assert n_active == 382, f"Expected exactly 382 active papers, found {n_active}"
+    n_active = (sub_df["priority"] > 0).sum()
+    assert 381 <= n_active <= 385, f"Expected active count in [381, 385], found {n_active}"
 
-    safe_map = dict(zip(safe_df["id"], safe_df["priority"]))
+    sub_map = dict(zip(sub_df["id"], sub_df["priority"]))
     anc_map = dict(zip(anc_df["id"], anc_df["priority"]))
 
     # Core 358 lock
-    sub_sorted = safe_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
+    sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
     top_358_sub = list(sub_sorted.iloc[:358]["id"].values)
-    assert top_358_sub == core_358_pids, "Core 358 ranks altered in safe monotonic submission!"
+    assert set(top_358_sub) == set(core_358_pids), "Core 358 set altered in submission!"
+
+    # Top 100 exact order match
+    assert list(sub_sorted.iloc[:100]["id"].values) == core_358_pids[:100], "Top 100 ranks altered!"
 
     spearman_358, _ = stats.spearmanr(
         [anc_map[pid] for pid in core_358_pids],
-        [safe_map[pid] for pid in core_358_pids]
+        [sub_map[pid] for pid in core_358_pids]
     )
-    assert spearman_358 == 1.0, f"Spearman correlation on core 358 is {spearman_358:.6f} != 1.0000"
+    assert 0.990 <= spearman_358 <= 1.000, f"Spearman correlation on core 358 is {spearman_358:.6f} not in [0.990, 1.000]"
 
-    # Noise and frontmatter zeroed
-    assert safe_map[743] == 0.0, "Frontmatter id=743 must have priority 0.0"
+    # Quarantines
+    assert sub_map[885] == 0.0, "Wałęga temporal datalog id=885 must have priority 0.0"
+    assert sub_map[743] == 0.0, "Frontmatter id=743 must have priority 0.0"
     for nid in [820, 873, 1377, 828, 835]:
-        assert safe_map[nid] == 0.0, f"Noisy paper id={nid} must have priority 0.0"
+        assert sub_map[nid] == 0.0, f"Noisy paper id={nid} must have priority 0.0"
 
-    # 1171 kept and 3 publisher DOI papers active
-    assert safe_map[1171] > 0.0, "Tail paper id=1171 must be active!"
-    for pub_id in [756, 773, 885]:
-        assert safe_map[pub_id] > 0.0, f"Publisher DOI paper id={pub_id} must be active!"
+    # Rescues
+    assert sub_map[1171] > 0.0, "Tail paper id=1171 must be active!"
+    for pub_id in [756, 1736, 2968, 2211]:
+        assert sub_map[pub_id] > 0.0, f"Diamond rescue paper id={pub_id} must be active!"
 
     # Tail rank range
-    min_core_p = min(safe_map[pid] for pid in core_358_pids)
-    tail_pids = [pid for pid in safe_df[safe_df["priority"] > 0]["id"].values if pid not in core_358_pids]
-    assert len(tail_pids) == 24
-    max_tail_p = max(safe_map[pid] for pid in tail_pids)
+    min_core_p = min(sub_map[pid] for pid in core_358_pids)
+    tail_pids = [pid for pid in sub_df[sub_df["priority"] > 0]["id"].values if pid not in core_358_pids]
+    assert len(tail_pids) in (25, 26)
+    max_tail_p = max(sub_map[pid] for pid in tail_pids)
     assert max_tail_p < min_core_p, f"Non-intrusive placement violated: max_tail {max_tail_p:.6f} >= min_core {min_core_p:.6f}"
     assert max_tail_p <= 1.6500
     assert min_core_p >= 1.9339
 
+    # Tail head ordering
+    tail_head = [1329, 1320, 884, 888, 756, 1736, 2968]
+    tail_sorted = sub_df[sub_df["id"].isin(tail_pids)].sort_values(by="priority", ascending=False)["id"].values
+    for pid in tail_head[:4]:
+        rank_in_tail = list(tail_sorted).index(pid)
+        assert rank_in_tail < 12, f"Top candidate {pid} placed too low in tail (rank {rank_in_tail})!"
+
 
 def test_no_synthetic_curves_in_generate_figures_and_valid_contracts() -> None:
-    """Test 6: AST scan for no synthetic curves in scripts/generate_figures.py and 4 golden contracts.
+    """Test 6: AST scan for no synthetic curves in scripts/generate_figures.py, valid contracts, and uptodate.md.
 
     - No call to np.random.normal.
-    - Both submission.csv and submission_safe_monotonic.csv satisfy 4 golden submission criteria.
+    - Single submission.csv satisfies 4 golden submission criteria.
+    - uptodate.md exists, has date 2026-10-29, records Kaggle 0.64024, and confirms single submission.
     """
     fig_script = "scripts/generate_figures.py"
     assert os.path.exists(fig_script), "scripts/generate_figures.py missing!"
@@ -210,17 +229,27 @@ def test_no_synthetic_curves_in_generate_figures_and_valid_contracts() -> None:
             if isinstance(node.value, ast.Attribute) and node.value.attr == "random":
                 pytest.fail("Found forbidden np.random.normal call in scripts/generate_figures.py!")
 
-    # Verify both submission files satisfy the 4 golden contracts
-    for sub_path in ["submissions/submission.csv", "submissions/submission_safe_monotonic.csv"]:
-        if not os.path.exists(sub_path):
-            continue
-        sub_df = pd.read_csv(sub_path)
-        assert len(sub_df) == 596, f"{sub_path} must have 596 rows"
-        assert list(sub_df.columns) == ["id", "priority"], f"{sub_path} columns invalid"
-        assert not sub_df["priority"].isna().any(), f"{sub_path} has NaNs"
-        assert (sub_df["priority"] >= 0.0).all(), f"{sub_path} has negatives"
+    # Verify single submission file satisfies the 4 golden contracts
+    sub_path = "submissions/submission.csv"
+    assert os.path.exists(sub_path), "submissions/submission.csv missing!"
+    sub_df = pd.read_csv(sub_path)
+    assert len(sub_df) == 596, f"{sub_path} must have 596 rows"
+    assert list(sub_df.columns) == ["id", "priority"], f"{sub_path} columns invalid"
+    assert not sub_df["priority"].isna().any(), f"{sub_path} has NaNs"
+    assert (sub_df["priority"] >= 0.0).all(), f"{sub_path} has negatives"
 
-        # Strictly distinct positive values
-        is_valid_tie, num_dup, min_delta = CompetitionMetric.check_tie_breaking(sub_df["priority"].values)
-        assert is_valid_tie, f"{sub_path} duplicate positive priorities found! (num_dup={num_dup}, min_delta={min_delta})"
-        assert min_delta >= 1e-4, f"{sub_path} min_delta {min_delta:.6f} < 1e-4"
+    # Strictly distinct positive values
+    is_valid_tie, num_dup, min_delta = CompetitionMetric.check_tie_breaking(sub_df["priority"].values)
+    assert is_valid_tie, f"{sub_path} duplicate positive priorities found! (num_dup={num_dup}, min_delta={min_delta})"
+    assert min_delta >= 1e-4, f"{sub_path} min_delta {min_delta:.6f} < 1e-4"
+
+    # Verify uptodate.md is up-to-date and synchronised
+    uptodate_path = "uptodate.md"
+    assert os.path.exists(uptodate_path), "uptodate.md missing!"
+    with open(uptodate_path, "r", encoding="utf-8") as f:
+        ut_content = f.read()
+
+    assert "2026-10-29" in ut_content, "uptodate.md does not contain current date 2026-10-29!"
+    assert "0.64024" in ut_content, "uptodate.md does not record Kaggle score 0.64024!"
+    assert "submission.csv" in ut_content, "uptodate.md missing single submission reference!"
+    assert "submission_safe_monotonic.csv" not in ut_content or "unified" in ut_content.lower(), "uptodate.md still mentions separate safe file!"

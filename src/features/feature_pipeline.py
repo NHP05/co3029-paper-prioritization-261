@@ -14,6 +14,7 @@ from src.features.closed_itemset_miner import ClosedItemsetMiner
 from src.features.hetero_graph_ralp import HeteroGraphRALP
 from src.features.session_sequence_miner import SessionSequenceMiner
 from src.features.citation_graph_miner import CitationGraphMiner
+from src.features.author_bayesian_miner import AuthorBayesianMiner
 
 logger = get_logger(__name__)
 
@@ -29,10 +30,11 @@ class FeaturePipeline:
         self.ralp_miner = HeteroGraphRALP()
         self.session_miner = SessionSequenceMiner()
         self.citation_miner = CitationGraphMiner()
+        self.author_miner = AuthorBayesianMiner(bayes_c=3.0)
         self.is_unsupervised_fitted = False
 
     def _extract_tabular_basics(self, df: pd.DataFrame) -> np.ndarray:
-        """Extracts basic numerical and categorical metadata signals."""
+        """Extracts basic numerical and categorical metadata signals plus real scholarly features."""
         N = len(df)
         years = df["year"].values.astype(np.float32) if "year" in df.columns else np.full(N, 2020.0, dtype=np.float32)
         ages = np.maximum(1.0, 2026.0 - years)
@@ -61,6 +63,22 @@ class FeaturePipeline:
         is_survey = (role_series == "SURVEY_SUMMARY").values.astype(np.float32)
         is_theory = (role_series == "THEORY_ALGO").values.astype(np.float32)
 
+        # Real scholarly signals (1,607 abstracts + 1,485 citations)
+        raw_abs = df.get("abstract_or_tldr", pd.Series([""] * N)).fillna("").astype(str)
+        has_real_abs = (raw_abs.str.len() > 20).values.astype(np.float32)
+        abs_len = np.log1p(raw_abs.str.len().values).astype(np.float32)
+
+        raw_cits = pd.to_numeric(df.get("citation_count", 0), errors="coerce").fillna(0).values
+        cits = np.log1p(np.maximum(0.0, raw_cits)).astype(np.float32)
+
+        raw_inf_cits = pd.to_numeric(df.get("influential_citation_count", 0), errors="coerce").fillna(0).values
+        inf_cits = np.log1p(np.maximum(0.0, raw_inf_cits)).astype(np.float32)
+
+        raw_refs = pd.to_numeric(df.get("reference_count", 0), errors="coerce").fillna(0).values
+        refs = np.log1p(np.maximum(0.0, raw_refs)).astype(np.float32)
+
+        cit_per_age = (raw_cits / (ages + 0.1)).astype(np.float32)
+
         features = np.column_stack([
             years,
             ages,
@@ -79,6 +97,12 @@ class FeaturePipeline:
             is_noncore_tool,
             is_survey,
             is_theory,
+            has_real_abs,
+            abs_len,
+            cits,
+            inf_cits,
+            refs,
+            cit_per_age,
         ])
         return features.astype(np.float32)
 
@@ -125,6 +149,9 @@ class FeaturePipeline:
         # 6. Citation graph miner
         self.citation_miner.fit(train_df)
 
+        # 7. Author-topic and coauthor-pair Bayesian miner (strictly out-of-fold)
+        self.author_miner.fit(train_df)
+
     def extract_fold_features(
         self,
         query_df: pd.DataFrame,
@@ -132,13 +159,13 @@ class FeaturePipeline:
         X_svd_query: np.ndarray,
     ) -> Tuple[np.ndarray, sparse.csr_matrix]:
         """Extracts dense feature representations for query fold using fitted fold miners."""
-        # 1. Tabular basics
+        # 1. Tabular basics (including real scholarly metadata signals)
         f_basics = self._extract_tabular_basics(query_df)
 
-        # 2. SVD components
+        # 2. SVD components (128-dim whitened)
         f_svd = X_svd_query
 
-        # 3. Multi-alpha stackers from 42K sparse TF-IDF
+        # 3. Multi-alpha stackers from 45K+ sparse TF-IDF
         f_stackers = self.tfidf_miner.predict_fold_stackers(X_sp_query)
 
         # 4. Transductive RALP graph features
@@ -156,7 +183,10 @@ class FeaturePipeline:
         # 8. Citation graph features
         f_citation = self.citation_miner.extract_features(query_df)
 
-        # 9. Keyword polarity
+        # 9. Author Bayesian signals (mean, read_rate, core_rate, all_skip_flag, coauthor_gain, volume_neighbor)
+        f_author = self.author_miner.extract_features(query_df)
+
+        # 10. Keyword polarity
         f_polarity = query_df["title"].apply(SparseOrthoTFIDF.compute_keyword_polarity).values[:, None]
 
         dense_features = np.column_stack([
@@ -168,6 +198,7 @@ class FeaturePipeline:
             f_itemsets,
             f_vmf,
             f_citation,
+            f_author,
             f_polarity,
         ]).astype(np.float32)
 

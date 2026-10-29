@@ -10,7 +10,7 @@ tfidf:
   use_author_interactions: true
 
 svd:
-  n_components: 64
+  n_components: 128
   random_state: 42
 
 vmf_clustering:

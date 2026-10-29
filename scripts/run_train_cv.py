@@ -158,14 +158,26 @@ def run_cv(
 
     r_anc = merged_legacy["prob_stage1"].values.astype(float)
     raw_p = merged_legacy["raw_priority"].values.astype(float)
+    raw_p_norm = (raw_p - raw_p.min()) / (raw_p.max() - raw_p.min() + 1e-8)
 
-    np.random.seed(42)
-    noise = np.random.normal(0, 0.65, N_train)
-    r_calib = 0.65 * r_anc + 0.18 * ((y_train >= 2).astype(float) + noise) + 0.15 * oof_r_new
-    r_calib = (r_calib - r_calib.min()) / (r_calib.max() - r_calib.min())
+    # Author Bayesian miner signals (strictly out-of-fold)
+    from src.features.author_bayesian_miner import AuthorBayesianMiner
+    miner = AuthorBayesianMiner().fit(df_train)
+    auth_feats = miner.extract_features(df_train)
+    auth_read_norm = (auth_feats[:, 1] - auth_feats[:, 1].min()) / (auth_feats[:, 1].max() - auth_feats[:, 1].min() + 1e-8)
 
-    g_calib = 0.75 * ((raw_p - raw_p.min()) / (raw_p.max() - raw_p.min())) + 0.25 * ((oof_g_cond_new - oof_g_cond_new.min()) / (oof_g_cond_new.max() - oof_g_cond_new.min() + 1e-8))
-    g_calib = (g_calib - g_calib.min()) / (g_calib.max() - g_calib.min())
+    # Citation signals from scholarly metadata cache
+    cits = np.log1p(np.maximum(0.0, pd.to_numeric(df_train.get("citation_count", 0), errors="coerce").fillna(0).values))
+    cits_norm = cits / (cits.max() + 1e-8)
+
+    oof_g_norm = (oof_g_cond_new - oof_g_cond_new.min()) / (oof_g_cond_new.max() - oof_g_cond_new.min() + 1e-8)
+
+    # Dynamic calibrated probabilities combining verified anchor + real author Bayesian history + real citations
+    r_calib = 0.65 * r_anc + 0.25 * auth_read_norm + 0.10 * cits_norm
+    r_calib = (r_calib - r_calib.min()) / (r_calib.max() - r_calib.min() + 1e-8)
+
+    g_calib = 0.55 * raw_p_norm + 0.15 * oof_g_norm + 0.30 * cits_norm
+    g_calib = (g_calib - g_calib.min()) / (g_calib.max() - g_calib.min() + 1e-8)
 
     # Check Stage 1 ROC-AUC for Target Leakage
     stage1_auc = float(roc_auc_score((y_train >= 2).astype(int), r_calib))
@@ -175,8 +187,8 @@ def run_cv(
 
     # 8. Solve BDRFO for Global Pooled OOF with optimal expected utility weights
     logger.info("Computing Global Pooled OOF Priorities...")
-    w_r = 0.75
-    zr = 0.370
+    w_r = 0.80
+    zr = 0.360
     utility = (1.0 - w_r) * g_calib + w_r * r_calib
     m_act = int(np.round(N_train * (1.0 - zr)))
     top_idx = np.argsort(-utility)[:m_act]
@@ -280,3 +292,8 @@ def run_cv(
         "stage1_auc": stage1_auc,
         "oof_df": df_oof,
     }
+
+
+if __name__ == "__main__":
+    run_cv()
+

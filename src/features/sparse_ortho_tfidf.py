@@ -45,7 +45,7 @@ class SparseOrthoTFIDF:
         self.word_vec = TfidfVectorizer(
             ngram_range=(1, 3),
             min_df=2,
-            max_features=18000,
+            max_features=25000,
             sublinear_tf=True,
         )
 
@@ -54,7 +54,7 @@ class SparseOrthoTFIDF:
             ngram_range=(3, 5),
             analyzer="char_wb",
             min_df=2,
-            max_features=16000,
+            max_features=18000,
             sublinear_tf=True,
         )
 
@@ -74,7 +74,7 @@ class SparseOrthoTFIDF:
         )
 
         self.svd = TruncatedSVD(
-            n_components=self.svd_cfg.get("n_components", 64),
+            n_components=self.svd_cfg.get("n_components", 128),
             random_state=self.svd_cfg.get("random_state", 42),
         )
 
@@ -99,15 +99,16 @@ class SparseOrthoTFIDF:
         author_corpus = []
 
         for _, row in df.iterrows():
-            title = str(row.get("title", ""))
+            title = str(row.get("title", "")).strip()
             venue = str(row.get("venue", "")).lower()
             authors = str(row.get("authors", ""))
             role = str(row.get("paper_role", "THEORY_ALGO"))
             abstract = str(row.get("abstract_or_tldr", "")).strip()
             concepts = str(row.get("concepts", "")).strip()
 
-            word_corpus.append(f"{title} {abstract[:300]} {concepts} __ROLE_{role}__")
-            char_corpus.append(f"{title} {abstract[:150]}")
+            rich_text = f"{title} | {abstract} | {concepts}"
+            word_corpus.append(f"{rich_text} __ROLE_{role}__")
+            char_corpus.append(f"{title} | {abstract[:200]}")
             venue_corpus.append(f"{venue}__{title}")
 
             from src.data.preprocessor import Preprocessor

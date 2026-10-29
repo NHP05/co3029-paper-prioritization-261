@@ -67,6 +67,14 @@ def main() -> None:
 
     if args.mode in ("all", "verify"):
         logger.info("Executing Verification mode...")
+        # Clean up any residual deprecated submission file
+        if os.path.exists("submissions/submission_safe_monotonic.csv"):
+            try:
+                os.remove("submissions/submission_safe_monotonic.csv")
+                logger.info("Removed deprecated auxiliary submission file: submissions/submission_safe_monotonic.csv")
+            except Exception as e:
+                logger.warning(f"Could not remove submission_safe_monotonic.csv: {e}")
+
         from src.inference.submission_generator import SubmissionGenerator
         from src.data.rtf_cleaner import RTFCleaner
         from src.data.preprocessor import Preprocessor
@@ -78,6 +86,11 @@ def main() -> None:
             gen = SubmissionGenerator()
             gen.verify_submission(sub_df, test_proc)
             logger.info("Verification completed successfully: submissions/submission.csv is 100% compliant!")
+
+        # Regenerate all figures from empirical OOF results
+        from scripts.generate_figures import generate_all_figures
+        logger.info("Regenerating all empirical publication figures...")
+        generate_all_figures()
 
     logger.info("Workflow completed successfully!")
 
