@@ -39,7 +39,7 @@ def run_cv(
 
     # 1. Load and Preprocess Train Data
     logger.info(f"Loading training data from: {train_path}")
-    raw_df = pd.read_csv(train_path)
+    raw_df = RTFCleaner.clean_train_csv(train_path)
     df_train = Preprocessor.process_dataframe(raw_df)
 
     # 2. Enrich with Scholarly Context

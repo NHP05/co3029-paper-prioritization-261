@@ -1,6 +1,7 @@
 """Sparse Multi-Modal TF-IDF (42K+ dimensions) with Multi-Alpha Ridge and Logistic Stackers."""
 
 from __future__ import annotations
+import os
 import re
 from typing import Dict, Any, Tuple, List
 import numpy as np
@@ -102,12 +103,18 @@ class SparseOrthoTFIDF:
             venue = str(row.get("venue", "")).lower()
             authors = str(row.get("authors", ""))
             role = str(row.get("paper_role", "THEORY_ALGO"))
+            abstract = str(row.get("abstract_or_tldr", "")).strip()
+            concepts = str(row.get("concepts", "")).strip()
 
-            word_corpus.append(f"{title} __ROLE_{role}__")
-            char_corpus.append(title)
+            word_corpus.append(f"{title} {abstract[:300]} {concepts} __ROLE_{role}__")
+            char_corpus.append(f"{title} {abstract[:150]}")
             venue_corpus.append(f"{venue}__{title}")
 
-            author_tokens = " ".join([f"auth__{a.strip().replace(' ', '_')}" for a in authors.split(",")[:4] if a.strip()])
+            from src.data.preprocessor import Preprocessor
+            author_raw = [f"auth__{a.strip().replace(' ', '_')}" for a in authors.split(",")[:5] if a.strip()]
+            author_norm = [f"auth_norm__{Preprocessor.norm_author(a).replace(' ', '_')}" for a in authors.split(",")[:5] if a.strip()]
+            all_auth = author_raw + [an for an in author_norm if an not in author_raw]
+            author_tokens = " ".join(all_auth)
             author_corpus.append(author_tokens if author_tokens else "unknown_author")
 
         return word_corpus, char_corpus, venue_corpus, author_corpus
@@ -127,6 +134,10 @@ class SparseOrthoTFIDF:
         X_svd = self.svd.fit_transform(X_sparse)
         std_svd = np.std(X_svd, axis=0, keepdims=True) + 1e-8
         X_svd = X_svd / std_svd
+
+        # Cache enriched semantic embeddings for Step 3B downstream neural adapter
+        os.makedirs("data/features", exist_ok=True)
+        np.save("data/features/enriched_semantic_embeddings_f32.npy", X_svd.astype(np.float32))
 
         polarity = all_df["title"].apply(self.compute_keyword_polarity)
         self.is_fitted = True

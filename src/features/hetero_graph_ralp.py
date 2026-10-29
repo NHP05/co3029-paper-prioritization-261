@@ -63,13 +63,19 @@ class HeteroGraphRALP:
             role = str(row.get("paper_role", "THEORY_ALGO"))
             self.paper_roles[pid] = role
 
-            # Authors
+            # Authors: index both original lowercase and ASCII-normalized forms
             authors = str(row.get("authors", ""))
             for a in authors.split(",")[:5]:
                 a_clean = a.strip().lower()
                 if a_clean and a_clean != "unknown_author":
                     self.paper_to_authors[pid].append(a_clean)
                     self.author_to_papers[a_clean].append(pid)
+                    # Add normalized author key if distinct
+                    from src.data.preprocessor import Preprocessor
+                    a_norm = Preprocessor.norm_author(a)
+                    if a_norm and a_norm != a_clean:
+                        self.paper_to_authors[pid].append(a_norm)
+                        self.author_to_papers[a_norm].append(pid)
 
             # Technical concept tokens from title
             title = str(row.get("title", "")).lower()

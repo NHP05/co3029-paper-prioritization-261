@@ -1,7 +1,9 @@
 """Data preprocessing, forensic feature engineering, and role classification."""
 
 from __future__ import annotations
+import html
 import re
+import unicodedata
 from typing import Dict, Any, List
 import pandas as pd
 import numpy as np
@@ -97,6 +99,30 @@ KNOWN_PLACEHOLDER_DOIS = {
 
 class Preprocessor:
     """Preprocesses raw paper metadata with forensic precision."""
+
+    @staticmethod
+    def norm_author(name: str) -> str:
+        """Normalizes author name to ASCII lowercase for cross-collection author graph alignment."""
+        if not isinstance(name, str):
+            return ""
+        # Map specific non-decomposing Latin characters
+        tr = str.maketrans({
+            "ł": "l", "Ł": "L",
+            "ø": "o", "Ø": "O",
+            "æ": "ae", "Æ": "AE",
+            "ß": "ss", "đ": "d", "Đ": "D"
+        })
+        s = name.translate(tr)
+        s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+        return s.strip().lower()
+
+    @classmethod
+    def extract_normalized_authors(cls, authors_str: str) -> List[str]:
+        """Extracts individual normalized author names."""
+        if not isinstance(authors_str, str) or not authors_str.strip():
+            return []
+        authors = [a.strip() for a in authors_str.split(",") if a.strip()]
+        return [cls.norm_author(a) for a in authors if a.strip()]
 
     @staticmethod
     def is_verified_doi(doi: str | float) -> bool:
@@ -222,6 +248,16 @@ class Preprocessor:
     def process_dataframe(cls, df: pd.DataFrame) -> pd.DataFrame:
         """Enriches DataFrame with domain, forensic, and structural features."""
         df = df.copy()
+
+        # Clean string columns: unescape HTML and strip leading commas in authors
+        for col in ["title", "authors", "doi"]:
+            if col in df.columns:
+                df[col] = df[col].apply(lambda x: html.unescape(str(x)) if pd.notna(x) else "")
+        if "authors" in df.columns:
+            df["authors"] = df["authors"].str.replace(r"^[,\s]+", "", regex=True)
+            df["author_tokens_normalized"] = df["authors"].apply(
+                lambda s: " ".join([f"auth__{cls.norm_author(a).replace(' ', '_')}" for a in str(s).split(",") if a.strip()])
+            )
 
         # 1. Target domain indicator (id >= 713)
         df["is_target_domain"] = (df["id"] >= 713).astype(int)

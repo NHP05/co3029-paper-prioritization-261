@@ -45,6 +45,8 @@ class Stage2LTREnsemble:
         g_target_pos = (y[pos_mask] - 1.0) / 4.0
         w_exp_pos = (2.0 ** (y[pos_mask] - 1.0)).astype(np.float32)
 
+        from src.utils.hardware_runtime import HardwareRuntime
+        n_threads = HardwareRuntime.get_num_workers()
         self.lgbm_model = LGBMRegressor(
             n_estimators=self.lgbm_cfg.get("n_estimators", 450),
             learning_rate=self.lgbm_cfg.get("learning_rate", 0.03),
@@ -55,7 +57,9 @@ class Stage2LTREnsemble:
             reg_alpha=self.lgbm_cfg.get("reg_alpha", 0.05),
             reg_lambda=self.lgbm_cfg.get("reg_lambda", 0.5),
             random_state=42,
-            n_jobs=-1,
+            n_jobs=n_threads,
+            max_bin=255,
+            force_col_wise=True,
             verbose=-1,
         )
         self.lgbm_model.fit(X_dense_pos, g_target_pos, sample_weight=w_exp_pos)

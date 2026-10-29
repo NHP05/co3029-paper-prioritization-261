@@ -1,6 +1,7 @@
 """Central Command-Line Interface for Method 3 Paper Prioritization System."""
 
 from __future__ import annotations
+import os
 import argparse
 import sys
 
@@ -38,12 +39,21 @@ def main() -> None:
     if args.mode in ("all", "enrich"):
         from src.data.scholarly_enrichment import ScholarlyEnrichment
         from src.data.preprocessor import Preprocessor
+        from src.data.rtf_cleaner import RTFCleaner
         import pandas as pd
-        logger.info("Executing Scholarly Enrichment mode...")
-        raw_df = pd.read_csv("data/raw/train.csv")
-        proc_df = Preprocessor.process_dataframe(raw_df)
+        logger.info("Executing Scholarly Enrichment mode for all 3,090 papers (Train + Test)...")
         enricher = ScholarlyEnrichment()
-        enricher.enrich(proc_df)
+        cached = enricher.load_cache()
+        has_rich_abs = (cached["abstract_or_tldr"].fillna("").str.len() > 20).sum() if cached is not None else 0
+        if cached is None or has_rich_abs < 1000:
+            train_raw = RTFCleaner.clean_train_csv("data/raw/train.csv")
+            test_raw = RTFCleaner.clean_test_csv("data/raw/Test.csv")
+            train_proc = Preprocessor.process_dataframe(train_raw)
+            test_proc = Preprocessor.process_dataframe(test_raw)
+            all_df = pd.concat([train_proc, test_proc], ignore_index=True)
+            enricher.enrich_collection(all_df)
+        else:
+            logger.info(f"Loaded existing rich scholarly metadata cache ({len(cached)} rows, {has_rich_abs} real abstracts).")
 
     if args.mode in ("all", "train_cv"):
         from scripts.run_train_cv import run_cv

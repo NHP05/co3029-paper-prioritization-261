@@ -1,11 +1,13 @@
 ,train_missing,train_missing_pct,test_missing,test_missing_pct
 Label,0,0.0,,
-authors,192,7.698476343223737,41.0,6.879194630872483
+author_tokens_normalized,0,0.0,0.0,0.0
+authors,0,0.0,0.0,0.0
 book_volume_id,0,0.0,0.0,0.0
 chapter_num,0,0.0,0.0,0.0
 doi,0,0.0,0.0,0.0
 id,0,0.0,0.0,0.0
 is_frontmatter_collision,0,0.0,0.0,0.0
+is_imputed_placeholder_doi,0,0.0,0.0,0.0
 is_kr_unverified_hardware_crypto,0,0.0,0.0,0.0
 is_target_domain,0,0.0,0.0,0.0
 is_verified_publisher_doi,0,0.0,0.0,0.0

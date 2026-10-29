@@ -50,9 +50,11 @@ class HardwareRuntime:
         else:
             cls._profile = "PORTABLE_LAPTOP_APU"
             cls._device = torch.device("cpu")
-            # Set thread count for Ryzen 8845HS
-            portable_cores = hw_cfg.get("portable", {}).get("cpu_cores", 8)
-            torch.set_num_threads(portable_cores)
+            # Set thread count for Ryzen 8845HS Zen 4 (14 threads, leaving 2 for OS)
+            num_threads = 14
+            os.environ["OMP_NUM_THREADS"] = str(num_threads)
+            os.environ["MKL_NUM_THREADS"] = str(num_threads)
+            torch.set_num_threads(num_threads)
 
         return cls._profile, cls._device
 

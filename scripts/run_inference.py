@@ -28,7 +28,7 @@ def run_inference(
     HardwareRuntime.setup()
 
     logger.info(f"Loading and preprocessing train data from {train_path}...")
-    raw_train = pd.read_csv(train_path)
+    raw_train = RTFCleaner.clean_train_csv(train_path)
     df_train = Preprocessor.process_dataframe(raw_train)
 
     enricher = ScholarlyEnrichment()

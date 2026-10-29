@@ -19,6 +19,7 @@ htmlcov/
 logs/*.log
 *.tmp
 *.bak
+scratch/
 
 # Large models / local cache
 data/external/*.cache

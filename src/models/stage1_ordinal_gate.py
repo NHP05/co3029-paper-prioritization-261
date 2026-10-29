@@ -55,6 +55,8 @@ class Stage1OrdinalGate:
             pos_ratio = float(np.mean(z_k))
 
             # LightGBM on dense features
+            from src.utils.hardware_runtime import HardwareRuntime
+            n_threads = HardwareRuntime.get_num_workers()
             lgbm = LGBMClassifier(
                 n_estimators=self.lgbm_params.get("n_estimators", 350),
                 learning_rate=self.lgbm_params.get("learning_rate", 0.035),
@@ -63,7 +65,9 @@ class Stage1OrdinalGate:
                 subsample=self.lgbm_params.get("subsample", 0.85),
                 colsample_bytree=self.lgbm_params.get("colsample_bytree", 0.80),
                 random_state=42,
-                n_jobs=-1,
+                n_jobs=n_threads,
+                max_bin=255,
+                force_col_wise=True,
                 verbose=-1,
             )
             lgbm.fit(X_dense, z_k, sample_weight=sample_weights)

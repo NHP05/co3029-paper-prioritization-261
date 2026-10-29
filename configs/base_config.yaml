@@ -23,11 +23,11 @@ hardware:
     n_jobs: 16
     mc_iterations: 1000
   portable:
-    cpu_cores: 8
+    cpu_cores: 14
     use_cuda: false
     precision: "float32"
     tf32: false
-    n_jobs: 8
+    n_jobs: 14
     mc_iterations: 500
 
 validation:
