@@ -1,4 +1,4 @@
-"""End-to-end Feature Pipeline coordinating transductive unsupervised and fold-supervised features."""
+"""End-to-end Feature Pipeline coordinating Method-4 HGT, Profile Cross-Encoder, Bipartite Spectral Co-Clustering & HUIM."""
 
 from __future__ import annotations
 from typing import Dict, Any, Tuple
@@ -15,12 +15,16 @@ from src.features.hetero_graph_ralp import HeteroGraphRALP
 from src.features.session_sequence_miner import SessionSequenceMiner
 from src.features.citation_graph_miner import CitationGraphMiner
 from src.features.author_bayesian_miner import AuthorBayesianMiner
+from src.features.profile_cross_encoder import ProfileCrossEncoder
+from src.features.hgt_scholarly_net import HGTScholarlyNet
+from src.features.spectral_coclustering_and_huim import SpectralCoClusteringAndHUIM
+from src.features.dblp_block_miner import DBLPSubblockMiner
 
 logger = get_logger(__name__)
 
 
 class FeaturePipeline:
-    """Coordinates multi-modal feature extraction with strict zero-leakage out-of-fold guarantees."""
+    """Coordinates multi-modal Method-4 feature extraction with strict zero-leakage out-of-fold guarantees."""
 
     def __init__(self) -> None:
         self.tfidf_miner = SparseOrthoTFIDF()
@@ -31,7 +35,57 @@ class FeaturePipeline:
         self.session_miner = SessionSequenceMiner()
         self.citation_miner = CitationGraphMiner()
         self.author_miner = AuthorBayesianMiner(bayes_c=3.0)
+
+        # Method-4 Tier 1 & Tier 2 Modules + DBLP Contiguous Sub-Volume Block Miner
+        self.profile_cross_encoder = ProfileCrossEncoder(k_pos=5, k_neg=5, tau=0.07)
+        self.hgt_net = HGTScholarlyNet(n_concept_clusters=20)
+        self.spectral_huim = SpectralCoClusteringAndHUIM(
+            k_pos_vmf=12, k_neg_vmf=8, n_spectral_dims=16, n_bipartite_clusters=24
+        )
+        self.dblp_block_miner = DBLPSubblockMiner(bayes_c=3.0)
         self.is_unsupervised_fitted = False
+
+    @staticmethod
+    def compute_within_vy_citation_stats(df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Computes Within-(Venue, Year) Citation Quantile & Z-Score to eliminate publication-age bias."""
+        from scipy import stats as sp_stats
+        N = len(df)
+        raw_cits = np.maximum(0.0, pd.to_numeric(df.get("citation_count", 0), errors="coerce").fillna(0.0).values)
+        raw_inf = np.maximum(0.0, pd.to_numeric(df.get("influential_citation_count", 0), errors="coerce").fillna(0.0).values)
+        log_cits = np.log1p(raw_cits)
+
+        venues = df["venue"].astype(str).str.lower().values if "venue" in df.columns else np.full(N, "kr")
+        years = pd.to_numeric(df.get("year", 2020), errors="coerce").fillna(2020).values.astype(int)
+
+        cit_pct = np.full(N, 0.5, dtype=np.float32)
+        inf_pct = np.full(N, 0.5, dtype=np.float32)
+        cit_z = np.zeros(N, dtype=np.float32)
+
+        vy_keys = [f"{v}_{y}" for v, y in zip(venues, years)]
+        unique_vy = set(vy_keys)
+        vy_arr = np.array(vy_keys)
+
+        for vy in unique_vy:
+            mask = (vy_arr == vy)
+            n_g = int(np.sum(mask))
+            if n_g <= 1:
+                continue
+            c_sub = raw_cits[mask]
+            i_sub = raw_inf[mask]
+            lc_sub = log_cits[mask]
+
+            if np.max(c_sub) > np.min(c_sub):
+                ranks_c = sp_stats.rankdata(c_sub, method="average")
+                cit_pct[mask] = ((ranks_c - 0.5) / float(n_g)).astype(np.float32)
+                std_lc = float(np.std(lc_sub))
+                if std_lc > 1e-6:
+                    cit_z[mask] = np.clip((lc_sub - float(np.mean(lc_sub))) / std_lc, -2.5, 2.5).astype(np.float32)
+
+            if np.max(i_sub) > np.min(i_sub):
+                ranks_i = sp_stats.rankdata(i_sub, method="average")
+                inf_pct[mask] = ((ranks_i - 0.5) / float(n_g)).astype(np.float32)
+
+        return cit_pct, inf_pct, cit_z
 
     def _extract_tabular_basics(self, df: pd.DataFrame) -> np.ndarray:
         """Extracts basic numerical and categorical metadata signals plus real scholarly features."""
@@ -63,21 +117,15 @@ class FeaturePipeline:
         is_survey = (role_series == "SURVEY_SUMMARY").values.astype(np.float32)
         is_theory = (role_series == "THEORY_ALGO").values.astype(np.float32)
 
-        # Real scholarly signals (1,607 abstracts + 1,485 citations)
+        # Real scholarly signals normalized strictly within (venue, year) to eliminate age bias
         raw_abs = df.get("abstract_or_tldr", pd.Series([""] * N)).fillna("").astype(str)
         has_real_abs = (raw_abs.str.len() > 20).values.astype(np.float32)
         abs_len = np.log1p(raw_abs.str.len().values).astype(np.float32)
 
-        raw_cits = pd.to_numeric(df.get("citation_count", 0), errors="coerce").fillna(0).values
-        cits = np.log1p(np.maximum(0.0, raw_cits)).astype(np.float32)
-
-        raw_inf_cits = pd.to_numeric(df.get("influential_citation_count", 0), errors="coerce").fillna(0).values
-        inf_cits = np.log1p(np.maximum(0.0, raw_inf_cits)).astype(np.float32)
+        cit_within_vy_pct, inf_cit_within_vy_pct, cit_within_vy_z = self.compute_within_vy_citation_stats(df)
 
         raw_refs = pd.to_numeric(df.get("reference_count", 0), errors="coerce").fillna(0).values
         refs = np.log1p(np.maximum(0.0, raw_refs)).astype(np.float32)
-
-        cit_per_age = (raw_cits / (ages + 0.1)).astype(np.float32)
 
         features = np.column_stack([
             years,
@@ -99,22 +147,25 @@ class FeaturePipeline:
             is_theory,
             has_real_abs,
             abs_len,
-            cits,
-            inf_cits,
+            cit_within_vy_pct,
+            inf_cit_within_vy_pct,
             refs,
-            cit_per_age,
+            cit_within_vy_z,
         ])
         return features.astype(np.float32)
 
     def fit_unsupervised(self, all_papers_df: pd.DataFrame) -> Tuple[sparse.csr_matrix, np.ndarray]:
-        """Fits unsupervised representations across all available papers (Train + Test)."""
-        logger.info(f"Fitting unsupervised pipeline on {len(all_papers_df)} total papers...")
+        """Fits unsupervised representations across all available papers (Train + Test from data/processed/)."""
+        logger.info(f"Fitting Method-4 unsupervised pipeline on {len(all_papers_df)} total papers...")
 
-        # 1. 42K+ sparse multi-modal TF-IDF and whitened SVD
+        # 1. 54K+ sparse multi-modal TF-IDF and whitened 128-dim SVD
         X_sp, X_svd, polarity = self.tfidf_miner.fit_transform(all_papers_df)
 
-        # 2. Build transductive graph bipartite structure
+        # 2. Build transductive RALP & 5-Node HGT-Scholarly-Net & Bipartite Spectral Co-Clustering & DBLP Subblocks
         self.ralp_miner.build_transductive_graph(all_papers_df)
+        self.hgt_net.build_transductive_graph(all_papers_df, X_svd_all=X_svd)
+        self.spectral_huim.fit_unsupervised_bipartite(all_papers_df)
+        self.dblp_block_miner.build_transductive_subblocks(all_papers_df)
 
         self.is_unsupervised_fitted = True
         logger.info(f"Unsupervised representations ready: Sparse {X_sp.shape}, SVD {X_svd.shape}")
@@ -130,10 +181,10 @@ class FeaturePipeline:
         """Fits fold-supervised miners strictly using only the training split."""
         y_train = train_df["Label"].values.astype(float)
 
-        # 1. Multi-alpha stackers on 42K sparse TF-IDF
+        # 1. Multi-alpha stackers on 54K+ sparse TF-IDF
         self.tfidf_miner.fit_fold_stackers(X_sp_train, y_train, sample_weights)
 
-        # 2. Set training labels on transductive graph & run propagation
+        # 2. Set training labels on transductive RALP graph & run propagation
         self.ralp_miner.set_fold_training_labels(train_df)
         self.current_prop_results = self.ralp_miner.run_transductive_propagation()
 
@@ -152,6 +203,18 @@ class FeaturePipeline:
         # 7. Author-topic and coauthor-pair Bayesian miner (strictly out-of-fold)
         self.author_miner.fit(train_df)
 
+        # 8. Method-4 Tier 1A: Profile-Anchored Prototype Cross-Encoder
+        self.profile_cross_encoder.fit(train_df, X_sp_train, X_svd_train)
+
+        # 9. Method-4 Tier 1B: 5-Node HGT-Scholarly-Net OOF label passing
+        self.hgt_net.fit_fold_labels(train_df)
+
+        # 10. Method-4 Tier 2: Polarity vMF-EM, Bipartite Co-Clustering & HUIM / Emerging Patterns
+        self.spectral_huim.fit_fold(train_df, X_svd_train)
+
+        # 11. Method-4 Breakthrough 1: DBLP Alphabetical Reset & Contiguous Sub-Volume Block Miner (OOF)
+        self.dblp_block_miner.fit(train_df)
+
     def extract_fold_features(
         self,
         query_df: pd.DataFrame,
@@ -165,7 +228,7 @@ class FeaturePipeline:
         # 2. SVD components (128-dim whitened)
         f_svd = X_svd_query
 
-        # 3. Multi-alpha stackers from 45K+ sparse TF-IDF
+        # 3. Multi-alpha stackers from 54K+ sparse TF-IDF
         f_stackers = self.tfidf_miner.predict_fold_stackers(X_sp_query)
 
         # 4. Transductive RALP graph features
@@ -183,10 +246,22 @@ class FeaturePipeline:
         # 8. Citation graph features
         f_citation = self.citation_miner.extract_features(query_df)
 
-        # 9. Author Bayesian signals (mean, read_rate, core_rate, all_skip_flag, coauthor_gain, volume_neighbor)
+        # 9. Author Bayesian signals
         f_author = self.author_miner.extract_features(query_df)
 
-        # 10. Keyword polarity
+        # 10. Method-4 Tier 1A: Profile-Anchored Cross-Encoder (16 dims)
+        f_profile = self.profile_cross_encoder.extract_features(query_df, X_sp_query, X_svd_query)
+
+        # 11. Method-4 Tier 1B: 5-Node HGT-Scholarly-Net (14 dims)
+        f_hgt = self.hgt_net.extract_features(query_df)
+
+        # 12. Method-4 Tier 2: Polarity vMF-EM + Bipartite Spectral Co-Clustering + HUIM (27 dims)
+        f_spec_huim = self.spectral_huim.extract_features(query_df, X_svd_query)
+
+        # 13. Method-4 Breakthrough 1: DBLP Contiguous Sub-Volume Block & Twin-Author Miner (12 dims)
+        f_dblp_block = self.dblp_block_miner.extract_features(query_df)
+
+        # 14. Keyword polarity
         f_polarity = query_df["title"].apply(SparseOrthoTFIDF.compute_keyword_polarity).values[:, None]
 
         dense_features = np.column_stack([
@@ -199,10 +274,14 @@ class FeaturePipeline:
             f_vmf,
             f_citation,
             f_author,
+            f_profile,
+            f_hgt,
+            f_spec_huim,
+            f_dblp_block,
             f_polarity,
         ]).astype(np.float32)
 
-        return dense_features, X_sp_query
+        return np.nan_to_num(dense_features, nan=0.0, posinf=0.0, neginf=0.0), X_sp_query
 
     def fit_transform(
         self,
@@ -224,4 +303,3 @@ class FeaturePipeline:
         """Extracts features for query data (e.g. Test) using fitted pipeline."""
         X_sp_query, X_svd_query, _ = self.tfidf_miner.transform(df_query)
         return self.extract_fold_features(df_query, X_sp_query, X_svd_query)
-

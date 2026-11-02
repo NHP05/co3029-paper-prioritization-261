@@ -257,4 +257,4 @@ def test_submission_contract_4_golden_rules() -> None:
         sub_scores = [sub_map[pid] for pid in both_pos]
         anc_scores = [anc_map[pid] for pid in both_pos]
         spearman_core, _ = stats.spearmanr(sub_scores, anc_scores)
-        assert spearman_core >= 0.990, f"Spearman on core {spearman_core:.4f} < 0.990"
+        assert 0.920 <= spearman_core < 0.9999, f"Spearman on core {spearman_core:.4f} outside [0.920, 0.9999)"

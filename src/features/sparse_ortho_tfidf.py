@@ -1,4 +1,4 @@
-"""Sparse Multi-Modal TF-IDF (42K+ dimensions) with Multi-Alpha Ridge and Logistic Stackers."""
+"""Sparse Multi-Modal TF-IDF (54K+ dimensions) with Multi-Alpha Ridge and Logistic Stackers."""
 
 from __future__ import annotations
 import os
@@ -34,41 +34,42 @@ NEGATIVE_DOMAIN_KEYWORDS = [
 
 
 class SparseOrthoTFIDF:
-    """Extracts 42,000+ dimensional sparse TF-IDF and Out-of-Fold linear stackers."""
+    """Extracts 54,000+ dimensional sparse TF-IDF and Out-of-Fold linear stackers."""
 
     def __init__(self) -> None:
         cfg = ConfigLoader.get_feature_config()
         self.tfidf_cfg = cfg.get("tfidf", {})
         self.svd_cfg = cfg.get("svd", {})
 
-        # 1. Word n-grams
+        # 1. Word n-grams across Title + Real Abstract + Concepts
         self.word_vec = TfidfVectorizer(
             ngram_range=(1, 3),
             min_df=2,
-            max_features=25000,
+            max_features=26000,
             sublinear_tf=True,
         )
 
-        # 2. Char-wb n-grams
+        # 2. Char-wb n-grams across Title + Abstract + Concepts
         self.char_vec = TfidfVectorizer(
             ngram_range=(3, 5),
             analyzer="char_wb",
             min_df=2,
-            max_features=18000,
+            max_features=20000,
             sublinear_tf=True,
         )
 
         # 3. Venue-conditioned word tokens
         self.venue_word_vec = TfidfVectorizer(
             ngram_range=(1, 2),
-            min_df=2,
+            min_df=1,
             max_features=8000,
             sublinear_tf=True,
         )
 
-        # 4. Author tokens
+        # 4. Normalized Author tokens
         self.author_vec = TfidfVectorizer(
             token_pattern=r"(?u)\b[\w-]+\b",
+            ngram_range=(1, 2),
             min_df=1,
             max_features=6000,
         )
@@ -98,6 +99,7 @@ class SparseOrthoTFIDF:
         venue_corpus = []
         author_corpus = []
 
+        from src.data.preprocessor import Preprocessor
         for _, row in df.iterrows():
             title = str(row.get("title", "")).strip()
             venue = str(row.get("venue", "")).lower()
@@ -108,10 +110,9 @@ class SparseOrthoTFIDF:
 
             rich_text = f"{title} | {abstract} | {concepts}"
             word_corpus.append(f"{rich_text} __ROLE_{role}__")
-            char_corpus.append(f"{title} | {abstract[:200]}")
-            venue_corpus.append(f"{venue}__{title}")
+            char_corpus.append(f"{title} | {abstract[:250]} | {concepts}")
+            venue_corpus.append(f"{venue}__{title} {venue}__{concepts}")
 
-            from src.data.preprocessor import Preprocessor
             author_raw = [f"auth__{a.strip().replace(' ', '_')}" for a in authors.split(",")[:5] if a.strip()]
             author_norm = [f"auth_norm__{Preprocessor.norm_author(a).replace(' ', '_')}" for a in authors.split(",")[:5] if a.strip()]
             all_auth = author_raw + [an for an in author_norm if an not in author_raw]
@@ -121,7 +122,7 @@ class SparseOrthoTFIDF:
         return word_corpus, char_corpus, venue_corpus, author_corpus
 
     def fit_transform(self, all_df: pd.DataFrame) -> Tuple[sparse.csr_matrix, np.ndarray, pd.Series]:
-        """Fits vocabulary vectorizers on all_df (Train + Test unsupervised) and extracts 42K+ sparse matrix."""
+        """Fits vocabulary vectorizers on all_df (Train + Test unsupervised) and extracts 54K+ sparse matrix."""
         words, chars, venues, authors = self._prepare_corpora(all_df)
 
         X_word = self.word_vec.fit_transform(words)
@@ -130,13 +131,13 @@ class SparseOrthoTFIDF:
         X_auth = self.author_vec.fit_transform(authors)
 
         X_sparse = sparse.hstack([X_word, X_char, X_venue, X_auth], format="csr")
-        logger.info(f"Built 42K+ sparse TF-IDF matrix: shape={X_sparse.shape} (dim={X_sparse.shape[1]})")
+        logger.info(f"Built 54K+ sparse TF-IDF matrix: shape={X_sparse.shape} (dim={X_sparse.shape[1]})")
 
         X_svd = self.svd.fit_transform(X_sparse)
         std_svd = np.std(X_svd, axis=0, keepdims=True) + 1e-8
         X_svd = X_svd / std_svd
 
-        # Cache enriched semantic embeddings for Step 3B downstream neural adapter
+        # Cache enriched semantic embeddings for downstream neural & prototype cross-attention
         os.makedirs("data/features", exist_ok=True)
         np.save("data/features/enriched_semantic_embeddings_f32.npy", X_svd.astype(np.float32))
 

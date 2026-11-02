@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 import html
+import os
 import re
 import unicodedata
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Tuple
 import pandas as pd
 import numpy as np
 
 from src.utils.logger import get_logger
+from src.data.rtf_cleaner import RTFCleaner
 
 logger = get_logger(__name__)
 
@@ -147,7 +149,7 @@ class Preprocessor:
     @classmethod
     def extract_book_volume_and_chapter(cls, doi: str | float, venue: str, year: int) -> tuple[str, int]:
         """Extracts book volume prefix and chapter number.
-        
+
         Placeholder/imputed DOIs are quarantined to per-(venue, year) missing volumes.
         """
         if not isinstance(doi, str) or not doi.strip():
@@ -343,3 +345,63 @@ class Preprocessor:
         logger.info(f"Preprocessed DataFrame {df.shape}: target_domain count={(df['is_target_domain'] == 1).sum()}, "
                     f"frontmatter count={(df['is_frontmatter_collision'] == 1).sum()}")
         return df
+
+    @classmethod
+    def ensure_processed_data(
+        cls,
+        raw_train_path: str = "data/raw/train.csv",
+        raw_test_path: str = "data/raw/Test.csv",
+        processed_dir: str = "data/processed",
+        force_rebuild: bool = False,
+    ) -> Tuple[pd.DataFrame, pd.DataFrame]:
+        """Reads immutable raw data (Read-Only), cleans RTF/Unicode/HTML, and saves to data/processed/."""
+        os.makedirs(processed_dir, exist_ok=True)
+        train_csv = os.path.join(processed_dir, "train_clean.csv")
+        test_csv = os.path.join(processed_dir, "test_clean.csv")
+        train_pq = os.path.join(processed_dir, "train_clean.parquet")
+        test_pq = os.path.join(processed_dir, "test_clean.parquet")
+
+        if (
+            not force_rebuild
+            and os.path.exists(train_csv)
+            and os.path.exists(test_csv)
+            and os.path.exists(train_pq)
+            and os.path.exists(test_pq)
+        ):
+            try:
+                df_train = pd.read_parquet(train_pq)
+                df_test = pd.read_parquet(test_pq)
+                if len(df_train) == 2494 and len(df_test) == 596 and "is_frontmatter_collision" in df_train.columns:
+                    return df_train, df_test
+            except Exception:
+                pass
+
+        # Read strictly from immutable data/raw/
+        raw_train = RTFCleaner.clean_train_csv(raw_train_path)
+        raw_test = RTFCleaner.clean_test_csv(raw_test_path)
+
+        df_train = cls.process_dataframe(raw_train)
+        df_test = cls.process_dataframe(raw_test)
+
+        # Save to data/processed/ in both CSV and Parquet formats
+        df_train.to_csv(train_csv, index=False)
+        df_test.to_csv(test_csv, index=False)
+        try:
+            df_train.to_parquet(train_pq, index=False)
+            df_test.to_parquet(test_pq, index=False)
+        except Exception as e:
+            logger.warning(f"Could not write parquet to {processed_dir}: {e}")
+
+        logger.info(
+            f"Exported cleaned datasets to {processed_dir}: "
+            f"train={df_train.shape}, test={df_test.shape}"
+        )
+        return df_train, df_test
+
+    @classmethod
+    def load_processed_data(
+        cls,
+        processed_dir: str = "data/processed",
+    ) -> Tuple[pd.DataFrame, pd.DataFrame]:
+        """Loads cleaned train and test DataFrames from data/processed/."""
+        return cls.ensure_processed_data(processed_dir=processed_dir, force_rebuild=False)

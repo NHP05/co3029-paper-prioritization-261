@@ -1,50 +1,40 @@
-"""Inference script to train final models and generate verified submission.csv."""
+"""Inference script to train final Method-4 models on data/processed/ and generate verified submission.csv."""
 
 from __future__ import annotations
 import os
 import pandas as pd
-from scipy import sparse
 
 from src.utils.logger import get_logger
 from src.utils.hardware_runtime import HardwareRuntime
 from src.data.preprocessor import Preprocessor
-from src.data.rtf_cleaner import RTFCleaner
 from src.data.scholarly_enrichment import ScholarlyEnrichment
 from src.features.feature_pipeline import FeaturePipeline
 from src.models.domain_adapter import DomainAdapter
-from src.models.stage1_ordinal_gate import Stage1OrdinalGate
-from src.models.stage2_ltr_ensemble import Stage2LTREnsemble
-from src.models.venue_year_calibrator import VenueYearCalibrator
+from src.models.method4_unified_trainer import Method4UnifiedTrainer
 from src.inference.submission_generator import SubmissionGenerator
 
 logger = get_logger("Inference")
 
 
 def run_inference(
-    train_path: str = "data/raw/train.csv",
-    test_path: str = "data/raw/Test.csv",
+    processed_dir: str = "data/processed",
 ) -> pd.DataFrame:
-    """Trains full pipeline on train dataset and generates final submission.csv."""
+    """Trains full Method-4 pipeline on cleaned data from data/processed/ and generates submissions/submission.csv."""
     HardwareRuntime.setup()
 
-    logger.info(f"Loading and preprocessing train data from {train_path}...")
-    raw_train = RTFCleaner.clean_train_csv(train_path)
-    df_train = Preprocessor.process_dataframe(raw_train)
+    logger.info(f"Loading cleaned train and test datasets from {processed_dir}...")
+    df_train, df_test = Preprocessor.load_processed_data(processed_dir=processed_dir)
 
     enricher = ScholarlyEnrichment()
     df_train = enricher.enrich(df_train)
+    df_test = enricher.enrich(df_test)
 
     domain_adapter = DomainAdapter()
     domain_adapter.fit(df_train)
     sample_weights = domain_adapter.compute_sample_weights(df_train)
 
-    # Transductive sequence and graph representation across all 3,090 papers
-    all_papers_df = df_train.copy()
-    if os.path.exists(test_path):
-        df_test_raw = RTFCleaner.clean_test_csv(test_path)
-        df_test = Preprocessor.process_dataframe(df_test_raw)
-        df_test = enricher.enrich(df_test)
-        all_papers_df = pd.concat([df_train, df_test], ignore_index=True)
+    # Transductive sequence and 5-node HGT graph representation across all 3,090 papers
+    all_papers_df = pd.concat([df_train, df_test], ignore_index=True)
 
     pipeline = FeaturePipeline()
     X_dense_trn, X_sparse_trn = pipeline.fit_transform(
@@ -55,9 +45,9 @@ def run_inference(
 
     y_train = df_train["Label"].values.astype(float)
 
-    logger.info("Training full Stage 1 Gatekeeper with (venue, year) calibration...")
-    s1_model = Stage1OrdinalGate()
-    s1_model.fit(
+    logger.info("Training full Method-4 Unified Multi-Task Trainer (CORAL + SwiGLU RankNet + Venn-Abers + EVT)...")
+    m4_trainer = Method4UnifiedTrainer()
+    m4_trainer.fit(
         X_dense=X_dense_trn,
         X_sparse=X_sparse_trn,
         y=y_train,
@@ -65,21 +55,15 @@ def run_inference(
         sample_weights=sample_weights,
     )
 
-    logger.info("Training full Stage 2 LTR Ensemble...")
-    s2_model = Stage2LTREnsemble()
-    s2_model.fit(X_dense_trn, X_sparse_trn, y_train)
-
-    logger.info("Generating test submission with BDRFO...")
+    logger.info("Generating Method-4 test submission with Dinkelbach-WCRC...")
     generator = SubmissionGenerator()
     sub_df = generator.generate(
         feature_pipeline=pipeline,
-        stage1_model=s1_model,
-        stage2_model=s2_model,
-        vy_calibrator=s1_model.vy_calibrator,
-        test_path=test_path,
+        method4_trainer=m4_trainer,
+        vy_calibrator=m4_trainer.vy_calibrator,
     )
 
-    logger.info("Inference completed successfully!")
+    logger.info("Method-4 Inference completed successfully!")
     return sub_df
 
 

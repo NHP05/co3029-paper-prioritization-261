@@ -1,4 +1,4 @@
-"""Central Command-Line Interface for Method 3 Paper Prioritization System."""
+"""Central Command-Line Interface for Method-4 Unified HGT-SPECTER2-Dinkelbach-WCRC System."""
 
 from __future__ import annotations
 import os
@@ -7,12 +7,16 @@ import sys
 
 from src.utils.logger import get_logger
 from src.utils.hardware_runtime import HardwareRuntime
+from src.data.preprocessor import Preprocessor
+from src.utils.doc_synchronizer import sync_uptodate_and_docs
 
 logger = get_logger("Main")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Method 3: Bilevel Dinkelbach-Rearrangement Fractional Optimizer (BDRFO)")
+    parser = argparse.ArgumentParser(
+        description="Method-4: Unified HGT-SPECTER2-Dinkelbach-WCRC Paper Prioritization System"
+    )
     parser.add_argument(
         "--mode",
         choices=["all", "enrich", "eda", "train_cv", "inference", "verify"],
@@ -23,51 +27,57 @@ def main() -> None:
         "--profile",
         choices=["primary", "portable"],
         default=None,
-        help="Hardware execution profile override",
+        help="Hardware execution profile override ('primary' for RTX 5070 Ti PC, 'portable' for Ryzen 8845HS Laptop)",
     )
     args = parser.parse_args()
 
-    # Setup hardware and seeds
+    # 1. Setup hardware and deterministic seeds
     profile, device = HardwareRuntime.setup(force_profile=args.profile)
-    logger.info(f"Initialized Method 3 Execution Profile: {profile} on device: {device}")
+    logger.info(f"Initialized Method-4 Execution Profile: {profile} on device: {device}")
+
+    # 2. Ensure data/processed/ is populated from read-only data/raw/
+    df_train_proc, df_test_proc = Preprocessor.ensure_processed_data()
 
     if args.mode in ("all", "eda"):
         from scripts.run_eda import run_eda
-        logger.info("Executing EDA mode...")
+        logger.info("Executing EDA mode on data/processed/...")
         run_eda()
 
     if args.mode in ("all", "enrich"):
         from src.data.scholarly_enrichment import ScholarlyEnrichment
-        from src.data.preprocessor import Preprocessor
-        from src.data.rtf_cleaner import RTFCleaner
         import pandas as pd
-        logger.info("Executing Scholarly Enrichment mode for all 3,090 papers (Train + Test)...")
+        logger.info("Executing Scholarly Enrichment mode for all 3,090 papers from data/processed/...")
         enricher = ScholarlyEnrichment()
         cached = enricher.load_cache()
         has_rich_abs = (cached["abstract_or_tldr"].fillna("").str.len() > 20).sum() if cached is not None else 0
         if cached is None or has_rich_abs < 1000:
-            train_raw = RTFCleaner.clean_train_csv("data/raw/train.csv")
-            test_raw = RTFCleaner.clean_test_csv("data/raw/Test.csv")
-            train_proc = Preprocessor.process_dataframe(train_raw)
-            test_proc = Preprocessor.process_dataframe(test_raw)
-            all_df = pd.concat([train_proc, test_proc], ignore_index=True)
+            all_df = pd.concat([df_train_proc, df_test_proc], ignore_index=True)
             enricher.enrich_collection(all_df)
         else:
             logger.info(f"Loaded existing rich scholarly metadata cache ({len(cached)} rows, {has_rich_abs} real abstracts).")
 
+    cv_artifacts = None
     if args.mode in ("all", "train_cv"):
         from scripts.run_train_cv import run_cv
-        logger.info("Executing Train CV mode...")
-        run_cv()
+        logger.info("Executing Method-4 8-Fold Train CV mode...")
+        cv_artifacts = run_cv()
 
-    if args.mode in ("all", "inference"):
+    if args.mode == "all" and cv_artifacts is not None:
+        from src.inference.submission_generator import SubmissionGenerator
+        logger.info("Generating Method-4 unified submission using trained production model...")
+        gen = SubmissionGenerator()
+        gen.generate(
+            feature_pipeline=cv_artifacts["pipeline"],
+            method4_trainer=cv_artifacts["method4_trainer"],
+            vy_calibrator=cv_artifacts["vy_calibrator"],
+        )
+    elif args.mode == "inference":
         from scripts.run_inference import run_inference
-        logger.info("Executing Inference mode...")
+        logger.info("Executing standalone Method-4 Inference mode...")
         run_inference()
 
     if args.mode in ("all", "verify"):
-        logger.info("Executing Verification mode...")
-        # Clean up any residual deprecated submission file
+        logger.info("Executing Method-4 Verification mode...")
         if os.path.exists("submissions/submission_safe_monotonic.csv"):
             try:
                 os.remove("submissions/submission_safe_monotonic.csv")
@@ -76,25 +86,22 @@ def main() -> None:
                 logger.warning(f"Could not remove submission_safe_monotonic.csv: {e}")
 
         from src.inference.submission_generator import SubmissionGenerator
-        from src.data.rtf_cleaner import RTFCleaner
-        from src.data.preprocessor import Preprocessor
         import pandas as pd
         if os.path.exists("submissions/submission.csv"):
             sub_df = pd.read_csv("submissions/submission.csv")
-            test_raw = RTFCleaner.clean_test_csv("data/raw/Test.csv")
-            test_proc = Preprocessor.process_dataframe(test_raw)
             gen = SubmissionGenerator()
-            gen.verify_submission(sub_df, test_proc)
+            gen.verify_submission(sub_df, df_test_proc)
             logger.info("Verification completed successfully: submissions/submission.csv is 100% compliant!")
 
-        # Regenerate all figures from empirical OOF results
+        # Regenerate all empirical publication figures
         from scripts.generate_figures import generate_all_figures
         logger.info("Regenerating all empirical publication figures...")
         generate_all_figures()
 
-    logger.info("Workflow completed successfully!")
+    # Auto-synchronize uptodate.md after every run
+    sync_uptodate_and_docs()
+    logger.info("Method-4 workflow completed successfully!")
 
 
 if __name__ == "__main__":
-    import os
     main()

@@ -6,11 +6,11 @@ import subprocess
 import pytest
 
 
-def test_git_branch_is_method3() -> None:
-    """Verifies that the current git branch is Method-3."""
-    res = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True)
+def test_git_branch_is_method4() -> None:
+    """Verifies that the current git branch is Method-4."""
+    res = subprocess.run(["git", "branch", "--show-current"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
     current_branch = res.stdout.strip()
-    assert current_branch == "Method-3", f"Expected branch 'Method-3', found '{current_branch}'"
+    assert current_branch == "Method-4", f"Expected branch 'Method-4', found '{current_branch}'"
 
 
 def test_raw_data_intact() -> None:

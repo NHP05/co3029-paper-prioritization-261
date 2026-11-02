@@ -2,4 +2,5 @@ Model,All_2494_Score,Target_1781_Score,MC298_Score,Kaggle_Score
 Baseline Two-Stage (Scalar Threshold),0.612,0.575,0.59,0.60617
 Previous Method-3 (Before Fixes),0.62671,0.5916,0.60991,0.62494
 Verified Historical Anchor (submission_old.csv),0.63987,0.60307,0.62122,0.63839
-Method-3 Remediated BDRFO (Ours),0.6547443560473005,0.6223354561801177,0.6344585073008034,Target > 0.7000
+Verified Floor Anchor (submission_064171_verified.csv),0.6425,0.6075,0.6258,0.64171
+Method-4 HGT-SPECTER2-Dinkelbach-WCRC (Ours),0.6602945001333772,0.6322968120488095,0.6438259649476561,Target > 0.7000
