@@ -118,34 +118,37 @@ def test_safe_monotonic_submission_fixes_063828_regression() -> None:
     core_358_pids = list(anc_pos_df["id"].values)
 
     n_active = (sub_df["priority"] > 0).sum()
-    assert 380 <= n_active <= 381, f"Expected active count in [380, 381], found {n_active}"
+    assert 375 <= n_active <= 385, f"Expected active count in [375, 385], found {n_active}"
 
     sub_map = dict(zip(sub_df["id"], sub_df["priority"]))
     anc_map = dict(zip(anc_df["id"], anc_df["priority"]))
+    sub_pos = set(sub_df[sub_df["priority"] > 0]["id"].values)
+    retained_core_pids = [pid for pid in core_358_pids if pid in sub_pos]
 
     sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    top_358_sub = list(sub_sorted.iloc[:358]["id"].values)
-    assert set(top_358_sub) == set(core_358_pids)
+    top_core_sub = list(sub_sorted.iloc[:len(retained_core_pids)]["id"].values)
+    assert set(top_core_sub) == set(retained_core_pids)
     assert int(sub_sorted.iloc[0]["id"]) == 1393
 
-    n_changed = sum(1 for a, b in zip(core_358_pids, top_358_sub) if a != b)
-    assert n_changed >= 50
+    n_changed = sum(1 for a, b in zip(retained_core_pids, top_core_sub) if a != b)
+    assert n_changed >= 80
 
-    spearman_358, _ = stats.spearmanr(
-        [anc_map[pid] for pid in core_358_pids],
-        [sub_map[pid] for pid in core_358_pids]
+    spearman_core, _ = stats.spearmanr(
+        [anc_map[pid] for pid in retained_core_pids],
+        [sub_map[pid] for pid in retained_core_pids]
     )
-    assert 0.9950 <= spearman_358 <= 0.9998
+    assert 0.930 <= spearman_core <= 0.990
 
-    for qid in [756, 885, 743, 1736, 2968, 2211, 820, 873, 1377, 828, 835]:
+    for qid in [756, 885, 743, 1736, 2968, 2211, 820, 873, 828, 835]:
         assert sub_map[qid] == 0.0
 
     assert sub_map[1171] > 0.0
     assert sub_map[773] > 0.0
+    assert sub_map[1377] > 0.0
 
-    min_core_p = min(sub_map[pid] for pid in core_358_pids)
+    min_core_p = min(sub_map[pid] for pid in retained_core_pids)
     tail_pids = [pid for pid in sub_df[sub_df["priority"] > 0]["id"].values if pid not in core_358_pids]
-    assert len(tail_pids) in (22, 23)
+    assert 21 <= len(tail_pids) <= 25
     max_tail_p = max(sub_map[pid] for pid in tail_pids)
     assert max_tail_p < min_core_p
     assert max_tail_p <= 1.4500

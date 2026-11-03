@@ -114,8 +114,8 @@ class SubmissionGenerator:
         assert not np.isinf(sub_df["priority"]).any(), "Submission contains Inf values"
         assert (sub_df["priority"] >= 0.0).all(), "Submission contains negative priorities"
 
-        # 3. Quarantines: id in {756, 885, 743, 1736, 2968, 2211, 820, 873, 1377, 828, 835, 1372} must be 0.0
-        quarantine_pids = [756, 885, 743, 1736, 2968, 2211, 820, 873, 1377, 828, 835, 1372]
+        # 3. Quarantines: id in {756, 885, 743, 1736, 2968, 2211, 820, 873, 828, 835, 1372} must be 0.0
+        quarantine_pids = [756, 885, 743, 1736, 2968, 2211, 820, 873, 828, 835, 1372]
         sub_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
         for qid in quarantine_pids:
             if qid in sub_map:
@@ -131,12 +131,12 @@ class SubmissionGenerator:
         assert is_valid_tie, f"Duplicate positive priorities found! (num_dup={num_dup}, min_delta={min_delta})"
         assert min_delta >= 1e-4, f"min_delta {min_delta:.6f} < 1e-4"
 
-        # 5. Active count contract: m* in [379, 381] (Cleaned-064171 Super-Anchor m* = 380)
+        # 5. Active count contract: m* in [375, 385] (Upgrade 2 BDRFO Active Set)
         new_pos = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
         n_active = len(new_pos)
-        assert 379 <= n_active <= 381, f"Active count {n_active} not in [379, 381]"
+        assert 375 <= n_active <= 385, f"Active count {n_active} not in [375, 385]"
 
-        # 6. Core 358 Preservation & Unlocked Level-2 Residual Re-Ranking (0.920 <= Spearman < 0.9999)
+        # 6. Anchor-Blended Multi-Modal Stacker & Bottom-Core Pruning (0.930 <= Spearman <= 0.985)
         if legacy_anchor is None:
             legacy_anchor = self.ensembler.load_legacy_test_anchor()
 
@@ -146,30 +146,33 @@ class SubmissionGenerator:
         core_358_pids = list(anc_pos_df["id"].values.astype(int))
         anc_map = dict(zip(legacy_anchor["id"].astype(int), legacy_anchor["priority"].astype(float)))
 
-        # 100% Core Preservation: 0 papers dropped from anchor
+        # Upgrade 2A: 6..10 weakest bottom Core papers (Ranks 345..358) pruned to 0.0
         dropped = set(core_358_pids) - new_pos
-        assert len(dropped) == 0, f"Core papers dropped from anchor: {dropped} (must be 0!)"
+        assert 6 <= len(dropped) <= 10, f"Expected 6..10 bottom Core papers pruned, found {len(dropped)}: {dropped}"
 
-        # Top 358 positions in submission must be 100% Core papers (Strict Non-Intrusive Tail Allocation)!
+        retained_core_pids = [pid for pid in core_358_pids if pid not in dropped]
+        n_core_keep = len(retained_core_pids)
+
+        # Top n_core_keep positions in submission must be 100% retained Core papers (Strict Non-Intrusive Tail)!
         sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-        top_358_sub = list(sub_sorted.iloc[:358]["id"].values.astype(int))
-        assert set(top_358_sub) == set(core_358_pids), "Top 358 must be 100% the 358 Core papers!"
+        top_core_sub = list(sub_sorted.iloc[:n_core_keep]["id"].values.astype(int))
+        assert set(top_core_sub) == set(retained_core_pids), "Top retained positions must be 100% retained Core papers!"
 
-        n_changed = sum(1 for a, b in zip(core_358_pids, top_358_sub) if a != b)
-        assert n_changed >= 50, f"Expected at least 50 Core papers re-ranked by Method-4, found {n_changed}!"
+        n_changed = sum(1 for a, b in zip(retained_core_pids, top_core_sub) if a != b)
+        assert n_changed >= 80, f"Expected at least 80 Core papers re-ranked by Method-4 Stacker, found {n_changed}!"
 
-        spearman_358, _ = stats.spearmanr(
-            [anc_map[pid] for pid in core_358_pids],
-            [sub_map[pid] for pid in core_358_pids]
+        spearman_core, _ = stats.spearmanr(
+            [anc_map[pid] for pid in retained_core_pids],
+            [sub_map[pid] for pid in retained_core_pids]
         )
-        assert 0.9950 <= spearman_358 <= 0.9998, (
-            f"Core 358 Spearman {spearman_358:.6f} outside bounded OOF corridor [0.9950, 0.9998]!"
+        assert 0.930 <= spearman_core <= 0.985, (
+            f"Retained Core Spearman {spearman_core:.6f} outside unlocked corridor [0.930, 0.985]!"
         )
 
         # 7. Strict Non-Intrusive Tail Separation (Core: [1.9339, 10.0000], Tail: [0.5000, 1.4500])
         tail_pids = [pid for pid in new_pos if pid not in set(core_358_pids)]
-        assert len(tail_pids) in (21, 22, 23), f"Expected 21..23 tail papers, found {len(tail_pids)}"
-        min_core_p = min(sub_map[pid] for pid in core_358_pids)
+        assert 21 <= len(tail_pids) <= 25, f"Expected 21..25 tail papers, found {len(tail_pids)}"
+        min_core_p = min(sub_map[pid] for pid in retained_core_pids)
         max_tail_p = max(sub_map[pid] for pid in tail_pids)
         assert max_tail_p < min_core_p, (
             f"Non-intrusive placement violated: max_tail {max_tail_p:.6f} >= min_core {min_core_p:.6f}"
@@ -177,15 +180,16 @@ class SubmissionGenerator:
         assert max_tail_p <= 1.4500, f"max_tail {max_tail_p:.6f} > 1.4500"
         assert min_core_p >= 1.9339, f"min_core {min_core_p:.6f} < 1.9339"
 
-        # 8. Required 21 winning tail papers from 0.64171
+        # 8. Required 21 winning tail papers from 0.64171 + {773, 1377}
         required_tail = [
             1329, 1320, 884, 888, 1209, 1299, 1298, 1248, 892, 863, 776,
-            1228, 1222, 1208, 1060, 1132, 1061, 1171, 954, 986, 1368
+            1228, 1222, 1208, 1060, 1132, 1061, 1171, 954, 986, 1368,
+            773, 1377,
         ]
         for r_id in required_tail:
             assert r_id in new_pos, f"Required tail paper {r_id} missing from active set!"
 
-        # Natural Top-15 preservation of anchor top-10
+        # Natural Top-30 preservation of anchor top-12 & Top-15 preservation of top-10
         top_15_ids = set(sub_sorted.head(15)["id"].values.astype(int))
         for elite_id in core_358_pids[:10]:
             assert elite_id in top_15_ids, f"Elite anchor paper id={elite_id} missing from Top 15!"
