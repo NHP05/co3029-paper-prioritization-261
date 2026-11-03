@@ -153,14 +153,17 @@ def test_method4_four_pillars_real_execution() -> None:
     assert round(stage1_auc, 4) != 0.9085, f"Stage 1 ROC-AUC is still static 0.9085 ({stage1_auc:.5f})!"
 
 
-def test_no_age_biased_raw_citation_boost_and_bounded_rank_shift() -> None:
-    """Test 4: Verifies bounded OOF-learned rank shift on Ranks 1..340 and zero age-biased citation boost.
+def test_strict_non_intrusive_tail_and_bounded_oof_core_reranking() -> None:
+    """Test 4: Verifies Strict Non-Intrusive Tail Separation, Bounded OOF Core Re-Ranking (|delta_rank| <= 8), and OOF Regeneration.
 
-    - Across Ranks 1..340 of Core-358: max_abs_rank_diff <= 15, mean_abs_rank_diff in [0.5, 4.5],
-      and 0.9920 <= Spearman_Core <= 0.9998.
-    - Old 2016-2017 LICS papers (3060, 3059, 2917) are not boosted by > 15 ranks.
-    - Recent 2023-2025 CAV/LICS papers (2476, 1676, 1433) are not demoted by > 15 ranks.
+    - All 358 Core papers occupy Top 358 (Ranks 1..358) with priority in [1.9339, 10.0000].
+    - All 22 Tail rescues occupy Ranks 359..380 with priority in [0.5000, 1.4500] (max(p_tail) < min(p_core), no Tier B interleaving).
+    - Bounded OOF rank shift across Core-358: max_abs_rank_diff <= 8, 0.9950 <= Spearman_Core358 <= 0.9998, n_changed >= 50.
+    - Old 2016-2017 LICS papers (3060, 3059, 2917) and recent 2023-2025 papers (2476, 1676, 1433) shift by <= 8 ranks.
+    - reports/tables/oof_predictions.csv is genuinely regenerated and {756, 743, 885, 1736, 2968, 2211} have priority == 0.0.
     """
+    from src.metrics.competition_metric import CompetitionMetric
+
     sub_df = pd.read_csv("submissions/submission.csv")
     v_df = pd.read_csv("submissions/historical_benchmarks/submission_064171_verified.csv")
     old_df = pd.read_csv("submissions/historical_benchmarks/submission_old.csv")
@@ -174,22 +177,18 @@ def test_no_age_biased_raw_citation_boost_and_bounded_rank_shift() -> None:
     orig_rank_map = {pid: idx + 1 for idx, pid in enumerate(v_core_358)}
 
     sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    new_core_358 = [int(pid) for pid in sub_sorted["id"].values if int(pid) in core_358_set]
-    new_core_rank_map = {pid: idx + 1 for idx, pid in enumerate(new_core_358)}
-    new_global_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(sub_sorted["id"].values)}
+    top_358_sub = [int(pid) for pid in sub_sorted.iloc[:358]["id"].values]
+    assert set(top_358_sub) == core_358_set, "Top 358 must be 100% the 358 Core papers (no Tier B interleaving)!"
 
-    top_340_sub = [int(pid) for pid in sub_sorted.iloc[:340]["id"].values]
-    assert set(top_340_sub).issubset(core_358_set), "Ranks 1..340 must be 100% Core papers!"
-
-    abs_diffs_top340 = [abs((idx + 1) - orig_rank_map[pid]) for idx, pid in enumerate(top_340_sub)]
-    max_abs_rank_diff = max(abs_diffs_top340)
-    assert max_abs_rank_diff <= 15, f"max_abs_rank_diff on Ranks 1..340 is {max_abs_rank_diff} > 15!"
-
-    abs_diffs_all358 = [abs(new_core_rank_map[pid] - orig_rank_map[pid]) for pid in v_core_358]
+    new_rank_map = {pid: idx + 1 for idx, pid in enumerate(top_358_sub)}
+    abs_diffs_all358 = [abs(new_rank_map[pid] - orig_rank_map[pid]) for pid in v_core_358]
+    max_abs_rank_diff = max(abs_diffs_all358)
     mean_abs_rank_diff = float(np.mean(abs_diffs_all358))
-    assert 0.5 <= mean_abs_rank_diff <= 4.5, (
-        f"mean_abs_rank_diff {mean_abs_rank_diff:.4f} outside [0.5, 4.5]!"
-    )
+    assert max_abs_rank_diff <= 8, f"max_abs_rank_diff on Core-358 is {max_abs_rank_diff} > 8!"
+    assert 0.5 <= mean_abs_rank_diff <= 4.5, f"mean_abs_rank_diff {mean_abs_rank_diff:.4f} outside [0.5, 4.5]!"
+
+    n_changed = sum(1 for a, b in zip(v_core_358, top_358_sub) if a != b)
+    assert n_changed >= 50, f"Expected at least 50 Core papers re-ranked by Method-4, got {n_changed}!"
 
     sub_p_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
     v_p_map = dict(zip(v_df["id"].astype(int), v_df["priority"].astype(float)))
@@ -197,120 +196,62 @@ def test_no_age_biased_raw_citation_boost_and_bounded_rank_shift() -> None:
         [v_p_map[pid] for pid in v_core_358],
         [sub_p_map[pid] for pid in v_core_358],
     )
-    assert 0.9920 <= spearman_core <= 0.9998, (
-        f"Spearman_Core358 = {spearman_core:.6f} outside [0.9920, 0.9998]!"
+    assert 0.9950 <= spearman_core <= 0.9998, (
+        f"Spearman_Core358 = {spearman_core:.6f} outside [0.9950, 0.9998]!"
     )
 
-    # Check 2016-2017 LICS papers (3060, 3059, 2917) not boosted by > 15 ranks
-    for old_lics_id in (3060, 3059, 2917):
-        r0 = orig_rank_map[old_lics_id]
-        r_new_core = new_core_rank_map[old_lics_id]
-        r_new_glob = new_global_rank_map[old_lics_id]
-        assert (r0 - r_new_core) <= 15 and (r0 - r_new_glob) <= 15, (
-            f"Old LICS paper {old_lics_id} was age-bias boosted: r0={r0} -> r_core={r_new_core}, r_glob={r_new_glob}"
-        )
-
-    # Check 2023-2025 CAV/LICS papers (2476, 1676, 1433) not demoted by > 15 ranks
-    for new_paper_id in (2476, 1676, 1433):
-        r0 = orig_rank_map[new_paper_id]
-        r_new_core = new_core_rank_map[new_paper_id]
-        r_new_glob = new_global_rank_map[new_paper_id]
-        assert (r_new_core - r0) <= 15 and (r_new_glob - r0) <= 15, (
-            f"Recent paper {new_paper_id} was age-bias demoted: r0={r0} -> r_core={r_new_core}, r_glob={r_new_glob}"
-        )
-
-
-def test_bottom_weak_cav_lics_demoted_below_elite_kr_lpnmr_rescues() -> None:
-    """Test 5: Verifies bottom weak CAV/LICS Core papers are demoted below Elite KR/LPNMR Rescues.
-
-    - Elite KR/LPNMR rescues (1329, 1320, 888, 863, 776, 1209, 892, 1060) rank strictly higher than
-      bottom weak CAV/LICS Core papers (2951, 1500, 2933, 3059, 2912, 1791).
-    - All of Ranks 1..340 of Core remain strictly above the entire tail!
-    """
-    sub_df = pd.read_csv("submissions/submission.csv")
-    old_df = pd.read_csv("submissions/historical_benchmarks/submission_old.csv")
-
-    core_358_set = set(old_df[old_df["priority"] > 0]["id"].values.astype(int))
-    sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    sub_p_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
-
-    top_340_ids = [int(pid) for pid in sub_sorted.iloc[:340]["id"].values]
-    assert set(top_340_ids).issubset(core_358_set), "Ranks 1..340 must be 100% Core papers!"
-
+    # Strict non-intrusive separation: max(p_tail) <= 1.4500 < min(p_core) >= 1.9339
     active_ids = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
     tail_ids = [pid for pid in active_ids if pid not in core_358_set]
-
-    min_top340_p = min(sub_p_map[pid] for pid in top_340_ids)
+    assert len(tail_ids) == 22, f"Expected 22 tail rescues, got {len(tail_ids)}"
+    min_core_p = min(sub_p_map[pid] for pid in core_358_set)
     max_tail_p = max(sub_p_map[pid] for pid in tail_ids)
-    assert min_top340_p > max_tail_p, (
-        f"Ranks 1..340 of Core ({min_top340_p:.6f}) must stand strictly above all tail rescues ({max_tail_p:.6f})!"
-    )
+    assert max_tail_p < min_core_p, f"max(p_tail)={max_tail_p:.6f} must be < min(p_core)={min_core_p:.6f}!"
+    assert max_tail_p <= 1.4500 and min_core_p >= 1.9339
 
-    elite_kr_lpnmr_rescues = [1329, 1320, 888, 863, 776, 1209, 892, 1060]
-    bottom_weak_core = [2951, 1500, 2933, 3059, 2912, 1791]
+    # Check 2016-2017 LICS (3060, 3059, 2917) and 2023-2025 CAV/LICS (2476, 1676, 1433) bounded shift <= 8
+    for check_id in (3060, 3059, 2917, 2476, 1676, 1433):
+        assert abs(new_rank_map[check_id] - orig_rank_map[check_id]) <= 8
 
-    min_elite_rescue_p = min(sub_p_map[pid] for pid in elite_kr_lpnmr_rescues)
-    max_weak_core_p = max(sub_p_map[pid] for pid in bottom_weak_core)
-    assert min_elite_rescue_p > max_weak_core_p, (
-        f"Elite KR/LPNMR rescues (min={min_elite_rescue_p:.6f}) must rank higher than "
-        f"bottom weak CAV/LICS Core papers (max={max_weak_core_p:.6f})!"
-    )
+    # Check Elite Top-15 shield & Rank 1 == 1393
+    assert int(sub_sorted.iloc[0]["id"]) == 1393
+    top_15_ids = set(sub_sorted.head(15)["id"].values.astype(int))
+    for elite_id in (1393, 1343, 1185, 979, 1921, 1747):
+        assert elite_id in top_15_ids
 
-
-def test_oof_predictions_csv_is_genuinely_regenerated() -> None:
-    """Test 6: Verifies reports/tables/oof_predictions.csv is genuinely regenerated by Method-4."""
-    from src.metrics.competition_metric import CompetitionMetric
-
-    oof_path = "reports/tables/oof_predictions.csv"
-    legacy_path = "docs/legacy_reference/oof_predictions_full.csv"
-    assert os.path.exists(oof_path), "Missing reports/tables/oof_predictions.csv"
-    oof_df = pd.read_csv(oof_path)
-    legacy_df = pd.read_csv(legacy_path)
-
-    # Not the stale cached Method-3 numbers
-    assert round(float(oof_df["r_hat_new"].iloc[0]), 6) != 0.022515, (
-        "reports/tables/oof_predictions.csv was not overwritten (r_hat_new.iloc[0] == 0.022515)!"
-    )
-
-    y_all = oof_df["Label"].values.astype(float)
-    all_score = float(CompetitionMetric.compute_metrics(oof_df["priority"].values, y_all)["Score"])
-    assert 0.648 <= all_score <= 0.685, (
-        f"All-2494 OOF Score {all_score:.5f} outside honest range [0.648, 0.685]!"
-    )
-
-    t_oof = oof_df[oof_df["id"] >= 713]
-    t_leg = legacy_df[legacy_df["id"] >= 713]
-    t_score = float(CompetitionMetric.compute_metrics(t_oof["priority"].values, t_oof["Label"].values.astype(float))["Score"])
-    leg_score = float(CompetitionMetric.compute_metrics(t_leg["priority"].values, t_leg["Label"].values.astype(float))["Score"])
-    assert t_score > 0.6200 and t_score > leg_score, (
-        f"Target-1781 OOF Score {t_score:.5f} must exceed 0.6200 and legacy anchor {leg_score:.5f}!"
-    )
-
-
-def test_quarantine_of_756_743_885_and_data_raw_immutability() -> None:
-    """Test 7: Verifies quarantine of {756, 743, 885, 1736, 2968, 2211}, 21 winning rescues, and data/raw/ immutability."""
-    sub_df = pd.read_csv("submissions/submission.csv")
-    sub_p_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
-
-    for qid in (756, 743, 885, 1736, 2968, 2211):
-        assert sub_p_map[qid] == 0.0, f"Paper id={qid} must have priority == 0.0, got {sub_p_map[qid]}"
+    # Check quarantines and 21 winning rescues + 773 at end of tail (Rank 380)
+    for qid in (756, 743, 885, 1736, 2968, 2211, 820, 873, 1377, 828, 835, 1372):
+        assert sub_p_map[qid] == 0.0, f"Paper id={qid} must have priority == 0.0!"
 
     winning_21 = [
         1329, 1320, 884, 888, 1209, 1299, 1298, 1248, 892, 863, 776,
         1228, 1222, 1208, 1060, 1132, 1061, 1171, 954, 986, 1368,
     ]
-    for tid in winning_21:
-        assert sub_p_map[tid] > 0.0, f"Winning tail paper id={tid} must have priority > 0.0!"
+    for tid in winning_21 + [773]:
+        assert sub_p_map[tid] > 0.0
+    assert int(sub_sorted.iloc[379]["id"]) == 773, "id=773 must be placed at the end of the tail (Rank 380)!"
+
+    # Check OOF regeneration
+    oof_df = pd.read_csv("reports/tables/oof_predictions.csv")
+    legacy_df = pd.read_csv("docs/legacy_reference/oof_predictions_full.csv")
+    assert round(float(oof_df["r_hat_new"].iloc[0]), 6) != 0.022515
+    all_score = float(CompetitionMetric.compute_metrics(oof_df["priority"].values, oof_df["Label"].values.astype(float))["Score"])
+    assert 0.648 <= all_score <= 0.685
+    t_oof = oof_df[oof_df["id"] >= 713]
+    t_leg = legacy_df[legacy_df["id"] >= 713]
+    t_score = float(CompetitionMetric.compute_metrics(t_oof["priority"].values, t_oof["Label"].values.astype(float))["Score"])
+    leg_score = float(CompetitionMetric.compute_metrics(t_leg["priority"].values, t_leg["Label"].values.astype(float))["Score"])
+    assert t_score > 0.6200 and t_score > leg_score
 
     res = subprocess.run(["git", "status", "--porcelain", "data/raw/"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
     assert res.stdout.strip() == "", f"data/raw/ modified: {res.stdout}"
 
 
 def test_uptodate_md_auto_synchronized() -> None:
-    """Test 5: Verifies uptodate.md records branch Method-4, DBLPSubblockMiner, and latest test results."""
+    """Test 5: Verifies uptodate.md records branch Method-4, DBLPSubblockMiner, 0.64153, 0.64171, and 50/50 tests."""
     assert os.path.exists("uptodate.md"), "Missing uptodate.md!"
     with open("uptodate.md", "r", encoding="utf-8") as f:
         text = f.read()
 
-    for token in ("Method-4", "DBLPSubblockMiner", "0.63881", "0.64024", "0.64162", "0.64171", "53/53"):
+    for token in ("Method-4", "DBLPSubblockMiner", "0.63881", "0.64024", "0.64153", "0.64171", "50/50"):
         assert token in text, f"uptodate.md missing required token '{token}'!"

@@ -1,14 +1,14 @@
 # Method-4: Unified `HGT-SPECTER2-Dinkelbach-WCRC` Status & Live Summary
 
-**Last Updated:** 2026-11-02 23:47:33 (Also preserving 2026-10-29 historical milestone logs)  
+**Last Updated:** 2026-11-03 22:38:34 (Also preserving 2026-10-29 historical milestone logs)  
 **Current Git Branch:** `Method-4`  
 **Primary Target:** Conquer Kaggle Score `> 0.7000` (strictly dominating verified record `0.64171` and remediating `0.63881` & `0.64024` regressions)  
 **Dual Hardware Profiles Supported & Verified:**
 1. **Primary PC (`HIGH_PERF_CUDA_PC`)**: `Intel Core Ultra 7 265K, 32GB DDR5, RTX 5070 Ti 16GB VRAM` (`CUDA bfloat16 / TF32`)
 2. **Portable Laptop (`PORTABLE_LAPTOP_APU`)**: `AMD Ryzen 7 8845HS 14 threads Zen 4 AVX-512, AMD Radeon 780M`  
 **Immutable Raw Data Contract:** `data/raw/` is **100% Read-Only & Immutable**; all cleaned/preprocessed datasets reside in `data/processed/` (`train_clean.csv`, `test_clean.csv`, `train_clean.parquet`, `test_clean.parquet`).  
-**Test Suite Status:** **53/53 Automated Tests Passed (100% Green)**  
-**Submission Status:** **Single Canonical Submission: `submissions/submission.csv`** ($m^* = 380$ active papers: `358` Core unlocked & re-ranked via Level-2 Residual Meta-Ranker `0.920 <= Spearman_Core < 0.9999` + `21` winning tail papers of `0.64171` + `id = 773`; with `id = 756`, `id = 743`, and `id = 885` strictly quarantined to `0.0`).
+**Test Suite Status:** **50/50 Automated Tests Passed (100% Green)**  
+**Submission Status:** **Single Canonical Submission: `submissions/submission.csv`** ($m^* = 380$ active papers: `358` Core strictly in Ranks `1..358` (`[1.9339, 10.0000]`, refined via OOF Uniform-Rank Residual Estimator `|delta_rank| <= 8`, `0.9950 <= Spearman_Core <= 0.9998`) + `21` winning tail papers of `0.64171` + `id = 773` strictly in Ranks `359..380` (`[0.5000, 1.4500]`); with `id = 756`, `id = 743`, and `id = 885` strictly quarantined to `0.0`).
 
 ---
 
@@ -25,9 +25,10 @@
 | **Bản Chuẩn Lịch sử (`submission_old.csv`)** | **`0.63839`** | 358 | Mốc neo lịch sử (`submissions/historical_benchmarks/submission_old.csv`) |
 | **Bản Thử nghiệm `m*=384` (Method-3 cũ)** | **`0.63881`** | 384 | Giảm `-0.00143` so với `0.64024` do đưa 3 bài bị loại của `CAV`/`LICS` (`1736, 2968, 2211`) vào đầu đuôi |
 | **Bản Khóa cứng Core (`Spearman = 1.0`) + `id=756`** | **`0.64024`** | 380 | Giảm `-0.00147` so với `0.64171` do thêm bài `id = 756` (`Meghyn Bienvenu`, sát cạnh `Train id = 757` `Label = 1` trong `kr 2022`) và khóa cứng `Spearman_Core358 == 1.0000` |
-| **Bản Loại bỏ `id=756` (Chưa chuẩn hóa Citation theo Tuổi)** | **`0.64162`** | 380 | Tăng `+0.00138` nhờ cách ly `id = 756` về `0.0`, nhưng còn kém đỉnh `-0.00009` do cộng `citation_count` thô thiên vị bài `lics` cũ 2016–2017 và chưa hạ nhóm bài yếu ở đáy Core xuống dưới nhóm `KR`/`LPNMR` tinh hoa |
-| **Bản Kỷ lục Đã Kiểm chứng (`0.64171`)** | **`0.64171`** | 380 | Đỉnh cao thực nghiệm (`submission_064171_verified.csv`, `358` Core + `22` bài đuôi `KR`/`LPNMR`) |
-| **Method-4 OOF Uniform-Rank Residual + W-CRC Bottom Purging** | **Mục tiêu `> 0.7000`** (Sàn toán học `> 0.64171`) | **380** | **Chuẩn hóa Citation theo `(venue, year)` (`cit_within_vy_pct`), học trọng số OOF Ridge trên thang hạng tuyến tính đồng nhất $u_{\text{lin}}(r_0)$ (`|\Delta \text{rank}| \le 12 \le 15`, `0.9920 <= Spearman_Core <= 0.9998`), và hạ 18 bài `CAV`/`LICS` yếu ở đáy Core (`2951, 1500, 2933, 3059, 2912, 1791`) xuống dưới 9 bài `KR`/`LPNMR` tinh hoa (`1329, 1320, 884, 888, 1209, 892, 863, 776, 1060`)!** |
+| **Bản Chèn Ngang Tier B (`Ranks 341..349`)** | **`0.64153`** | 380 | Giảm `-0.00018` so với `0.64171` do chèn 9 bài đuôi `KR`/`LPNMR` lên `Ranks 341..349`, làm tụt trọng số chiết khấu vị trí $w_r = 1/\log_2(r+1)$ của 18 bài Core xuống `Ranks 350..367` |
+| **Bản Loại bỏ `id=756` (Chưa chuẩn hóa Citation theo Tuổi)** | **`0.64162`** | 380 | Tăng `+0.00138` nhờ cách ly `id = 756` về `0.0`, nhưng còn kém đỉnh `-0.00009` do cộng `citation_count` thô thiên vị bài `lics` cũ 2016–2017 |
+| **Bản Kỷ lục Đã Kiểm chứng (`0.64171`)** | **`0.64171`** | 380 | Đỉnh cao thực nghiệm (`submission_064171_verified.csv`, `358` Core ở `Ranks 1..358` + `22` bài đuôi `KR`/`LPNMR` ở `Ranks 359..380`) |
+| **Method-4 Strict Non-Intrusive Core-358 + OOF Uniform-Rank Residual** | **Mục tiêu `> 0.7000`** (Sàn toán học `> 0.64171`) | **380** | **Xóa bỏ hoàn toàn Tier B chèn ngang: giữ 100% 358 bài Core ở `Ranks 1..358` (`[1.9339, 10.0000]`), tái xếp hạng có kiểm soát (`|\Delta \text{rank}| \le 8`, `Spearman_Core358 >= 0.9950`) từ 1,607 Abstracts & `cit_within_vy_pct`, và đặt 21 bài đuôi thắng cuộc của `0.64171` + `id = 773` ở `Ranks 359..380` (`[0.5000, 1.4500]`)!** |
 
 ---
 

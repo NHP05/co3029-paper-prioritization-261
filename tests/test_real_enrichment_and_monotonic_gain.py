@@ -124,20 +124,18 @@ def test_safe_monotonic_submission_fixes_063828_regression() -> None:
     anc_map = dict(zip(anc_df["id"], anc_df["priority"]))
 
     sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    top_340_sub = list(sub_sorted.iloc[:340]["id"].values)
-    assert set(top_340_sub).issubset(set(core_358_pids))
-    reranked_core_358 = [int(pid) for pid in sub_sorted["id"].values if int(pid) in set(core_358_pids)]
-    assert set(reranked_core_358) == set(core_358_pids)
+    top_358_sub = list(sub_sorted.iloc[:358]["id"].values)
+    assert set(top_358_sub) == set(core_358_pids)
     assert int(sub_sorted.iloc[0]["id"]) == 1393
 
-    n_changed = sum(1 for a, b in zip(core_358_pids, reranked_core_358) if a != b)
+    n_changed = sum(1 for a, b in zip(core_358_pids, top_358_sub) if a != b)
     assert n_changed >= 50
 
     spearman_358, _ = stats.spearmanr(
         [anc_map[pid] for pid in core_358_pids],
         [sub_map[pid] for pid in core_358_pids]
     )
-    assert 0.9920 <= spearman_358 <= 0.9998
+    assert 0.9950 <= spearman_358 <= 0.9998
 
     for qid in [756, 885, 743, 1736, 2968, 2211, 820, 873, 1377, 828, 835]:
         assert sub_map[qid] == 0.0
@@ -145,12 +143,13 @@ def test_safe_monotonic_submission_fixes_063828_regression() -> None:
     assert sub_map[1171] > 0.0
     assert sub_map[773] > 0.0
 
-    min_core_top340_p = min(sub_map[pid] for pid in top_340_sub)
+    min_core_p = min(sub_map[pid] for pid in core_358_pids)
     tail_pids = [pid for pid in sub_df[sub_df["priority"] > 0]["id"].values if pid not in core_358_pids]
     assert len(tail_pids) in (22, 23)
     max_tail_p = max(sub_map[pid] for pid in tail_pids)
-    assert max_tail_p < min_core_top340_p
-    assert min_core_top340_p >= 2.1000
+    assert max_tail_p < min_core_p
+    assert max_tail_p <= 1.4500
+    assert min_core_p >= 1.9339
 
 
 def test_no_synthetic_curves_in_generate_figures_and_valid_contracts() -> None:
