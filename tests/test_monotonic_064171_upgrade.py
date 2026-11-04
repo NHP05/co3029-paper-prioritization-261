@@ -58,7 +58,7 @@ def test_strict_358_core_zero_drop_and_perfect_order() -> None:
         [anc_map[pid] for pid in core_358_pids],
         [sub_map[pid] for pid in core_358_pids]
     )
-    assert 0.9980 <= spearman_core < 1.0000, f"Expected spearman_core in [0.9980, 1.0000), got {spearman_core:.6f}"
+    assert 0.9995 <= spearman_core <= 1.0000, f"Expected spearman_core in [0.9995, 1.0000], got {spearman_core:.6f}"
 
     # Group A: Unicode-recovered author promotions & demotions
     v_core = [int(pid) for pid in v_df.sort_values("priority", ascending=False)["id"] if int(pid) in set(core_358_pids)]
@@ -73,9 +73,13 @@ def test_strict_358_core_zero_drop_and_perfect_order() -> None:
     for d_id in [997, 2339]:
         assert new_r[d_id] > orig_r[d_id], f"id={d_id} should be demoted (new_rank={new_r[d_id]} > orig={orig_r[d_id]})"
 
+    # Max rank displacement <= 2
+    max_shift = max(abs(new_r[p] - orig_r[p]) for p in core_358_pids)
+    assert max_shift <= 2, f"Max rank displacement {max_shift} > 2"
+
 
 def test_pure_kr_lpnmr_tail_expansion_and_active_contract() -> None:
-    """Test 2: Cleaned-064171 Tail Expansion Contract & Quarantine of id=756, 743, 885."""
+    """Test 2: Cleaned-064171 Tail Expansion Contract & Quarantine of purged false positives."""
     sub_path = "submissions/submission.csv"
     if not os.path.exists(sub_path):
         pytest.skip("submissions/submission.csv missing.")
@@ -84,29 +88,29 @@ def test_pure_kr_lpnmr_tail_expansion_and_active_contract() -> None:
 
     n_active = (sub_df["priority"] > 0).sum()
     n_zero = (sub_df["priority"] == 0).sum()
-    assert 380 <= n_active <= 386, f"Active count {n_active} outside [380, 386]"
+    assert 372 <= n_active <= 376, f"Active count {n_active} outside [372, 376]"
+    assert n_active == 374
     assert n_active + n_zero == 596
 
     sub_pos = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
-    expected_winning_22 = {
-        1329, 1320, 884, 888, 1209, 1299, 1298, 1248, 892, 863, 776,
-        1228, 1222, 1208, 1060, 1132, 1061, 1171, 954, 986, 1368,
-        773,
+    pure_16_tail = {
+        1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299
     }
-    for pid in expected_winning_22:
+    for pid in pure_16_tail:
         assert pid in sub_pos, f"Required winning tail paper {pid} missing from active set!"
 
-    # Ultra-tail 4 rescues must also be present
-    for ut_id in [1736, 1725, 2863, 1771]:
-        assert ut_id in sub_pos, f"Ultra-tail paper {ut_id} missing from active set!"
-
+    # Purged false positives must have priority 0.0
     sub_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
-    for qid in [756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835]:
-        assert sub_map[qid] == 0.0, f"Quarantined paper {qid} must have priority 0.0!"
+    purged_ids = [
+        756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1372,
+        1736, 1725, 2863, 1771, 1171, 1228, 954, 1298, 1208, 884
+    ]
+    for qid in purged_ids:
+        assert sub_map[qid] == 0.0, f"Purged paper {qid} must have priority 0.0!"
 
 
 def test_non_intrusive_tail_separation_and_internal_hlp_order() -> None:
-    """Test 3: Non-Intrusive Three-Tier Tail Separation and Priority Grid."""
+    """Test 3: Non-Intrusive Two-Tier Tail Separation and Priority Grid."""
     sub_path = "submissions/submission.csv"
     anchor_path = "submissions/historical_benchmarks/submission_old.csv"
     if not os.path.exists(sub_path) or not os.path.exists(anchor_path):
@@ -118,7 +122,7 @@ def test_non_intrusive_tail_separation_and_internal_hlp_order() -> None:
     anc_pos = set(anc_df[anc_df["priority"] > 0]["id"].values.astype(int))
     sub_pos = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
     tail_pids = sub_pos - anc_pos
-    assert len(tail_pids) == 26, f"Expected 26 tail papers (22 tail + 4 ultra-tail), found {len(tail_pids)}"
+    assert len(tail_pids) == 16, f"Expected 16 pure tail papers, found {len(tail_pids)}"
 
     sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
     top_358_ids = list(sub_sorted.iloc[:358]["id"].values.astype(int))
@@ -127,25 +131,16 @@ def test_non_intrusive_tail_separation_and_internal_hlp_order() -> None:
     sub_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
 
     min_core_p = min(sub_map[pid] for pid in anc_pos)
-    expected_winning_22 = [
-        1329, 1320, 884, 888, 1209, 1299, 1298, 1248, 892, 863, 776,
-        1228, 1222, 1208, 1060, 1132, 1061, 1171, 954, 986, 1368,
-        773,
+    pure_16_tail = [
+        1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299
     ]
-    max_tail_p = max(sub_map[pid] for pid in expected_winning_22)
-    min_tail_p = min(sub_map[pid] for pid in expected_winning_22)
+    max_tail_p = max(sub_map[pid] for pid in pure_16_tail)
+    min_tail_p = min(sub_map[pid] for pid in pure_16_tail)
 
     assert max_tail_p < min_core_p
     assert max_tail_p <= 1.4500
     assert min_core_p >= 1.9339
     assert min_tail_p >= 0.5000
-
-    ultra_tail_4 = [1736, 1725, 2863, 1771]
-    max_ultra_p = max(sub_map[pid] for pid in ultra_tail_4)
-    min_ultra_p = min(sub_map[pid] for pid in ultra_tail_4)
-
-    assert max_ultra_p < min_tail_p, f"max(p_ultra)={max_ultra_p:.6f} >= min(p_tail)={min_tail_p:.6f}"
-    assert 0.1500 <= min_ultra_p <= max_ultra_p <= 0.4200
 
 
 def test_zero_frontmatter_and_kryptotag_in_active_set() -> None:

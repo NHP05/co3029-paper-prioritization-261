@@ -160,7 +160,7 @@ class FeaturePipeline:
 
         # 1. 54K+ sparse multi-modal TF-IDF and whitened 128-dim SVD + Pretrained Semantic Embeddings
         X_sp, X_svd_raw, polarity = self.tfidf_miner.fit_transform(all_papers_df)
-        Z_pretrained = self.supcon_embedder.load_pretrained_embeddings(all_papers_df, fallback_dense=X_svd_raw)
+        Z_pretrained = self.supcon_embedder.build_or_load_true_semantic_embeddings(all_papers_df, X_svd_raw)
         X_svd = self.supcon_embedder.fuse_orthogonal_semantics(X_svd_raw, Z_pretrained)
 
         # 2. Build transductive RALP & 5-Node HGT-Scholarly-Net & Bipartite Spectral Co-Clustering & DBLP Subblocks

@@ -156,15 +156,55 @@ class Method4UnifiedTrainer:
                     bce_matrix = F.binary_cross_entropy_with_logits(coral_logits, zb, reduction="none")
                     coral_loss = torch.mean(bce_matrix * lambda_bound_t[None, :] * wb[:, None])
 
-                    # 2. Differentiable Soft-Harmonic Loss surrogate
+                    # 2. Differentiable Harmonic-DCG Surrogate Loss (NeuralSort + Soft Survival Gate)
                     p_surv = torch.sigmoid(coral_logits[:, 0])
-                    q_soft = torch.sum(p_surv * rank_pred * gb) / (torch.sum(p_surv * rank_pred) + 1e-6)
-                    r_soft = torch.sum(p_surv * rb) / (torch.sum(rb) + 1e-6)
-                    harmonic_loss = 1.0 - (2.0 * q_soft * r_soft) / (q_soft + r_soft + 1e-6)
+                    tau_gate = 0.45
+                    beta_gate = 0.05
+                    z_tilde = torch.sigmoid((p_surv - tau_gate) / beta_gate)
 
-                    # 3. Pairwise Lambda-Rank / Margin Loss
-                    mse_rank = F.smooth_l1_loss(rank_pred, gb)
-                    loss = coral_loss + 0.35 * harmonic_loss + 0.40 * mse_rank
+                    # Differentiable Coverage R(p)
+                    r_soft = torch.sum(z_tilde * rb) / (torch.sum(rb) + 1e-6)
+
+                    # Modulated sorting scores s_tilde_i = rank_pred_i + 5.0 * (z_tilde_i - 1.0)
+                    s_tilde = rank_pred.squeeze(-1) + 5.0 * (z_tilde - 1.0)
+                    B_curr = len(s_tilde)
+
+                    # Differentiable NeuralSort Permutation Matrix P_{r, i}
+                    if B_curr >= 4:
+                        tau_s = 0.20
+                        # sum_{j=1}^B |s_i - s_j|
+                        diff_matrix = torch.abs(s_tilde.unsqueeze(1) - s_tilde.unsqueeze(0))
+                        sum_diff = torch.sum(diff_matrix, dim=1)  # (B,)
+
+                        # r from 1 to B_curr
+                        r_vec = torch.arange(1, B_curr + 1, device=device, dtype=torch.float32).unsqueeze(1)  # (B, 1)
+                        coeff = (float(B_curr + 1) - 2.0 * r_vec)  # (B, 1)
+
+                        # P_logits shape: (B, B) where row r, col i is (coeff_r * s_i - sum_diff_i) / tau_s
+                        P_logits = (coeff * s_tilde.unsqueeze(0) - sum_diff.unsqueeze(0)) / tau_s
+                        P_perm = F.softmax(P_logits, dim=-1)  # (B, B) softmax over item i
+
+                        # Expected discount for rank r: 1 / log2(r + 1)
+                        log2_disc = 1.0 / torch.log2(r_vec.squeeze(1) + 1.0)  # (B,)
+                        expected_disc = torch.matmul(log2_disc.unsqueeze(0), P_perm).squeeze(0)  # (B,)
+
+                        # Expected discount weight w_tilde_i = z_tilde_i * expected_disc_i
+                        w_tilde = z_tilde * expected_disc
+                        q_soft = torch.sum(w_tilde * gb) / (torch.sum(w_tilde) + 1e-6)
+                        dh_dcg_loss = 1.0 - (2.0 * q_soft * r_soft) / (q_soft + r_soft + 1e-6)
+                    else:
+                        q_soft = torch.sum(z_tilde * rank_pred.squeeze(-1) * gb) / (torch.sum(z_tilde * rank_pred.squeeze(-1)) + 1e-6)
+                        dh_dcg_loss = 1.0 - (2.0 * q_soft * r_soft) / (q_soft + r_soft + 1e-6)
+
+                    # 3. ListNet Loss (Top-1 permutation probability cross-entropy)
+                    tau_list = 0.50
+                    p_true = F.softmax(gb / tau_list, dim=0)
+                    p_pred_log = F.log_softmax(s_tilde / tau_list, dim=0)
+                    listnet_loss = -torch.sum(p_true * p_pred_log)
+
+                    # 4. Pointwise Margin / Regression Loss
+                    mse_rank = F.smooth_l1_loss(rank_pred.squeeze(-1), gb)
+                    loss = coral_loss + 0.35 * dh_dcg_loss + 0.20 * listnet_loss + 0.25 * mse_rank
 
                 loss.backward()
                 optimizer.step()

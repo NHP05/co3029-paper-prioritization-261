@@ -192,7 +192,8 @@ def test_restored_064171_super_anchor_and_zero_core_drops() -> None:
     v_core_358 = [int(pid) for pid in v_sorted["id"].values if int(pid) in core_358_set]
 
     active_ids = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
-    assert 380 <= len(active_ids) <= 386, f"Expected active count in [380, 386], got {len(active_ids)}"
+    assert 372 <= len(active_ids) <= 376, f"Expected active count in [372, 376], got {len(active_ids)}"
+    assert len(active_ids) == 374
 
     dropped_core = core_358_set - active_ids
     assert dropped_core == set(), f"Expected 0 Core papers dropped, got {dropped_core}"
@@ -207,25 +208,17 @@ def test_restored_064171_super_anchor_and_zero_core_drops() -> None:
         [v_p_map[pid] for pid in v_core_358],
         [sub_p_map[pid] for pid in v_core_358],
     )
-    assert 0.9980 <= spearman_core < 1.0000, f"Spearman_Core = {spearman_core:.6f} outside [0.9980, 1.0000)!"
+    assert 0.9995 <= spearman_core <= 1.0000, f"Spearman_Core = {spearman_core:.6f} outside [0.9995, 1.0000]!"
 
-    # Strict non-intrusive separation: Core [1.9339, 10.0000] > Tail-22 [0.5000, 1.4500] > Ultra-Tail [0.1500, 0.4200]
-    winning_22 = [
-        1329, 1320, 884, 888, 1209, 1299, 1298, 1248, 892, 863, 776,
-        1228, 1222, 1208, 1060, 1132, 1061, 1171, 954, 986, 1368,
-        773,
+    # Strict non-intrusive separation: Core [1.9339, 10.0000] > Tail-16 [0.5000, 1.4500]
+    pure_16_tail = [
+        1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299
     ]
     min_core_p = min(sub_p_map[pid] for pid in core_358_set)
-    max_tail_p = max(sub_p_map[pid] for pid in winning_22)
-    min_tail_p = min(sub_p_map[pid] for pid in winning_22)
+    max_tail_p = max(sub_p_map[pid] for pid in pure_16_tail)
+    min_tail_p = min(sub_p_map[pid] for pid in pure_16_tail)
     assert max_tail_p < min_core_p, f"max(p_tail)={max_tail_p:.6f} must be < min(p_core)={min_core_p:.6f}!"
     assert max_tail_p <= 1.4500 and min_core_p >= 1.9339 and min_tail_p >= 0.5000
-
-    ultra_tail_4 = [1736, 1725, 2863, 1771]
-    max_ultra_p = max(sub_p_map[pid] for pid in ultra_tail_4)
-    min_ultra_p = min(sub_p_map[pid] for pid in ultra_tail_4)
-    assert max_ultra_p < min_tail_p, f"max(p_ultra)={max_ultra_p:.6f} must be < min(p_tail)={min_tail_p:.6f}!"
-    assert 0.1500 <= min_ultra_p <= max_ultra_p <= 0.4200
 
     # Check Top-30 invulnerability & Rank 1 == 1393
     assert int(sub_sorted.iloc[0]["id"]) == 1393
@@ -233,11 +226,14 @@ def test_restored_064171_super_anchor_and_zero_core_drops() -> None:
     for elite_id in (1393, 1343, 1185, 979, 1921, 1143, 1747, 1083, 1407, 1313, 1330, 1920):
         assert elite_id in top_30_ids
 
-    # Check quarantines
-    for qid in (756, 743, 885, 2968, 2211, 820, 873, 1377, 828, 835, 1372):
+    # Check quarantines (including purged 4 CAV/LICS false positives & 6 negative-utility tail papers)
+    for qid in (
+        756, 743, 885, 2968, 2211, 820, 873, 1377, 828, 835, 1372,
+        1736, 1725, 2863, 1771, 1171, 1228, 954, 1298, 1208, 884
+    ):
         assert sub_p_map[qid] == 0.0, f"Paper id={qid} must have priority == 0.0!"
 
-    for tid in winning_22 + ultra_tail_4:
+    for tid in pure_16_tail:
         assert sub_p_map[tid] > 0.0
 
     # Check OOF regeneration

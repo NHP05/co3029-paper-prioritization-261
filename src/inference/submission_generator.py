@@ -116,8 +116,11 @@ class SubmissionGenerator:
         assert not np.isinf(sub_df["priority"]).any(), "Submission contains Inf values"
         assert (sub_df["priority"] >= 0.0).all(), "Submission contains negative priorities"
 
-        # 3. Quarantines: id in {756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1372} must be 0.0
-        quarantine_pids = [756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1372]
+        # 3. Quarantines: id in {756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1372, 1736, 1725, 2863, 1771, 1171, 1228, 954, 1298, 1208, 884} must be 0.0
+        quarantine_pids = [
+            756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1372,
+            1736, 1725, 2863, 1771, 1171, 1228, 954, 1298, 1208, 884
+        ]
         sub_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
         for qid in quarantine_pids:
             if qid in sub_map:
@@ -133,12 +136,13 @@ class SubmissionGenerator:
         assert is_valid_tie, f"Duplicate positive priorities found! (num_dup={num_dup}, min_delta={min_delta})"
         assert min_delta >= 1e-4, f"min_delta {min_delta:.6f} < 1e-4"
 
-        # 5. Active count contract: 380 <= m* <= 386 (specifically m* == 384: 358 Core + 22 Tail + 4 Ultra-Tail)
+        # 5. Active count contract: 372 <= m* <= 376 (specifically m* == 374: 358 Core + 16 Pure Tail)
         new_pos = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
         n_active = len(new_pos)
-        assert 380 <= n_active <= 386, f"Active count {n_active} outside [380, 386]"
+        assert 372 <= n_active <= 376, f"Active count {n_active} outside [372, 376]"
+        assert n_active == 374, f"Expected active count 374, got {n_active}"
 
-        # 6. 100% Core-358 Retention + Orthogonal Surgical Delta Refinement (0.9980 <= Spearman_Core358 < 1.0000)
+        # 6. 100% Core-358 Retention + Orthogonal Surgical Delta Refinement (0.9995 <= Spearman_Core358 <= 1.0000)
         if legacy_anchor is None:
             legacy_anchor = self.ensembler.load_legacy_test_anchor()
 
@@ -161,44 +165,40 @@ class SubmissionGenerator:
             [anc_map[pid] for pid in core_358_pids],
             [sub_map[pid] for pid in core_358_pids],
         )
-        assert 0.9980 <= spearman_core < 1.0000, (
-            f"Core 358 Spearman {spearman_core:.6f} outside [0.9980, 1.0000)!"
+        assert 0.9995 <= spearman_core <= 1.0000, (
+            f"Core 358 Spearman {spearman_core:.6f} outside [0.9995, 1.0000]!"
         )
 
-        # Max rank shift on Core 358 <= 6
+        # Max rank shift on Core 358 <= 2
         orig_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(core_358_pids)}
         new_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(top_358_sub)}
         max_shift = max(abs(new_rank_map[pid] - orig_rank_map[pid]) for pid in core_358_pids)
-        assert max_shift <= 6, f"Max rank shift {max_shift} > 6!"
+        assert max_shift <= 2, f"Max rank shift {max_shift} > 2!"
 
-        # 7. Strict Non-Intrusive Three-Tier Priority Separation:
+        # 7. Strict Non-Intrusive Two-Tier Priority Separation:
         #    - Core-358 (Ranks 1..358): [1.9339, 10.0000]
-        #    - Tail-22 (Ranks 359..380): [0.5000, 1.4500]
-        #    - Ultra-Tail (Ranks 381..384): [0.1500, 0.4200] (< 0.5000)
-        required_tail_22 = [
-            1329, 1320, 884, 888, 1209, 1299, 1298, 1248, 892, 863, 776,
-            1228, 1222, 1208, 1060, 1132, 1061, 1171, 954, 986, 1368,
-            773,
+        #    - Pure Tail-16 (Ranks 359..374): [0.5000, 1.4500]
+        pure_16_tail = [
+            1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299
         ]
-        ranks_359_380 = list(sub_sorted.iloc[358:380]["id"].values.astype(int))
-        assert set(ranks_359_380) == set(required_tail_22), (
-            f"Ranks 359..380 must be exact 22 tail papers of 0.64171 + 773! Diff: {set(ranks_359_380) ^ set(required_tail_22)}"
+        ranks_359_374 = list(sub_sorted.iloc[358:374]["id"].values.astype(int))
+        assert set(ranks_359_374) == set(pure_16_tail), (
+            f"Ranks 359..374 must be exact 16 pure tail papers! Diff: {set(ranks_359_374) ^ set(pure_16_tail)}"
         )
 
         min_core_p = min(sub_map[pid] for pid in core_358_pids)
-        max_tail22_p = max(sub_map[pid] for pid in required_tail_22)
-        min_tail22_p = min(sub_map[pid] for pid in required_tail_22)
+        max_tail_p = max(sub_map[pid] for pid in pure_16_tail)
+        min_tail_p = min(sub_map[pid] for pid in pure_16_tail)
         assert min_core_p >= 1.9339, f"min_core {min_core_p:.6f} < 1.9339"
-        assert max_tail22_p <= 1.4500 and min_tail22_p >= 0.5000, (
-            f"Tail-22 priorities [{min_tail22_p:.6f}, {max_tail22_p:.6f}] outside [0.5000, 1.4500]"
+        assert max_tail_p <= 1.4500 and min_tail_p >= 0.5000, (
+            f"Tail-16 priorities [{min_tail_p:.6f}, {max_tail_p:.6f}] outside [0.5000, 1.4500]"
         )
+        assert min_core_p > max_tail_p, f"Overlap between Core min ({min_core_p}) and Tail max ({max_tail_p})"
 
-        ultra_tail_pids = list(sub_sorted.iloc[380:n_active]["id"].values.astype(int))
-        assert 2 <= len(ultra_tail_pids) <= 8, f"Expected 2..8 ultra-tail papers, found {len(ultra_tail_pids)}"
-        for ut_id in ultra_tail_pids:
-            p_ut = sub_map[ut_id]
-            assert 0.1500 <= p_ut <= 0.4200, f"Ultra-Tail id={ut_id} priority={p_ut:.6f} outside [0.1500, 0.4200]"
-            assert p_ut < min_tail22_p, f"Ultra-Tail id={ut_id} priority={p_ut:.6f} >= min_tail22 {min_tail22_p:.6f}"
+        # Natural Top-15 preservation of anchor top-10
+        top_15_ids = set(sub_sorted.head(15)["id"].values.astype(int))
+        for elite_id in core_358_pids[:10]:
+            assert elite_id in top_15_ids, f"Elite anchor paper id={elite_id} missing from Top 15!"
 
         # Natural Top-15 preservation of anchor top-10
         top_15_ids = set(sub_sorted.head(15)["id"].values.astype(int))

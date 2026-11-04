@@ -118,7 +118,8 @@ def test_safe_monotonic_submission_fixes_063828_regression() -> None:
     core_358_pids = list(anc_pos_df["id"].values)
 
     n_active = (sub_df["priority"] > 0).sum()
-    assert 380 <= n_active <= 386, f"Expected active count in [380, 386], found {n_active}"
+    assert 372 <= n_active <= 376, f"Expected active count in [372, 376], found {n_active}"
+    assert n_active == 374
 
     sub_map = dict(zip(sub_df["id"], sub_df["priority"]))
     anc_map = dict(zip(anc_df["id"], anc_df["priority"]))
@@ -134,29 +135,24 @@ def test_safe_monotonic_submission_fixes_063828_regression() -> None:
     )
     assert spearman_core >= 0.9980
 
-    for qid in [756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835]:
+    for qid in [756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1736, 1725, 2863, 1771, 1171, 1228, 954, 1298, 1208, 884]:
         assert sub_map[qid] == 0.0
 
-    assert sub_map[1171] > 0.0
     assert sub_map[773] > 0.0
-    assert sub_map[1736] > 0.0
-    assert sub_map[1725] > 0.0
 
     min_core_p = min(sub_map[pid] for pid in core_358_pids)
-    winning_tail_22 = [
-        1329, 1320, 884, 888, 1209, 1299, 1298, 1248, 892, 863, 776,
-        1228, 1222, 1208, 1060, 1132, 1061, 1171, 954, 986, 1368, 773,
+    pure_16_tail = [
+        1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299,
     ]
-    max_tail_p = max(sub_map[pid] for pid in winning_tail_22)
-    min_tail_p = min(sub_map[pid] for pid in winning_tail_22)
+    for tid in pure_16_tail:
+        assert sub_map[tid] > 0.0
+
+    max_tail_p = max(sub_map[pid] for pid in pure_16_tail)
+    min_tail_p = min(sub_map[pid] for pid in pure_16_tail)
     assert max_tail_p < min_core_p
     assert max_tail_p <= 1.4500
     assert min_core_p >= 1.9339
-
-    ultra_tail_4 = [1736, 1725, 2863, 1771]
-    for ut_id in ultra_tail_4:
-        assert sub_map[ut_id] > 0.0
-        assert sub_map[ut_id] < min_tail_p
+    assert min_tail_p >= 0.5000
 
 
 def test_no_synthetic_curves_in_generate_figures_and_valid_contracts() -> None:

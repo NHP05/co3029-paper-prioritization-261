@@ -77,7 +77,8 @@ def test_bdrfo_monotonic_tail_expansion() -> None:
 
     # 1. Active count
     m_active = len(new_pos)
-    assert 380 <= m_active <= 386, f"Test 2 Failed: Active count {m_active} outside [380, 386]"
+    assert 372 <= m_active <= 376, f"Test 2 Failed: Active count {m_active} outside [372, 376]"
+    assert m_active == 374
 
     # 2. Rescued papers set
     rescued = new_pos - anc_pos
@@ -101,7 +102,7 @@ def test_bdrfo_monotonic_tail_expansion() -> None:
 def test_rescued_papers_strictly_dominate_dropped_papers() -> None:
     """Test 3: Rescued papers strictly dominate dropped papers.
 
-    0 Core papers dropped; rescued papers expand the active set into winning tail and ultra-tail.
+    0 Core papers dropped; rescued papers expand the active set into winning tail.
     """
     sub_path = "submissions/submission.csv"
     anchor_path = "submissions/historical_benchmarks/submission_old.csv"
@@ -121,7 +122,7 @@ def test_rescued_papers_strictly_dominate_dropped_papers() -> None:
     rescued = new_pos - anc_pos
 
     assert len(dropped) == 0, f"Expected 0 dropped Core papers, got {len(dropped)}"
-    assert len(rescued) >= 22, f"Expected at least 22 rescued papers, found {len(rescued)}"
+    assert len(rescued) == 16, f"Expected 16 rescued papers, found {len(rescued)}"
 
 
 def test_verified_improvement_on_true_anchor_oof() -> None:
