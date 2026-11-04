@@ -137,9 +137,10 @@ class SparseOrthoTFIDF:
         std_svd = np.std(X_svd, axis=0, keepdims=True) + 1e-8
         X_svd = X_svd / std_svd
 
-        # Cache enriched semantic embeddings for downstream neural & prototype cross-attention
-        os.makedirs("data/features", exist_ok=True)
-        np.save("data/features/enriched_semantic_embeddings_f32.npy", X_svd.astype(np.float32))
+        # Cache enriched semantic embeddings for downstream neural & prototype cross-attention (only on full 3,090 corpus)
+        if len(all_df) >= 3090:
+            os.makedirs("data/features", exist_ok=True)
+            np.save("data/features/enriched_semantic_embeddings_f32.npy", X_svd.astype(np.float32))
 
         polarity = all_df["title"].apply(self.compute_keyword_polarity)
         self.is_fitted = True

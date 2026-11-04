@@ -158,8 +158,10 @@ class FeaturePipeline:
         """Fits unsupervised representations across all available papers (Train + Test from data/processed/)."""
         logger.info(f"Fitting Method-4 unsupervised pipeline on {len(all_papers_df)} total papers...")
 
-        # 1. 54K+ sparse multi-modal TF-IDF and whitened 128-dim SVD
-        X_sp, X_svd, polarity = self.tfidf_miner.fit_transform(all_papers_df)
+        # 1. 54K+ sparse multi-modal TF-IDF and whitened 128-dim SVD + Pretrained Semantic Embeddings
+        X_sp, X_svd_raw, polarity = self.tfidf_miner.fit_transform(all_papers_df)
+        Z_pretrained = self.supcon_embedder.load_pretrained_embeddings(all_papers_df, fallback_dense=X_svd_raw)
+        X_svd = self.supcon_embedder.fuse_orthogonal_semantics(X_svd_raw, Z_pretrained)
 
         # 2. Build transductive RALP & 5-Node HGT-Scholarly-Net & Bipartite Spectral Co-Clustering & DBLP Subblocks
         self.ralp_miner.build_transductive_graph(all_papers_df)
@@ -168,7 +170,7 @@ class FeaturePipeline:
         self.dblp_block_miner.build_transductive_subblocks(all_papers_df)
 
         self.is_unsupervised_fitted = True
-        logger.info(f"Unsupervised representations ready: Sparse {X_sp.shape}, SVD {X_svd.shape}")
+        logger.info(f"Unsupervised representations ready: Sparse {X_sp.shape}, Fused Semantic SVD {X_svd.shape}")
         return X_sp, X_svd
 
     def fit_fold_supervised(
@@ -183,6 +185,9 @@ class FeaturePipeline:
 
         # 1. Multi-alpha stackers on 54K+ sparse TF-IDF
         self.tfidf_miner.fit_fold_stackers(X_sp_train, y_train, sample_weights)
+
+        # 1B. Ordinal Supervised Contrastive spherical projection adapter (strictly on fold training split)
+        self.supcon_embedder.fit_transform(X_svd_train, labels=y_train, epochs=8, lr=1.5e-3)
 
         # 2. Set training labels on transductive RALP graph & run propagation
         self.ralp_miner.set_fold_training_labels(train_df)
@@ -225,8 +230,9 @@ class FeaturePipeline:
         # 1. Tabular basics (including real scholarly metadata signals)
         f_basics = self._extract_tabular_basics(query_df)
 
-        # 2. SVD components (128-dim whitened)
+        # 2. SVD components (128-dim orthogonally fused semantic representation) & 64-dim Ordinal-SupCon spherical embedding
         f_svd = X_svd_query
+        f_supcon = self.supcon_embedder.transform(X_svd_query)
 
         # 3. Multi-alpha stackers from 54K+ sparse TF-IDF
         f_stackers = self.tfidf_miner.predict_fold_stackers(X_sp_query)
@@ -255,7 +261,7 @@ class FeaturePipeline:
         # 11. Method-4 Tier 1B: 5-Node HGT-Scholarly-Net (14 dims)
         f_hgt = self.hgt_net.extract_features(query_df)
 
-        # 12. Method-4 Tier 2: Polarity vMF-EM + Bipartite Spectral Co-Clustering + HUIM (27 dims)
+        # 12. Method-4 Tier 2: Polarity vMF-EM + Bipartite Spectral Co-Clustering + HUIM (28 dims)
         f_spec_huim = self.spectral_huim.extract_features(query_df, X_svd_query)
 
         # 13. Method-4 Breakthrough 1: DBLP Contiguous Sub-Volume Block & Twin-Author Miner (12 dims)
@@ -267,6 +273,7 @@ class FeaturePipeline:
         dense_features = np.column_stack([
             f_basics,
             f_svd,
+            f_supcon,
             f_stackers,
             f_ralp,
             f_session,
@@ -301,5 +308,7 @@ class FeaturePipeline:
 
     def transform(self, df_query: pd.DataFrame) -> Tuple[np.ndarray, sparse.csr_matrix]:
         """Extracts features for query data (e.g. Test) using fitted pipeline."""
-        X_sp_query, X_svd_query, _ = self.tfidf_miner.transform(df_query)
+        X_sp_query, X_svd_raw, _ = self.tfidf_miner.transform(df_query)
+        Z_pre_q = self.supcon_embedder.load_pretrained_embeddings(df_query, fallback_dense=X_svd_raw)
+        X_svd_query = self.supcon_embedder.fuse_orthogonal_semantics(X_svd_raw, Z_pre_q)
         return self.extract_fold_features(df_query, X_sp_query, X_svd_query)
