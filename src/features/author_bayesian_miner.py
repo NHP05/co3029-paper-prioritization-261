@@ -27,6 +27,8 @@ class AuthorBayesianMiner:
 
         # Author statistics: norm_name -> {count, sum_y, sum_read, sum_core, sum_skip}
         self.author_stats: Dict[str, Dict[str, float]] = {}
+        # First-Last canonical fallback statistics: norm_first_last -> {count, sum_y, sum_read, sum_core, sum_skip}
+        self.author_fl_stats: Dict[str, Dict[str, float]] = {}
         # Coauthor pair statistics: (a1, a2) sorted -> {count, sum_y, sum_skip}
         self.coauthor_stats: Dict[Tuple[str, str], Dict[str, float]] = {}
         # High-skip author set: author has >= 3 papers and skip rate >= 0.75
@@ -53,6 +55,7 @@ class AuthorBayesianMiner:
     def fit(self, train_df: pd.DataFrame) -> "AuthorBayesianMiner":
         """Fits Bayesian parameters strictly using provided training split."""
         self.author_stats.clear()
+        self.author_fl_stats.clear()
         self.coauthor_stats.clear()
         self.all_skip_authors.clear()
         self.all_skip_pairs.clear()
@@ -87,7 +90,7 @@ class AuthorBayesianMiner:
                     "title": title,
                 })
 
-            # Author stats
+            # Author stats & First-Last canonical fallback stats
             for a in authors:
                 if a not in self.author_stats:
                     self.author_stats[a] = {
@@ -102,6 +105,22 @@ class AuthorBayesianMiner:
                 self.author_stats[a]["sum_read"] += float(y >= 2)
                 self.author_stats[a]["sum_core"] += float(y >= 4)
                 self.author_stats[a]["sum_skip"] += float(y == 1)
+
+                fl_key = Preprocessor.norm_author_first_last(a)
+                if fl_key:
+                    if fl_key not in self.author_fl_stats:
+                        self.author_fl_stats[fl_key] = {
+                            "count": 0.0,
+                            "sum_y": 0.0,
+                            "sum_read": 0.0,
+                            "sum_core": 0.0,
+                            "sum_skip": 0.0,
+                        }
+                    self.author_fl_stats[fl_key]["count"] += 1.0
+                    self.author_fl_stats[fl_key]["sum_y"] += y
+                    self.author_fl_stats[fl_key]["sum_read"] += float(y >= 2)
+                    self.author_fl_stats[fl_key]["sum_core"] += float(y >= 4)
+                    self.author_fl_stats[fl_key]["sum_skip"] += float(y == 1)
 
             # Coauthor pair stats
             for i in range(len(authors)):
@@ -145,8 +164,15 @@ class AuthorBayesianMiner:
                 means, reads, cores = [], [], []
                 has_skip = False
                 for a in authors:
+                    s = None
                     if a in self.author_stats:
                         s = self.author_stats[a]
+                    else:
+                        fl_key = Preprocessor.norm_author_first_last(a)
+                        if fl_key and fl_key in self.author_fl_stats:
+                            s = self.author_fl_stats[fl_key]
+
+                    if s is not None:
                         c = self.bayes_c
                         if in_train:
                             cnt = max(0.0, s["count"] - 1.0)

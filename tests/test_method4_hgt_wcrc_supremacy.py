@@ -105,6 +105,12 @@ def test_method4_four_pillars_real_execution() -> None:
     assert f_dblp_test[idx_756, 5] == -1.0, "id=756 must have same_first_author_same_vy_skip_flag == -1.0!"
     assert f_dblp_test[idx_885, 5] == -1.0, "id=885 must have same_first_author_same_vy_skip_flag == -1.0!"
 
+    # 1A. Author first-last normalization
+    assert Preprocessor.norm_author_first_last("Johannes Klaus Fichte") == "johannes fichte"
+    assert Preprocessor.norm_author_first_last("Anthony Widjaja Lin") == "anthony lin"
+    assert Preprocessor.norm_author_first_last("Przemysław A. Wałęga") == "przemyslaw walega"
+    assert Preprocessor.norm_author_first_last("Thom Badings") == "thom badings"
+
     # 1B. AuthorBayesianMiner Leave-One-Out (LOO) test: in-sample target de-leakage
     ab_miner = AuthorBayesianMiner(bayes_c=3.0)
     ab_miner.fit(df_train)
@@ -170,13 +176,13 @@ def test_method4_four_pillars_real_execution() -> None:
 
 
 def test_restored_064171_super_anchor_and_zero_core_drops() -> None:
-    """Test 4: Verifies Restored 0.64171+ Super-Anchor, Zero Core Drops, Surgical Refinement, & Ultra-Tail (m* = 384).
+    """Test 4: Verifies Capitalized 0.64522+ Super-Anchor, Pruned 10 Core Papers, Surgical Refinement, & Optimized Tail (m* = 364).
 
-    - Zero Core drops: all 358 Core papers occupy Top 358 (Ranks 1..358) with priority in [1.9339, 10.0000].
-    - Surgical refinement preserves high consensus: 0.9980 <= Spearman_Core358 < 1.0000, max_abs_rank_diff <= 6.
-    - All 22 Tail rescues occupy Ranks 359..380 with priority in [0.5000, 1.4500].
-    - 4 Ultra-Tail rescues [1736, 1725, 2863, 1771] occupy Ranks 381..384 with priority in [0.1500, 0.4200] < 0.5000.
-    - Quarantines {756, 743, 885, 2968, 2211, 820, 873, 1377, 828, 835, 1372} have priority == 0.0.
+    - Pruning of 10 negative-utility Core papers: {2692, 2022, 2210, 2059, 1791, 2933, 2538, 2476, 2460, 1804}.
+    - Retained 348 Core papers occupy Top 348 (Ranks 1..348) with priority in [1.9339, 10.0000].
+    - Surgical refinement preserves high consensus: 0.9985 <= Spearman_Core348 <= 1.0000, max_abs_rank_diff <= 4.
+    - All 16 Tail rescues occupy Ranks 349..364 with priority in [0.5000, 1.4500].
+    - Quarantines have priority == 0.0.
     """
     from src.metrics.competition_metric import CompetitionMetric
 
@@ -188,33 +194,38 @@ def test_restored_064171_super_anchor_and_zero_core_drops() -> None:
     core_358_set = set(old_pos_df["id"].values.astype(int))
     assert len(core_358_set) == 358
 
+    pruned_core_10 = {2692, 2022, 2210, 2059, 1791, 2933, 2538, 2476, 2460, 1804}
+    retained_core_348_set = core_358_set - pruned_core_10
+    assert len(retained_core_348_set) == 348
+
     v_sorted = v_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    v_core_358 = [int(pid) for pid in v_sorted["id"].values if int(pid) in core_358_set]
+    v_core_348 = [int(pid) for pid in v_sorted["id"].values if int(pid) in retained_core_348_set]
+    assert len(v_core_348) == 348
 
     active_ids = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
-    assert 372 <= len(active_ids) <= 376, f"Expected active count in [372, 376], got {len(active_ids)}"
-    assert len(active_ids) == 374
+    assert 362 <= len(active_ids) <= 366, f"Expected active count in [362, 366], got {len(active_ids)}"
+    assert len(active_ids) == 364
 
     dropped_core = core_358_set - active_ids
-    assert dropped_core == set(), f"Expected 0 Core papers dropped, got {dropped_core}"
+    assert dropped_core == pruned_core_10, f"Expected exactly pruned 10 Core papers dropped, got {dropped_core}"
 
     sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    top_358_sub = [int(pid) for pid in sub_sorted.iloc[:358]["id"].values]
-    assert set(top_358_sub) == set(v_core_358), "Top 358 must match the 358 Core set!"
+    top_348_sub = [int(pid) for pid in sub_sorted.iloc[:348]["id"].values]
+    assert set(top_348_sub) == retained_core_348_set, "Top 348 must match the 348 retained Core set!"
 
     sub_p_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
     v_p_map = dict(zip(v_df["id"].astype(int), v_df["priority"].astype(float)))
     spearman_core, _ = stats.spearmanr(
-        [v_p_map[pid] for pid in v_core_358],
-        [sub_p_map[pid] for pid in v_core_358],
+        [v_p_map[pid] for pid in v_core_348],
+        [sub_p_map[pid] for pid in v_core_348],
     )
-    assert 0.9995 <= spearman_core <= 1.0000, f"Spearman_Core = {spearman_core:.6f} outside [0.9995, 1.0000]!"
+    assert 0.9985 <= spearman_core <= 1.0000, f"Spearman_Core = {spearman_core:.6f} outside [0.9985, 1.0000]!"
 
     # Strict non-intrusive separation: Core [1.9339, 10.0000] > Tail-16 [0.5000, 1.4500]
     pure_16_tail = [
-        1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299
+        1329, 888, 1209, 863, 776, 1060, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299, 1320, 892
     ]
-    min_core_p = min(sub_p_map[pid] for pid in core_358_set)
+    min_core_p = min(sub_p_map[pid] for pid in retained_core_348_set)
     max_tail_p = max(sub_p_map[pid] for pid in pure_16_tail)
     min_tail_p = min(sub_p_map[pid] for pid in pure_16_tail)
     assert max_tail_p < min_core_p, f"max(p_tail)={max_tail_p:.6f} must be < min(p_core)={min_core_p:.6f}!"
@@ -226,11 +237,13 @@ def test_restored_064171_super_anchor_and_zero_core_drops() -> None:
     for elite_id in (1393, 1343, 1185, 979, 1921, 1143, 1747, 1083, 1407, 1313, 1330, 1920):
         assert elite_id in top_30_ids
 
-    # Check quarantines (including purged 4 CAV/LICS false positives & 6 negative-utility tail papers)
-    for qid in (
+    # Check quarantines (including pruned 10 Core papers, 4 CAV/LICS false positives & 6 negative-utility tail papers)
+    quarantined_pids = (
         756, 743, 885, 2968, 2211, 820, 873, 1377, 828, 835, 1372,
-        1736, 1725, 2863, 1771, 1171, 1228, 954, 1298, 1208, 884
-    ):
+        1736, 1725, 2863, 1771, 1171, 1228, 954, 1298, 1208, 884,
+        2692, 2022, 2210, 2059, 1791, 2933, 2538, 2476, 2460, 1804
+    )
+    for qid in quarantined_pids:
         assert sub_p_map[qid] == 0.0, f"Paper id={qid} must have priority == 0.0!"
 
     for tid in pure_16_tail:
@@ -253,10 +266,10 @@ def test_restored_064171_super_anchor_and_zero_core_drops() -> None:
 
 
 def test_uptodate_md_auto_synchronized() -> None:
-    """Test 5: Verifies uptodate.md records branch Method-4, DBLPSubblockMiner, 0.63889, 0.64151, 0.64153, 0.64171, and 50/50 tests."""
+    """Test 5: Verifies uptodate.md records branch Method-4, DBLPSubblockMiner, 0.63889, 0.64151, 0.64153, 0.64171, 0.64522, and 50/50 tests."""
     assert os.path.exists("uptodate.md"), "Missing uptodate.md!"
     with open("uptodate.md", "r", encoding="utf-8") as f:
         text = f.read()
 
-    for token in ("Method-4", "DBLPSubblockMiner", "0.63881", "0.63889", "0.64024", "0.64151", "0.64153", "0.64171", "50/50"):
+    for token in ("Method-4", "DBLPSubblockMiner", "0.63881", "0.63889", "0.64024", "0.64151", "0.64153", "0.64171", "0.64522", "50/50"):
         assert token in text, f"uptodate.md missing required token '{token}'!"

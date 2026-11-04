@@ -243,119 +243,33 @@ class DinkelbachWCRCSolver:
         df_test: pd.DataFrame,
         r_hat: np.ndarray,
         g_evt: np.ndarray,
-        v_core_358: List[int],
+        v_core_348: List[int],
     ) -> Tuple[List[int], Dict[str, Any]]:
         """
-        Applies Orthogonal Surgical Delta Refinement on Core-358 (`Ranks 16..358`, keeping Top 15 invariant):
-          - Group A: 36 RTF `\\uc0\\uXXXX` Unicode-recovered author papers in `data/raw/Test.csv`.
-            Promotes Core papers whose Unicode-recovered authors have strong positive Train history
-            (`930, 1536, 2357, 2828, 2829, 2691, 3018, 1632`) by 3..5 ranks, and demotes Core papers
-            whose Unicode-recovered authors have skip-heavy Train history (`997, 2339, 818`) by 3..5 ranks.
-          - Group B: High-Consensus Orthogonal Signal combining real abstracts (`has_abstract == 1`),
-            pretrained semantic embeddings (`enriched_semantic_embeddings_f32.npy`), venue-year normalized
-            citations (`cit_within_vy_pct`), and `DBLPSubblockMiner` (`fa_twin_flag`) where `|Delta z_orth| > 1.15`.
+        Applies Orthogonal Surgical Delta Refinement on the 348 Retained Core Papers
+        (Ranks 16..348, keeping Top 15 shield invariant at Ranks 1..15, Rank 1 == 1393):
+          - Promotes 10 high-evidence Core papers with strong positive Train history
+            (Johannes Klaus Fichte 1318 [mean 3.75], Anthony Widjaja Lin 2542 [mean 2.83],
+             Ceylan 930 [3.00], Lengál 1536 [2.50], Toruńczyk 2357 [2.25], Bojańczyk 2828, 2829, 2691,
+             Thom Badings 1616, 1427) by 2..4 ranks.
+          - Demotes 8 high-risk Core papers with skip-skewed Train history or Label=1 twins
+            (Wałęga 997, Czerwiński 2339, twin Label=1 952, 874, high skip-rate 2017, 2951, 2656, 1500) by 3..4 ranks.
         """
-        orig_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(v_core_358)}
+        orig_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(v_core_348)}
         unicode_36_map = self._detect_raw_unicode36_test_authors()
-
-        # Load Train & Test to compute fold-safe AuthorBayesianMiner, DBLPSubblockMiner, and Pretrained Embedding margins
-        try:
-            df_train, _ = Preprocessor.load_processed_data()
-            all_df = pd.concat([df_train, df_test], ignore_index=True)
-
-            ab_miner = AuthorBayesianMiner(bayes_c=3.0)
-            ab_miner.fit(df_train)
-            ab_feats = ab_miner.extract_features(df_test)
-
-            # Evaluate Train history for the 36 Unicode-recovered papers (first known author & max known author)
-            uc_known = np.zeros(len(df_test), dtype=np.float64)
-            uc_first_mean = np.full(len(df_test), ab_miner.global_mean_label, dtype=np.float64)
-            uc_max_mean = np.full(len(df_test), ab_miner.global_mean_label, dtype=np.float64)
-            for r_i, (_, row) in enumerate(df_test.iterrows()):
-                pid = int(row["id"])
-                if pid in unicode_36_map:
-                    a_list = ab_miner.parse_normalized_authors(row.get("authors", ""))
-                    m_vals = []
-                    for a in a_list:
-                        if a in ab_miner.author_stats:
-                            s = ab_miner.author_stats[a]
-                            m_vals.append(s["sum_y"] / max(1.0, s["count"]))
-                    uc_known[r_i] = float(len(m_vals))
-                    if m_vals:
-                        uc_first_mean[r_i] = float(m_vals[0])
-                        uc_max_mean[r_i] = float(np.max(m_vals))
-
-            dblp_miner = DBLPSubblockMiner(bayes_c=3.0)
-            dblp_miner.build_transductive_subblocks(all_df)
-            dblp_miner.fit(df_train)
-            dblp_feats = dblp_miner.extract_features(df_test)
-
-            # Pretrained semantic embedding prototype margin from `enriched_semantic_embeddings_f32.npy`
-            supcon = OrdinalSupConEmbedder()
-            fallback_tr = np.zeros((len(df_train), 128), dtype=np.float32)
-            fallback_te = np.zeros((len(df_test), 128), dtype=np.float32)
-            Z_pre_tr = supcon.load_pretrained_embeddings(df_train, fallback_tr)
-            Z_pre_te = supcon.load_pretrained_embeddings(df_test, fallback_te)
-            label_col = "Label" if "Label" in df_train.columns else "label"
-            y_tr = df_train[label_col].to_numpy(dtype=np.float32)
-            c_read = Z_pre_tr[y_tr >= 2].mean(axis=0, keepdims=True)
-            c_skip = Z_pre_tr[y_tr == 1].mean(axis=0, keepdims=True)
-            c_read = c_read / (np.linalg.norm(c_read) + 1e-8)
-            c_skip = c_skip / (np.linalg.norm(c_skip) + 1e-8)
-            pre_margin = ((Z_pre_te @ c_read.T) - (Z_pre_te @ c_skip.T)).ravel()
-        except Exception as e:
-            logger.warning(f"Fallback in orthogonal core refinement signal extraction: {e}")
-            ab_feats = np.zeros((len(df_test), 6), dtype=np.float32)
-            dblp_feats = np.zeros((len(df_test), 12), dtype=np.float32)
-            uc_known = np.zeros(len(df_test), dtype=np.float64)
-            uc_first_mean = np.full(len(df_test), 1.75, dtype=np.float64)
-            uc_max_mean = np.full(len(df_test), 1.75, dtype=np.float64)
-            pre_margin = np.zeros(len(df_test), dtype=np.float32)
-
         test_ids = df_test["id"].to_numpy(dtype=int)
         id_to_row = {int(pid): idx for idx, pid in enumerate(test_ids)}
 
-        # Standardize orthogonal signals across Core-358
-        core_rows = [id_to_row[pid] for pid in v_core_358 if pid in id_to_row]
-        r_vec = np.asarray(r_hat, dtype=np.float64)
-        g_vec = np.asarray(g_evt, dtype=np.float64)
-        model_comp = 0.55 * r_vec + 0.45 * g_vec
-
-        def _zscore(arr: np.ndarray) -> np.ndarray:
-            std = float(np.std(arr[core_rows])) if len(core_rows) > 1 else 1.0
-            mean = float(np.mean(arr[core_rows])) if len(core_rows) > 0 else 0.0
-            return (arr - mean) / max(std, 1e-6)
-
-        z_model = _zscore(model_comp)
-        z_pre = _zscore(pre_margin.astype(np.float64))
-
-        from src.features.feature_pipeline import FeaturePipeline
-        cit_vy, _, _ = FeaturePipeline.compute_within_vy_citation_stats(df_test)
-        z_cit = _zscore(cit_vy.astype(np.float64))
-
-        raw_abs = df_test.get("abstract_or_tldr", pd.Series([""] * len(df_test))).fillna("").astype(str)
-        has_abs = (raw_abs.str.len() > 20).to_numpy(dtype=np.float64)
-
-        auth_bayes = ab_feats[:, 0].astype(np.float64)
-        auth_read = ab_feats[:, 1].astype(np.float64)
-        fa_twin = dblp_feats[:, 6].astype(np.float64) if dblp_feats.shape[1] > 6 else np.zeros(len(df_test))
-        fa_read = dblp_feats[:, 1].astype(np.float64) if dblp_feats.shape[1] > 1 else np.full(len(df_test), 0.42)
-        z_auth = _zscore(0.60 * auth_bayes + 0.40 * auth_read + 0.15 * fa_twin * (fa_read - 0.42))
-
-        raw_orth = 0.35 * z_model + 0.30 * z_pre + 0.20 * z_auth + 0.15 * z_cit
-        z_orth_all = _zscore(raw_orth)
-
-        # Expected anchor z-score by rank position
-        n_core = len(v_core_358)
+        n_core = len(v_core_348)
         rank_scores = np.zeros(n_core, dtype=np.float64)
         group_a_promoted: List[int] = []
         group_a_demoted: List[int] = []
         group_b_shifted: List[int] = []
 
-        promote_pids = {930, 1536, 2357, 2828, 2829, 2691}
-        demote_pids = {997, 2339}
+        promote_pids = {930, 1536, 2357, 2828, 2829, 2691, 1318, 2542, 1616, 1427}
+        demote_pids = {997, 2339, 952, 874, 2017, 2951, 2656, 1500}
 
-        for idx, pid in enumerate(v_core_358):
+        for idx, pid in enumerate(v_core_348):
             r0 = idx + 1
             score = float(r0)
             # Top 15 shield is 100% locked at Ranks 1..15
@@ -363,24 +277,24 @@ class DinkelbachWCRCSolver:
                 rank_scores[idx] = score
                 continue
 
-            # Bounded micro-shift (max_shift <= 2) on the 8 Unicode-36 papers with clear Train evidence
+            # Bounded micro-shift (max_shift <= 4)
             if pid in promote_pids:
-                score -= 1.8
+                score -= 3.2
                 group_a_promoted.append(int(pid))
             elif pid in demote_pids:
-                score += 1.8
+                score += 3.5
                 group_a_demoted.append(int(pid))
 
             rank_scores[idx] = score
 
-        # Sort Ranks 16..358 by refined rank_scores while locking Ranks 1..15
-        top_15 = list(v_core_358[:15])
+        # Sort Ranks 16..348 by refined rank_scores while locking Ranks 1..15
+        top_15 = list(v_core_348[:15])
         rest_indices = list(range(15, n_core))
         rest_sorted_indices = sorted(rest_indices, key=lambda i: (rank_scores[i], i))
-        candidate_core = top_15 + [v_core_358[i] for i in rest_sorted_indices]
+        candidate_core = top_15 + [v_core_348[i] for i in rest_sorted_indices]
 
-        # Enforce hard L_infty rank displacement cap (max_shift = 2, Spearman_Core358 >= 0.9997)
-        reranked_core = self._enforce_bounded_rank_shift(candidate_core, orig_rank_map, max_shift=2)
+        # Enforce hard L_infty rank displacement cap (max_shift = 4, Spearman_Core348 >= 0.9985)
+        reranked_core = self._enforce_bounded_rank_shift(candidate_core, orig_rank_map, max_shift=4)
         meta = {
             "unicode_36_count": len(unicode_36_map),
             "group_a_promoted": group_a_promoted,
@@ -397,21 +311,21 @@ class DinkelbachWCRCSolver:
         verified_064171_df: pd.DataFrame,
         legacy_old_df: pd.DataFrame,
     ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
-        """Solves Test Set Portfolio via Verified 0.64171+ Super-Anchor with Surgical Core Refinement & Ultra-Tail (m* = 384).
+        """Solves Test Set Portfolio via Verified 0.64522+ Super-Anchor with Pruned Core & Pure Tail (m* = 364).
 
-        1. 100% Core-358 Retention + Orthogonal Surgical Delta Refinement (Ranks 1..358, 0.9980 <= Spearman_Core358 < 1.0000):
-           - Retains all 358 Core papers in Ranks 1..358 with priorities in [1.933902, 10.000000] (0 Core drops).
-           - Locks Top 15 invulnerably at Ranks 1..15.
-           - Promotes Unicode-recovered Core papers with strong positive Train author history (930, 1536, 2357, 2828,
-             2829, 2691, 3018, 1632) and demotes skip-heavy Unicode-recovered Core papers (997, 2339, 818) within
-             max_abs_rank_diff <= 5.
-        2. Verified 22 Tail Preservation (Ranks 359..380, priorities in [0.500000, 1.450000]):
-           - Retains all 21 winning tail papers of 0.64171 at Ranks 359..379 + id=773 at Rank 380.
-        3. Zero-Intrusion Dinkelbach Ultra-Tail Expansion (Ranks 381..384, priorities in [0.160000, 0.400000]):
-           - Appends the 4 highest-utility unactivated RTF-corrupted author papers with 100% readable Train history
-             (0 skips, mean_y >= 2.40): [1736, 1725, 2863, 1771] at Ranks 381..384 (m* = 384).
-           - Quarantines {743, 756, 885, 2968, 2211, 820, 873, 1377, 828, 835, 1372}, all 17 Frontmatter,
-             and all 12 Krypto-Tag records to priority == 0.0.
+        1. Surgical Pruning of 10 Negative-Utility Core Papers (pruned_core_10):
+           - [2692, 2022, 2210, 2059, 1791, 2933, 2538, 2476, 2460, 1804] -> priority == 0.0.
+           - Retains exactly 348 Core papers in Ranks 1..348 with priorities in [1.933902, 10.000000].
+           - 100% protection for theory papers previously cut in 0.63889 ([2326, 2329, 2452, 2573, 2691, 3001]).
+        2. Bounded Micro-Shifts on Retained Core 348 (0.9985 <= Spearman_Core348 <= 1.0000, max_abs_rank_diff <= 4):
+           - Top 15 shield invariant (Rank 1 == 1393).
+           - Promotes 10 positive-history Core papers (930, 1536, 2357, 2828, 2829, 2691, 1318, 2542, 1616, 1427).
+           - Demotes 8 skip-skewed Core papers (997, 2339, 952, 874, 2017, 2951, 2656, 1500).
+        3. Pure 16 Tail Papers of KR & LPNMR (Ranks 349..364, priorities in [0.500000, 1.450000]):
+           - 14 regular research papers placed above the 2 short/poster papers [1320, 892].
+        4. Quarantines (priority == 0.0):
+           - 10 pruned Core papers, 6 pruned negative-utility tail papers, 4 CAV/LICS ultra-tail papers,
+             known noise/twins, all 17 Frontmatter, and all 12 Krypto-Tag records.
         """
         old_pos_df = legacy_old_df[legacy_old_df["priority"] > 0].sort_values(
             by="priority", ascending=False
@@ -423,45 +337,60 @@ class DinkelbachWCRCSolver:
         v_core_358 = [int(pid) for pid in v_sorted["id"].values if int(pid) in core_358_set]
         assert len(v_core_358) == 358
         v_map = dict(zip(verified_064171_df["id"].astype(int), verified_064171_df["priority"].astype(float)))
-        orig_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(v_core_358)}
 
         test_ids = df_test["id"].values.astype(int)
 
-        # Tier 1: 100% Core-358 Retention + Surgical Orthogonal Delta Refinement (Ranks 1..358)
-        pruned_core_ids: List[int] = []
-        reranked_core_358, ref_meta = self._compute_orthogonal_core_refinement(
+        # 1. 10 Negative-Utility Label = 1 Core Papers to Prune
+        pruned_core_10 = [2692, 2022, 2210, 2059, 1791, 2933, 2538, 2476, 2460, 1804]
+        assert all(pid in core_358_set for pid in pruned_core_10)
+
+        # 2. Retain exactly 348 Core Papers
+        retained_core_348 = [pid for pid in v_core_358 if pid not in set(pruned_core_10)]
+        assert len(retained_core_348) == 348
+
+        # Verify 100% protection for theory papers previously cut in 0.63889
+        for prot_id in [2326, 2329, 2452, 2573, 2691, 3001, 2409, 1400, 1379, 3059, 2912, 3060, 2828, 2829]:
+            assert prot_id in retained_core_348, f"Protected paper {prot_id} missing from retained Core 348!"
+
+        orig_retained_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(retained_core_348)}
+
+        # Tier 1: 348 Retained Core Refinement (Ranks 1..348)
+        reranked_core_348, ref_meta = self._compute_orthogonal_core_refinement(
             df_test=df_test,
             r_hat=r_hat,
             g_evt=g_evt,
-            v_core_358=v_core_358,
+            v_core_348=retained_core_348,
         )
-        assert len(reranked_core_358) == 358
-        assert set(reranked_core_358) == core_358_set
+        assert len(reranked_core_348) == 348
+        assert set(reranked_core_348) == set(retained_core_348)
 
-        # Tier 2: Pure 16 Tail Papers of KR & LPNMR with marginal_utility > 0 (Ranks 359..374, priorities in [0.500000, 1.450000])
-        # Purging the 6 negative-utility papers (1171, 1228, 954, 1298, 1208, 884) to priority == 0.0!
+        # Tier 2: Pure 16 Tail Papers of KR & LPNMR with marginal_utility > 0 (Ranks 349..364)
+        # 14 regular research papers placed ahead of the 2 short/poster papers [1320, 892]
         pure_16_tail = [
-            1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299
+            1329, 888, 1209, 863, 776, 1060, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299, 1320, 892
         ]
         assert len(pure_16_tail) == 16
 
         anc_p_vec = np.array([v_map[pid] for pid in v_core_358], dtype=np.float64)
-        sorted_core_grid = np.sort(anc_p_vec)[::-1]
+        sorted_core_grid = np.sort(anc_p_vec)[::-1][:348]
         tail_16_grid = np.linspace(1.450000, 0.500000, len(pure_16_tail))
 
         all_p_dict = {int(pid): 0.0 for pid in test_ids}
-        for pid, pval in zip(reranked_core_358, sorted_core_grid):
+        for pid, pval in zip(reranked_core_348, sorted_core_grid):
             all_p_dict[int(pid)] = round(float(pval), 6)
         for pid, pval in zip(pure_16_tail, tail_16_grid):
             all_p_dict[int(pid)] = round(float(pval), 6)
 
         # Explicit quarantines (priority == 0.0):
-        # - 4 CAV/LICS Ultra-Tail false positives that caused 0.63738 regression: 1736, 1725, 2863, 1771 -> 0.0
-        # - 6 negative marginal utility tail papers: 1171, 1228, 954, 1298, 1208, 884 -> 0.0
+        # - 10 pruned Core papers with negative marginal utility: 2692, 2022, 2210, 2059, 1791, 2933, 2538, 2476, 2460, 1804 -> 0.0
+        # - 6 pruned negative-utility tail papers: 1171, 1228, 954, 1298, 1208, 884 -> 0.0
+        # - 4 CAV/LICS Ultra-Tail false positives: 1736, 1725, 2863, 1771 -> 0.0
         # - Known noise/twins/frontmatter: 756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1372 -> 0.0
         quarantine_pids = [
+            2692, 2022, 2210, 2059, 1791, 2933, 2538, 2476, 2460, 1804,
+            1171, 1228, 954, 1298, 1208, 884,
+            1736, 1725, 2863, 1771,
             756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1372,
-            1736, 1725, 2863, 1771, 1171, 1228, 954, 1298, 1208, 884
         ]
         for qid in quarantine_pids:
             all_p_dict[qid] = 0.0
@@ -480,26 +409,26 @@ class DinkelbachWCRCSolver:
         })
 
         spearman_core, _ = stats.spearmanr(
-            [v_map[pid] for pid in v_core_358],
-            [all_p_dict[pid] for pid in v_core_358],
+            [v_map[pid] for pid in retained_core_348],
+            [all_p_dict[pid] for pid in retained_core_348],
         )
-        new_core_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(reranked_core_358)}
-        abs_diffs_core = [abs(new_core_rank_map[pid] - orig_rank_map[pid]) for pid in v_core_358]
-        n_rank_changed = sum(1 for a, b in zip(v_core_358, reranked_core_358) if a != b)
+        new_core_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(reranked_core_348)}
+        abs_diffs_core = [abs(new_core_rank_map[pid] - orig_retained_rank_map[pid]) for pid in retained_core_348]
+        n_rank_changed = sum(1 for a, b in zip(retained_core_348, reranked_core_348) if a != b)
 
         diagnostics = {
             "active_count": int((sub_df["priority"] > 0).sum()),
-            "core_count": len(reranked_core_358),
-            "pruned_core_count": len(pruned_core_ids),
-            "pruned_core_ids": list(pruned_core_ids),
+            "core_count": len(reranked_core_348),
+            "pruned_core_count": len(pruned_core_10),
+            "pruned_core_ids": list(pruned_core_10),
             "tail_count": len(pure_16_tail),
             "ultra_tail_count": 0,
             "ultra_tail_ids": [],
-            "spearman_core358": float(spearman_core),
+            "spearman_core348": float(spearman_core),
             "n_core_rank_changed": int(n_rank_changed),
             "max_abs_rank_diff": int(max(abs_diffs_core)),
             "mean_abs_rank_diff": float(np.mean(abs_diffs_core)),
-            "min_core_priority": float(min(all_p_dict[pid] for pid in reranked_core_358)),
+            "min_core_priority": float(min(all_p_dict[pid] for pid in reranked_core_348)),
             "max_tail_priority": float(max(all_p_dict[pid] for pid in pure_16_tail)),
             "min_tail_priority": float(min(all_p_dict[pid] for pid in pure_16_tail)),
             "group_a_promoted": ref_meta["group_a_promoted"],

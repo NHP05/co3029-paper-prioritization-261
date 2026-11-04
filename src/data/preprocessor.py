@@ -119,6 +119,27 @@ class Preprocessor:
         return s.strip().lower()
 
     @classmethod
+    def norm_author_first_last(cls, name: str) -> str:
+        """Normalizes author name to (first_token, last_token) to bridge middle-initial variations.
+
+        Examples:
+            'Johannes Klaus Fichte' -> 'johannes fichte'
+            'Johannes K. Fichte' -> 'johannes fichte'
+            'Anthony Widjaja Lin' -> 'anthony lin'
+            'Anthony W. Lin' -> 'anthony lin'
+            'Przemysław A. Wałęga' -> 'przemyslaw walega'
+        """
+        if not isinstance(name, str):
+            return ""
+        s = cls.norm_author(name)
+        tokens = [t for t in re.split(r"[^a-z0-9]+", s) if t]
+        if len(tokens) >= 2:
+            return f"{tokens[0]} {tokens[-1]}"
+        elif len(tokens) == 1:
+            return tokens[0]
+        return ""
+
+    @classmethod
     def extract_normalized_authors(cls, authors_str: str) -> List[str]:
         """Extracts individual normalized author names."""
         if not isinstance(authors_str, str) or not authors_str.strip():
