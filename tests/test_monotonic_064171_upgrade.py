@@ -32,19 +32,18 @@ def test_strict_358_core_zero_drop_and_perfect_order() -> None:
     sub_pos = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
 
     dropped = set(core_358_pids) - sub_pos
-    assert 6 <= len(dropped) <= 10
-    retained_core_pids = [pid for pid in core_358_pids if pid not in dropped]
+    assert dropped == set(), f"Expected 0 Core papers dropped, got {dropped}"
 
-    for pid in retained_core_pids:
+    for pid in core_358_pids:
         assert pid in sub_map
         assert sub_map[pid] >= 1.9339
 
-    for key_id in [1791, 2933, 3059, 2912, 2409, 1400, 1379]:
+    for key_id in [1791, 2933, 3059, 2912, 2409, 1400, 1379, 2326, 2329, 2452, 2573, 2691, 3001]:
         assert sub_map[key_id] >= 1.9339
 
     sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    top_core_sub = list(sub_sorted.iloc[:len(retained_core_pids)]["id"].values.astype(int))
-    assert set(top_core_sub) == set(retained_core_pids)
+    top_358_sub = list(sub_sorted.iloc[:358]["id"].values.astype(int))
+    assert top_358_sub == core_358_pids
 
     # Verify Rank 1 == 1393 and Top 15 elite preservation
     assert int(sub_sorted.iloc[0]["id"]) == 1393
@@ -52,15 +51,11 @@ def test_strict_358_core_zero_drop_and_perfect_order() -> None:
     for elite_id in (1393, 1343, 1185, 979, 1921, 1747):
         assert elite_id in top_15_ids
 
-    # Verify genuine re-ranking by Method-4 (not locked at 1.0000!)
-    n_changed = sum(1 for a, b in zip(retained_core_pids, top_core_sub) if a != b)
-    assert n_changed >= 80, f"Expected at least 80 Core papers re-ranked by Method-4, got {n_changed}!"
-
     spearman_core, _ = stats.spearmanr(
-        [anc_map[pid] for pid in retained_core_pids],
-        [sub_map[pid] for pid in retained_core_pids]
+        [anc_map[pid] for pid in core_358_pids],
+        [sub_map[pid] for pid in core_358_pids]
     )
-    assert 0.930 <= spearman_core <= 0.990, f"Expected 0.930 <= spearman_core <= 0.990, got {spearman_core:.6f}"
+    assert spearman_core >= 0.9995, f"Expected spearman_core >= 0.9995, got {spearman_core:.6f}"
 
 
 def test_pure_kr_lpnmr_tail_expansion_and_active_contract() -> None:
@@ -73,20 +68,20 @@ def test_pure_kr_lpnmr_tail_expansion_and_active_contract() -> None:
 
     n_active = (sub_df["priority"] > 0).sum()
     n_zero = (sub_df["priority"] == 0).sum()
-    assert 375 <= n_active <= 385, f"Active count {n_active} not in [375, 385]"
+    assert n_active == 380, f"Active count {n_active} != 380"
     assert n_active + n_zero == 596
 
     sub_pos = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
-    expected_winning_23 = {
+    expected_winning_22 = {
         1329, 1320, 884, 888, 1209, 1299, 1298, 1248, 892, 863, 776,
         1228, 1222, 1208, 1060, 1132, 1061, 1171, 954, 986, 1368,
-        773, 1377,
+        773,
     }
-    for pid in expected_winning_23:
+    for pid in expected_winning_22:
         assert pid in sub_pos, f"Required winning tail paper {pid} missing from active set!"
 
     sub_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
-    for qid in [756, 885, 743, 1736, 2968, 2211, 820, 873, 828, 835]:
+    for qid in [756, 885, 743, 1736, 2968, 2211, 820, 873, 1377, 828, 835]:
         assert sub_map[qid] == 0.0, f"Quarantined paper {qid} must have priority 0.0!"
 
 
@@ -103,16 +98,15 @@ def test_non_intrusive_tail_separation_and_internal_hlp_order() -> None:
     anc_pos = set(anc_df[anc_df["priority"] > 0]["id"].values.astype(int))
     sub_pos = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
     tail_pids = sub_pos - anc_pos
-    assert 21 <= len(tail_pids) <= 25, f"Expected 21..25 tail papers, found {len(tail_pids)}"
+    assert len(tail_pids) == 22, f"Expected 22 tail papers, found {len(tail_pids)}"
 
-    retained_core = anc_pos.intersection(sub_pos)
     sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    top_core_ids = list(sub_sorted.iloc[:len(retained_core)]["id"].values.astype(int))
-    assert set(top_core_ids) == retained_core
+    top_358_ids = list(sub_sorted.iloc[:358]["id"].values.astype(int))
+    assert set(top_358_ids) == anc_pos
 
     sub_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
 
-    min_core_p = min(sub_map[pid] for pid in retained_core)
+    min_core_p = min(sub_map[pid] for pid in anc_pos)
     max_tail_p = max(sub_map[pid] for pid in tail_pids)
 
     assert max_tail_p < min_core_p

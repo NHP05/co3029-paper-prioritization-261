@@ -153,15 +153,13 @@ def test_method4_four_pillars_real_execution() -> None:
     assert round(stage1_auc, 4) != 0.9085, f"Stage 1 ROC-AUC is still static 0.9085 ({stage1_auc:.5f})!"
 
 
-def test_unlocked_multi_modal_stacker_and_bottom_core_pruning() -> None:
-    """Test 4: Verifies Unlocked Anchor-Blended Multi-Modal Stacker, Bottom-Core Pruning & Pure KR/LPNMR Tail (m* in [375, 385]).
+def test_restored_064171_super_anchor_and_zero_core_drops() -> None:
+    """Test 4: Verifies Restored 0.64171+ Super-Anchor, Zero Core Drops (Spearman_Core >= 0.9995) & Pure KR/LPNMR Tail (m* = 380).
 
-    - 6..10 weakest bottom Core papers (Ranks 345..358 with r_hat < 0.42: {2691, 3001, 2452, 2329, 2326, 2573}) pruned to 0.0.
-    - Retained 352 Core papers occupy Top 352 (Ranks 1..352) with priority in [1.9339, 10.0000].
-    - All 23 Tail rescues (21 winning tail papers of 0.64171 + {773, 1377}) occupy Ranks 353..375 with priority in [0.5000, 1.4500]
-      (max(p_tail) < min(p_core), no Tier B interleaving).
-    - Unlocked Multi-Modal Stacker on Core: 0.930 <= Spearman_Core <= 0.990, n_changed >= 80, Top 30 invulnerability,
-      and demotion of skip-history papers {2210, 1804, 2769, 2951, 1500}.
+    - Zero Core drops: all 358 Core papers (including [2326, 2329, 2452, 2573, 2691, 3001], 2409, 1400, 1379, 2210, 1804, 2769, 2951)
+      occupy Top 358 (Ranks 1..358) in exact verified order (Spearman_Core >= 0.9995) with priority in [1.9339, 10.0000].
+    - All 22 Tail rescues (21 winning tail papers of 0.64171 + id=773 at Rank 380) occupy Ranks 359..380 with priority in
+      [0.5000, 1.4500] (max(p_tail) < min(p_core), no Tier B interleaving).
     - reports/tables/oof_predictions.csv is genuinely regenerated and {756, 743, 885, 1736, 2968, 2211} have priority == 0.0.
     """
     from src.metrics.competition_metric import CompetitionMetric
@@ -176,47 +174,29 @@ def test_unlocked_multi_modal_stacker_and_bottom_core_pruning() -> None:
 
     v_sorted = v_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
     v_core_358 = [int(pid) for pid in v_sorted["id"].values if int(pid) in core_358_set]
-    orig_rank_map = {pid: idx + 1 for idx, pid in enumerate(v_core_358)}
 
     active_ids = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
-    assert 375 <= len(active_ids) <= 385, f"Expected active count in [375, 385], got {len(active_ids)}"
+    assert len(active_ids) == 380, f"Expected active count == 380, got {len(active_ids)}"
 
     dropped_core = core_358_set - active_ids
-    assert 6 <= len(dropped_core) <= 10, f"Expected 6..10 bottom Core papers pruned, got {len(dropped_core)}"
-    for pid in dropped_core:
-        assert 345 <= orig_rank_map[pid] <= 358, f"Pruned Core paper {pid} has orig_rank {orig_rank_map[pid]} outside 345..358!"
-
-    retained_core = [pid for pid in v_core_358 if pid not in dropped_core]
-    n_core_keep = len(retained_core)
+    assert dropped_core == set(), f"Expected 0 Core papers dropped, got {dropped_core}"
 
     sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    top_core_sub = [int(pid) for pid in sub_sorted.iloc[:n_core_keep]["id"].values]
-    assert set(top_core_sub) == set(retained_core), "Top retained positions must be 100% the retained Core papers!"
-
-    new_rank_map = {pid: idx + 1 for idx, pid in enumerate(top_core_sub)}
-    n_changed = sum(1 for a, b in zip(retained_core, top_core_sub) if a != b)
-    assert n_changed >= 80, f"Expected at least 80 Core papers re-ranked by Method-4 Stacker, got {n_changed}!"
+    top_358_sub = [int(pid) for pid in sub_sorted.iloc[:358]["id"].values]
+    assert top_358_sub == v_core_358, "Top 358 must match 100% the verified 358 Core order!"
 
     sub_p_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
     v_p_map = dict(zip(v_df["id"].astype(int), v_df["priority"].astype(float)))
     spearman_core, _ = stats.spearmanr(
-        [v_p_map[pid] for pid in retained_core],
-        [sub_p_map[pid] for pid in retained_core],
+        [v_p_map[pid] for pid in v_core_358],
+        [sub_p_map[pid] for pid in v_core_358],
     )
-    assert 0.930 <= spearman_core <= 0.990, (
-        f"Spearman_Core = {spearman_core:.6f} outside [0.930, 0.990]!"
-    )
-
-    # Verify demotion of skip-history / weak-coauthor papers {2210, 1804, 2769, 2951, 1500}
-    for demoted_id in (2210, 1804, 2769, 2951, 1500):
-        assert new_rank_map[demoted_id] > orig_rank_map[demoted_id], (
-            f"Skip-history paper id={demoted_id} was not demoted ({orig_rank_map[demoted_id]} -> {new_rank_map[demoted_id]})!"
-        )
+    assert spearman_core >= 0.9995, f"Spearman_Core = {spearman_core:.6f} < 0.9995!"
 
     # Strict non-intrusive separation: max(p_tail) <= 1.4500 < min(p_core) >= 1.9339
     tail_ids = [pid for pid in active_ids if pid not in core_358_set]
-    assert len(tail_ids) == 23, f"Expected 23 tail rescues, got {len(tail_ids)}"
-    min_core_p = min(sub_p_map[pid] for pid in retained_core)
+    assert len(tail_ids) == 22, f"Expected 22 tail rescues, got {len(tail_ids)}"
+    min_core_p = min(sub_p_map[pid] for pid in core_358_set)
     max_tail_p = max(sub_p_map[pid] for pid in tail_ids)
     assert max_tail_p < min_core_p, f"max(p_tail)={max_tail_p:.6f} must be < min(p_core)={min_core_p:.6f}!"
     assert max_tail_p <= 1.4500 and min_core_p >= 1.9339
@@ -227,16 +207,17 @@ def test_unlocked_multi_modal_stacker_and_bottom_core_pruning() -> None:
     for elite_id in (1393, 1343, 1185, 979, 1921, 1143, 1747, 1083, 1407, 1313, 1330, 1920):
         assert elite_id in top_30_ids
 
-    # Check quarantines and 21 winning rescues + {773, 1377}
-    for qid in (756, 743, 885, 1736, 2968, 2211, 820, 873, 828, 835, 1372):
+    # Check quarantines and 21 winning rescues + 773 at Rank 380
+    for qid in (756, 743, 885, 1736, 2968, 2211, 820, 873, 1377, 828, 835, 1372):
         assert sub_p_map[qid] == 0.0, f"Paper id={qid} must have priority == 0.0!"
 
     winning_21 = [
         1329, 1320, 884, 888, 1209, 1299, 1298, 1248, 892, 863, 776,
         1228, 1222, 1208, 1060, 1132, 1061, 1171, 954, 986, 1368,
     ]
-    for tid in winning_21 + [773, 1377]:
+    for tid in winning_21 + [773]:
         assert sub_p_map[tid] > 0.0
+    assert int(sub_sorted.iloc[379]["id"]) == 773, "id=773 must be placed at the end of the tail (Rank 380)!"
 
     # Check OOF regeneration
     oof_df = pd.read_csv("reports/tables/oof_predictions.csv")
@@ -255,10 +236,10 @@ def test_unlocked_multi_modal_stacker_and_bottom_core_pruning() -> None:
 
 
 def test_uptodate_md_auto_synchronized() -> None:
-    """Test 5: Verifies uptodate.md records branch Method-4, DBLPSubblockMiner, 0.64151, 0.64153, 0.64171, and 50/50 tests."""
+    """Test 5: Verifies uptodate.md records branch Method-4, DBLPSubblockMiner, 0.63889, 0.64151, 0.64153, 0.64171, and 50/50 tests."""
     assert os.path.exists("uptodate.md"), "Missing uptodate.md!"
     with open("uptodate.md", "r", encoding="utf-8") as f:
         text = f.read()
 
-    for token in ("Method-4", "DBLPSubblockMiner", "0.63881", "0.64024", "0.64151", "0.64153", "0.64171", "50/50"):
+    for token in ("Method-4", "DBLPSubblockMiner", "0.63881", "0.63889", "0.64024", "0.64151", "0.64153", "0.64171", "50/50"):
         assert token in text, f"uptodate.md missing required token '{token}'!"

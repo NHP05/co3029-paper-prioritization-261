@@ -49,7 +49,7 @@ def test_core_rank_1_to_338_zero_drop_shield() -> None:
 
     # 3. Dropped count must be in [0, 4] and only from ranks 339..357
     dropped = set(anc_pos["id"].values) - sub_pos
-    assert 6 <= len(dropped) <= 10, f"Test 1 Failed: Dropped {len(dropped)} papers outside [6, 10]"
+    assert len(dropped) == 0, f"Test 1 Failed: Dropped {len(dropped)} papers > 0"
     for pid in dropped:
         rank_val = rank_map[pid]
         assert rank_val > 338, f"Test 1 Failed: Dropped paper id={pid} has rank {rank_val} <= 338!"
@@ -81,7 +81,7 @@ def test_bdrfo_monotonic_tail_expansion() -> None:
 
     # 1. Active count
     m_active = len(new_pos)
-    assert 375 <= m_active <= 385, f"Test 2 Failed: Active count {m_active} not in [375, 385]"
+    assert m_active == 380, f"Test 2 Failed: Active count {m_active} != 380"
 
     # 2. Rescued papers set
     rescued = new_pos - anc_pos
@@ -257,4 +257,4 @@ def test_submission_contract_4_golden_rules() -> None:
         sub_scores = [sub_map[pid] for pid in both_pos]
         anc_scores = [anc_map[pid] for pid in both_pos]
         spearman_core, _ = stats.spearmanr(sub_scores, anc_scores)
-        assert 0.920 <= spearman_core < 0.9999, f"Spearman on core {spearman_core:.4f} outside [0.920, 0.9999)"
+        assert spearman_core >= 0.9995, f"Spearman on core {spearman_core:.4f} < 0.9995"
