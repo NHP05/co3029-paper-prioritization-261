@@ -10,6 +10,7 @@ from sklearn.linear_model import Ridge, LogisticRegression
 from sklearn.preprocessing import normalize
 
 from src.utils.logger import get_logger
+from src.data.preprocessor import safe_str
 
 logger = get_logger(__name__)
 
@@ -71,13 +72,14 @@ class ProfileCrossEncoder:
     @staticmethod
     def _extract_technical_ngrams(row: pd.Series) -> Set[str]:
         """Extracts technical bigrams and trigrams from RichText = Title + Abstract + Concepts."""
-        title = str(row.get("title", "")).lower()
-        abstract = str(row.get("abstract_or_tldr", "")).lower()[:350]
-        concepts = str(row.get("concepts", "")).lower()
-        text = f"{title} {concepts} {abstract}"
+        title = safe_str(row.get("title", "")).lower()
+        abstract = safe_str(row.get("abstract_or_tldr", "")).lower()[:350]
+        concepts = safe_str(row.get("concepts", "")).lower()
+        parts = [p for p in (title, concepts, abstract) if p]
+        text = " ".join(parts)
         tokens = [
             w for w in re.findall(r"\b[a-z][a-z0-9\-]{2,}\b", text)
-            if w not in STOPWORDS
+            if w not in STOPWORDS and w not in ("nan", "none", "null")
         ]
         ngrams: Set[str] = set()
         for i in range(len(tokens) - 1):

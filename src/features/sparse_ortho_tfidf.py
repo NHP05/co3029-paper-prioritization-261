@@ -13,6 +13,7 @@ from sklearn.linear_model import Ridge, LogisticRegression
 
 from src.utils.logger import get_logger
 from src.utils.config_loader import ConfigLoader
+from src.data.preprocessor import safe_str
 
 logger = get_logger(__name__)
 
@@ -101,20 +102,47 @@ class SparseOrthoTFIDF:
 
         from src.data.preprocessor import Preprocessor
         for _, row in df.iterrows():
-            title = str(row.get("title", "")).strip()
-            venue = str(row.get("venue", "")).lower()
-            authors = str(row.get("authors", ""))
-            role = str(row.get("paper_role", "THEORY_ALGO"))
-            abstract = str(row.get("abstract_or_tldr", "")).strip()
-            concepts = str(row.get("concepts", "")).strip()
+            title = safe_str(row.get("title", ""))
+            venue = safe_str(row.get("venue", "")).lower()
+            authors = safe_str(row.get("authors", ""))
+            role = safe_str(row.get("paper_role", "THEORY_ALGO")) or "THEORY_ALGO"
+            abstract = safe_str(row.get("abstract_or_tldr", ""))
+            concepts = safe_str(row.get("concepts", ""))
 
-            rich_text = f"{title} | {abstract} | {concepts}"
+            parts = [title]
+            if abstract:
+                parts.append(abstract)
+            if concepts:
+                parts.append(concepts)
+            rich_text = " | ".join(parts)
             word_corpus.append(f"{rich_text} __ROLE_{role}__")
-            char_corpus.append(f"{title} | {abstract[:250]} | {concepts}")
-            venue_corpus.append(f"{venue}__{title} {venue}__{concepts}")
 
-            author_raw = [f"auth__{a.strip().replace(' ', '_')}" for a in authors.split(",")[:5] if a.strip()]
-            author_norm = [f"auth_norm__{Preprocessor.norm_author(a).replace(' ', '_')}" for a in authors.split(",")[:5] if a.strip()]
+            char_parts = [title]
+            if abstract:
+                char_parts.append(abstract[:250])
+            if concepts:
+                char_parts.append(concepts)
+            char_corpus.append(" | ".join(char_parts))
+
+            venue_parts = [f"{venue}__{title}"]
+            if concepts:
+                venue_parts.append(f"{venue}__{concepts}")
+            venue_corpus.append(" ".join(venue_parts))
+
+            raw_authors = [
+                a.strip() for a in authors.split(",")
+                if safe_str(a) and safe_str(a).lower() not in ("nan", "none", "null")
+            ]
+            author_raw = [
+                f"auth__{a.replace(' ', '_')}"
+                for a in raw_authors[:5]
+                if safe_str(a) and safe_str(a).lower() not in ("nan", "none", "null")
+            ]
+            author_norm = [
+                f"auth_norm__{Preprocessor.norm_author(a).replace(' ', '_')}"
+                for a in raw_authors[:5]
+                if Preprocessor.norm_author(a) and Preprocessor.norm_author(a) not in ("nan", "none", "null")
+            ]
             all_auth = author_raw + [an for an in author_norm if an not in author_raw]
             author_tokens = " ".join(all_auth)
             author_corpus.append(author_tokens if author_tokens else "unknown_author")

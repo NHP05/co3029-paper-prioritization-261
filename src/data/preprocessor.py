@@ -99,6 +99,16 @@ KNOWN_PLACEHOLDER_DOIS = {
 }
 
 
+def safe_str(val: Any) -> str:
+    """Safely converts value to string, returning '' if None, NaN, or 'nan'/'none'/'null'."""
+    if val is None or pd.isna(val):
+        return ""
+    s = str(val).strip()
+    if s.lower() in ("nan", "none", "null", ""):
+        return ""
+    return s
+
+
 class Preprocessor:
     """Preprocesses raw paper metadata with forensic precision."""
 
@@ -107,6 +117,9 @@ class Preprocessor:
         """Normalizes author name to ASCII lowercase for cross-collection author graph alignment."""
         if not isinstance(name, str):
             return ""
+        s_clean = name.strip()
+        if not s_clean or s_clean.lower() in ("nan", "none", "null"):
+            return ""
         # Map specific non-decomposing Latin characters
         tr = str.maketrans({
             "ł": "l", "Ł": "L",
@@ -114,9 +127,12 @@ class Preprocessor:
             "æ": "ae", "Æ": "AE",
             "ß": "ss", "đ": "d", "Đ": "D"
         })
-        s = name.translate(tr)
+        s = s_clean.translate(tr)
         s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
-        return s.strip().lower()
+        res = s.strip().lower()
+        if res in ("nan", "none", "null"):
+            return ""
+        return res
 
     @classmethod
     def norm_author_first_last(cls, name: str) -> str:
@@ -132,7 +148,9 @@ class Preprocessor:
         if not isinstance(name, str):
             return ""
         s = cls.norm_author(name)
-        tokens = [t for t in re.split(r"[^a-z0-9]+", s) if t]
+        if not s or s in ("nan", "none", "null"):
+            return ""
+        tokens = [t for t in re.split(r"[^a-z0-9]+", s) if t and t not in ("nan", "none", "null")]
         if len(tokens) >= 2:
             return f"{tokens[0]} {tokens[-1]}"
         elif len(tokens) == 1:
@@ -142,10 +160,12 @@ class Preprocessor:
     @classmethod
     def extract_normalized_authors(cls, authors_str: str) -> List[str]:
         """Extracts individual normalized author names."""
-        if not isinstance(authors_str, str) or not authors_str.strip():
+        s = safe_str(authors_str)
+        if not s:
             return []
-        authors = [a.strip() for a in authors_str.split(",") if a.strip()]
-        return [cls.norm_author(a) for a in authors if a.strip()]
+        authors = [a.strip() for a in s.split(",") if a.strip()]
+        res = [cls.norm_author(a) for a in authors if a.strip()]
+        return [a for a in res if a and a not in ("nan", "none", "null")]
 
     @staticmethod
     def is_verified_doi(doi: str | float) -> bool:

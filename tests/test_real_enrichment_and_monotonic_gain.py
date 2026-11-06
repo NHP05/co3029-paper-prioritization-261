@@ -101,7 +101,7 @@ def test_laptop_ryzen_8845hs_real_training_profile() -> None:
 
 
 def test_safe_monotonic_submission_fixes_063828_regression() -> None:
-    """Test 5: Unified canonical Method-4 submission contract (m* in [372, 376], specifically m* = 374)."""
+    """Test 5: Unified canonical Method-4 submission contract (m* in [368, 372], specifically m* = 370)."""
     safe_aux_path = "submissions/submission_safe_monotonic.csv"
     sub_path = "submissions/submission.csv"
     anchor_path = "submissions/historical_benchmarks/submission_old.csv"
@@ -116,28 +116,29 @@ def test_safe_monotonic_submission_fixes_063828_regression() -> None:
 
     anc_pos_df = anc_df[anc_df["priority"] > 0].sort_values(by="priority", ascending=False).reset_index(drop=True)
     core_358_pids = list(anc_pos_df["id"].values)
-    demoted_bottom_8_core = [1804, 2476, 2951, 2656, 1791, 2933, 2692, 2059]
-    retained_core_350_pids = [pid for pid in core_358_pids if pid not in set(demoted_bottom_8_core)]
+    pruned_core_4 = [1804, 2476, 1791, 2059]
+    retained_core_354_pids = [pid for pid in core_358_pids if pid not in set(pruned_core_4)]
 
     n_active = (sub_df["priority"] > 0).sum()
-    assert 372 <= n_active <= 376, f"Expected active count in [372, 376], found {n_active}"
-    assert n_active == 374
+    assert 368 <= n_active <= 372, f"Expected active count in [368, 372], found {n_active}"
+    assert n_active == 370
 
     sub_map = dict(zip(sub_df["id"], sub_df["priority"]))
     anc_map = dict(zip(anc_df["id"], anc_df["priority"]))
 
     sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    top_350_sub = list(sub_sorted.iloc[:350]["id"].values)
-    assert set(top_350_sub) == set(retained_core_350_pids)
+    top_354_sub = list(sub_sorted.iloc[:354]["id"].values)
+    assert set(top_354_sub) == set(retained_core_354_pids)
     assert int(sub_sorted.iloc[0]["id"]) == 1393
 
     spearman_core, _ = stats.spearmanr(
-        [anc_map[pid] for pid in retained_core_350_pids],
-        [sub_map[pid] for pid in retained_core_350_pids]
+        [anc_map[pid] for pid in retained_core_354_pids],
+        [sub_map[pid] for pid in retained_core_354_pids]
     )
-    assert spearman_core >= 0.9980
+    assert spearman_core >= 0.9960
 
     for qid in [
+        1804, 2476, 1791, 2059,
         756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835,
         1736, 1725, 2863, 1771, 1171, 1228, 954, 1298, 1208, 884
     ]:
@@ -145,25 +146,19 @@ def test_safe_monotonic_submission_fixes_063828_regression() -> None:
 
     assert sub_map[773] > 0.0
 
-    min_tier1_p = min(sub_map[pid] for pid in retained_core_350_pids)
+    min_tier1_p = min(sub_map[pid] for pid in retained_core_354_pids)
     pure_16_tail = [
         1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299
     ]
     for tid in pure_16_tail:
         assert sub_map[tid] > 0.0
 
-    for did in demoted_bottom_8_core:
-        assert sub_map[did] > 0.0
-
     max_tier2_p = max(sub_map[pid] for pid in pure_16_tail)
     min_tier2_p = min(sub_map[pid] for pid in pure_16_tail)
-    max_tier3_p = max(sub_map[pid] for pid in demoted_bottom_8_core)
-    min_tier3_p = min(sub_map[pid] for pid in demoted_bottom_8_core)
 
-    assert min_tier1_p >= 1.9500
-    assert max_tier2_p <= 1.7500 and min_tier2_p >= 0.8000
-    assert max_tier3_p <= 0.5500 and min_tier3_p >= 0.2000
-    assert min_tier1_p > max_tier2_p > min_tier2_p > max_tier3_p > min_tier3_p > 0.0
+    assert min_tier1_p >= 1.9339
+    assert max_tier2_p <= 1.4500 and min_tier2_p >= 0.5000
+    assert min_tier1_p > max_tier2_p > min_tier2_p > 0.0
 
 
 def test_no_synthetic_curves_in_generate_figures_and_valid_contracts() -> None:

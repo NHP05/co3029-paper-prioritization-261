@@ -7,6 +7,7 @@ import pandas as pd
 from scipy import sparse
 
 from src.utils.logger import get_logger
+from src.data.preprocessor import safe_str
 from src.features.sparse_ortho_tfidf import SparseOrthoTFIDF
 from src.features.ordinal_supcon_embedder import OrdinalSupConEmbedder
 from src.features.vmf_clustering_miner import VonMisesFisherClustering
@@ -96,7 +97,14 @@ class FeaturePipeline:
         title_char_len = df["title"].str.len().values.astype(np.float32)
         title_word_cnt = df["title"].str.split().str.len().values.astype(np.float32)
 
-        author_cnt = df["authors"].apply(lambda a: len(str(a).split(","))).values.astype(np.float32)
+        def _count_authors(a: Any) -> float:
+            s = safe_str(a)
+            if not s:
+                return 0.0
+            parts = [p.strip() for p in s.split(",") if p.strip() and p.strip().lower() not in ("nan", "none", "null")]
+            return float(len(parts))
+
+        author_cnt = df["authors"].apply(_count_authors).values.astype(np.float32)
 
         is_target = df["is_target_domain"].values.astype(np.float32) if "is_target_domain" in df.columns else np.ones(N, dtype=np.float32)
         is_verified_doi = df["is_verified_publisher_doi"].values.astype(np.float32) if "is_verified_publisher_doi" in df.columns else np.zeros(N, dtype=np.float32)
@@ -118,7 +126,7 @@ class FeaturePipeline:
         is_theory = (role_series == "THEORY_ALGO").values.astype(np.float32)
 
         # Real scholarly signals normalized strictly within (venue, year) to eliminate age bias
-        raw_abs = df.get("abstract_or_tldr", pd.Series([""] * N)).fillna("").astype(str)
+        raw_abs = df.get("abstract_or_tldr", pd.Series([""] * N)).apply(safe_str)
         has_real_abs = (raw_abs.str.len() > 20).values.astype(np.float32)
         abs_len = np.log1p(raw_abs.str.len().values).astype(np.float32)
 

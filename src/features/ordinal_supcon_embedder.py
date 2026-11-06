@@ -13,6 +13,7 @@ from sklearn.preprocessing import normalize
 from src.utils.logger import get_logger
 from src.utils.hardware_runtime import HardwareRuntime
 from src.utils.memory_manager import clean_memory_after
+from src.data.preprocessor import safe_str
 
 logger = get_logger(__name__)
 
@@ -111,11 +112,11 @@ class OrdinalSupConEmbedder:
 
         # 2. Build Multi-View Abstract-Concept-Author-Venue Spectral Embedding
         logger.info("Synthesizing independent Multi-View Abstract-Concept-Author-Venue Spectral & Kernel Cosine Embeddings (128-dim)...")
-        abstracts = all_papers_df.get("abstract_or_tldr", pd.Series([""] * len(all_papers_df))).fillna("").astype(str)
-        concepts = all_papers_df.get("concepts", pd.Series([""] * len(all_papers_df))).fillna("").astype(str)
-        venues = all_papers_df.get("venue", pd.Series([""] * len(all_papers_df))).fillna("").astype(str).str.lower()
-        authors = all_papers_df.get("authors", pd.Series([""] * len(all_papers_df))).fillna("").astype(str)
-        roles = all_papers_df.get("paper_role", pd.Series(["THEORY_ALGO"] * len(all_papers_df))).fillna("").astype(str)
+        abstracts = all_papers_df.get("abstract_or_tldr", pd.Series([""] * len(all_papers_df))).apply(safe_str)
+        concepts = all_papers_df.get("concepts", pd.Series([""] * len(all_papers_df))).apply(safe_str)
+        venues = all_papers_df.get("venue", pd.Series([""] * len(all_papers_df))).apply(safe_str).str.lower()
+        authors = all_papers_df.get("authors", pd.Series([""] * len(all_papers_df))).apply(safe_str)
+        roles = all_papers_df.get("paper_role", pd.Series(["THEORY_ALGO"] * len(all_papers_df))).apply(safe_str)
 
         # View A (64 dims): Dedicated Abstract + Concept Semantic SVD (strictly separated from title)
         abs_concept_corpus = [

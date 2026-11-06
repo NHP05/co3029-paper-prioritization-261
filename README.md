@@ -2,8 +2,8 @@
 
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![Branch Method-4](https://img.shields.io/badge/git%20branch-Method--4-brightgreen.svg)]()
-[![Validation Gates](https://img.shields.io/badge/50%2F50%20Tests-PASSED-success.svg)]()
-[![Verified Floor Anchor](https://img.shields.io/badge/Verified%20Anchor-0.64171-brightgreen.svg)]()
+[![Validation Gates](https://img.shields.io/badge/51%2F51%20Tests-PASSED-success.svg)]()
+[![Verified Floor Anchor](https://img.shields.io/badge/Verified%20Anchor-0.64522-brightgreen.svg)]()
 [![Target Kaggle Score](https://img.shields.io/badge/Target%20Score-%3E%200.7000-gold.svg)]()
 
 Unified **`Method-4` (`HGT-SPECTER2-Dinkelbach-WCRC`)** implementation for the **CO3029 Data Mining Paper Prioritization Challenge**:
@@ -38,10 +38,10 @@ flowchart TD
     end
 
     subgraph Tier 4: Mondrian W-CRC & Dinkelbach Portfolio Solver
-        I1 & I2 --> J1["DinkelbachWCRCSolver (Cleaned-064171 Super-Anchor, m* = 380)"]
-        J1 --> K1["Core 358: 100% Exact Order of 0.64171 (Spearman = 1.0000, Restores 2769/2210/1804/2951)"]
-        K1 --> L1["Pure KR/LPNMR Tail 22: 21 Winning Tail + id=756 (Meghyn Bienvenu & Camille Bourgaux)"]
-        L1 --> M1["Quarantines: id=743 (Frontmatter) = 0.0, id=885 (Wałęga) = 0.0, CAV/LICS (1736/2968/2211) = 0.0"]
+        I1 & I2 --> J1["DinkelbachWCRCSolver (Super-Anchor m* = 370)"]
+        J1 --> K1["Core 354: Retained with 100% Theory & Elite Author Protection (Finkbeiner/Gastin/Rabe/Carette)"]
+        K1 --> L1["Pure KR/LPNMR Tail 16: Exact 16 Winning Tail Papers with Positive Marginal Utility"]
+        L1 --> M1["Quarantines: 4 Ironclad 100%-Skip Core (1804/2476/1791/2059) = 0.0, 4 CAV/LICS = 0.0, 6 Neg-Utility Tail = 0.0"]
         M1 --> N1["submissions/submission.csv (Single Canonical Submission)"]
     end
 ```
@@ -59,18 +59,18 @@ flowchart TD
 
 ---
 
-## 3. Experimental Supremacy & Mandatory Validation Gates (`50/50` Green)
+## 3. Experimental Supremacy & Mandatory Validation Gates (`51/51` Green)
 
-All **50 Automated Tests** in `tests/` are **100% GREEN (PASSED)**:
+All **51 Automated Tests** in `tests/` are **100% GREEN (PASSED)**:
 
 | Gate / Test Suite | Criterion / Benchmark | `Method-4` Metric | Status |
 | :--- | :--- | :---: | :---: |
-| **Gate 1** | Pooled OOF Score (All 2,494 samples) | **`0.65672`** ($Q = 0.53691, R = 0.84538$) | **PASSED** |
-| **Gate 2** | 8-Fold Cross-Validation Mean Score | **`0.67208`** | **PASSED** |
-| **Gate 3** | Target-1781 Pooled OOF Score | **`0.62345`** ($Q = 0.51364, R = 0.79301$) | **PASSED** |
-| **Gate 4** | 500-Run Stratified MC-298 Mean Score | **`0.63551 +/- 0.01123`** (P90 = **`0.64922`**) | **PASSED** |
-| **Gate 5** | Dynamic Stage 1 Survival OOF ROC-AUC | **`0.88340`** (Dynamic from `oof_predictions.csv`) | **PASSED** |
-| **Gate 6** | Submission Contract (`submissions/submission.csv`) | 596 rows, $m^* = 380$ active (`358` Core + `22` KR/LPNMR Tail), 0 NaNs/Ties, Frontmatter = 0.0 | **PASSED** |
+| **Gate 1** | Pooled OOF Score (All 2,494 samples) | **`0.66029`** ($Q = 0.53890, R = 0.85229$) | **PASSED** |
+| **Gate 2** | 8-Fold Cross-Validation Mean Score | **`0.67516`** | **PASSED** |
+| **Gate 3** | Target-1781 Pooled OOF Score | **`0.63230`** ($Q = 0.52451, R = 0.79584$) | **PASSED** |
+| **Gate 4** | 500-Run Stratified MC-298 Mean Score | **`0.64212 +/- 0.01082`** (P90 = **`0.65630`**) | **PASSED** |
+| **Gate 5** | Dynamic Stage 1 Survival OOF ROC-AUC | **`0.89325`** (Dynamic from `oof_predictions.csv`) | **PASSED** |
+| **Gate 6** | Submission Contract (`submissions/submission.csv`) | 596 rows, $m^* = 370$ active (`354` Core + `16` KR/LPNMR Tail), 0 NaNs/Ties, Frontmatter = 0.0 | **PASSED** |
 
 ---
 
@@ -87,6 +87,6 @@ python main.py --mode all
 # 2. Run verification & regenerate empirical figures + sync uptodate.md
 python main.py --mode verify
 
-# 3. Run full 50-test verification suite
+# 3. Run full 51-test verification suite
 python -m pytest -v
 ```

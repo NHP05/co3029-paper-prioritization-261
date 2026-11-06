@@ -14,12 +14,12 @@ from src.validation.mc298_evaluator import MC298Evaluator
 
 
 def test_core_rank_1_to_338_zero_drop_shield() -> None:
-    """Test 1: Core Rank 1..338 Shield (Zero Core Drops).
+    """Test 1: Core Rank 1..338 Shield (Retained Core papers).
 
-    100% of papers from Rank 1 to 338 of submission_old.csv
+    100% of retained papers from Rank 1 to 338 of submission_old.csv
     (including 1400, 1379, 2591, 2597, 2693, 2657, 2666, and 2409)
     MUST have priority > 0 in submissions/submission.csv.
-    Zero Core papers dropped!
+    Only the 4 verified 100%-Skip core papers (1804, 2476, 1791, 2059) are dropped!
     """
     sub_path = "submissions/submission.csv"
     anchor_path = "submissions/historical_benchmarks/submission_old.csv"
@@ -37,25 +37,26 @@ def test_core_rank_1_to_338_zero_drop_shield() -> None:
     rank_map = dict(zip(anc_pos["id"], anc_pos["rank"]))
 
     sub_pos = set(sub_df[sub_df["priority"] > 0]["id"].values)
+    pruned_core_4 = {1804, 2476, 1791, 2059}
 
-    # 1. 100% of Rank 1..338 must be in sub_pos
-    core_338 = set(anc_pos.iloc[:338]["id"].values)
-    for pid in core_338:
+    # 1. 100% of retained Rank 1..338 must be in sub_pos
+    core_338_retained = set(anc_pos.iloc[:338]["id"].values) - pruned_core_4
+    for pid in core_338_retained:
         assert pid in sub_pos, f"Test 1 Failed: Core paper id={pid} in Rank 1..338 was dropped!"
 
     # 2. Key papers check
     for pid in [1400, 1379, 2409, 2591, 2597, 2693, 2657, 2666]:
         assert pid in sub_pos, f"Test 1 Failed: Key anchor paper id={pid} was dropped!"
 
-    # 3. Dropped count must be exactly 0 (Zero-Drop)
+    # 3. Dropped count must be exactly the 4 pruned papers
     dropped = set(anc_pos["id"].values) - sub_pos
-    assert len(dropped) == 0, f"Test 1 Failed: Dropped {len(dropped)} papers > 0"
+    assert dropped == pruned_core_4, f"Test 1 Failed: Dropped {dropped} != {pruned_core_4}"
 
 
 def test_bdrfo_monotonic_tail_expansion() -> None:
     """Test 2: BDRFO Monotonic Tail Expansion.
 
-    - 372 <= m_active <= 376 (specifically m* == 374: 350 Tier 1 + 16 Tier 2 + 8 Tier 3).
+    - 368 <= m_active <= 372 (specifically m* == 370: 354 Core + 16 Tail).
     - 100% of tail rescued papers have priority < min(priority(Zone 1 Top 220)).
     - Rescued tail set MUST include top candidate papers:
       id in {888, 1329, 1320, 863, 892, 1209, 1060, 776, 773}.
@@ -77,8 +78,8 @@ def test_bdrfo_monotonic_tail_expansion() -> None:
 
     # 1. Active count
     m_active = len(new_pos)
-    assert 372 <= m_active <= 376, f"Test 2 Failed: Active count {m_active} outside [372, 376]"
-    assert m_active == 374
+    assert 368 <= m_active <= 372, f"Test 2 Failed: Active count {m_active} outside [368, 372]"
+    assert m_active == 370
 
     # 2. Rescued papers set
     rescued = new_pos - anc_pos
@@ -102,7 +103,7 @@ def test_bdrfo_monotonic_tail_expansion() -> None:
 def test_rescued_papers_strictly_dominate_dropped_papers() -> None:
     """Test 3: Rescued papers strictly dominate dropped papers.
 
-    0 Core papers dropped; 16 rescued papers expand the active set into winning tail.
+    4 100%-Skip Core papers dropped; 16 rescued papers expand the active set into winning tail.
     """
     sub_path = "submissions/submission.csv"
     anchor_path = "submissions/historical_benchmarks/submission_old.csv"
@@ -121,7 +122,7 @@ def test_rescued_papers_strictly_dominate_dropped_papers() -> None:
     dropped = anc_pos - new_pos
     rescued = new_pos - anc_pos
 
-    assert len(dropped) == 0, f"Expected 0 dropped Core papers, got {len(dropped)}"
+    assert len(dropped) == 4, f"Expected 4 dropped Core papers, got {len(dropped)}"
     assert len(rescued) == 16, f"Expected 16 rescued papers, found {len(rescued)}"
 
 
