@@ -51,8 +51,10 @@ class FeaturePipeline:
         """Computes Within-(Venue, Year) Citation Quantile & Z-Score to eliminate publication-age bias."""
         from scipy import stats as sp_stats
         N = len(df)
-        raw_cits = np.maximum(0.0, pd.to_numeric(df.get("citation_count", 0), errors="coerce").fillna(0.0).values)
-        raw_inf = np.maximum(0.0, pd.to_numeric(df.get("influential_citation_count", 0), errors="coerce").fillna(0.0).values)
+        cits_s = df["citation_count"] if "citation_count" in df.columns else pd.Series(0.0, index=df.index)
+        inf_s = df["influential_citation_count"] if "influential_citation_count" in df.columns else pd.Series(0.0, index=df.index)
+        raw_cits = np.maximum(0.0, pd.to_numeric(cits_s, errors="coerce").fillna(0.0).values)
+        raw_inf = np.maximum(0.0, pd.to_numeric(inf_s, errors="coerce").fillna(0.0).values)
         log_cits = np.log1p(raw_cits)
 
         venues = df["venue"].astype(str).str.lower().values if "venue" in df.columns else np.full(N, "kr")

@@ -3,7 +3,7 @@
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![Branch Method-4](https://img.shields.io/badge/git%20branch-Method--4-brightgreen.svg)]()
 [![Validation Gates](https://img.shields.io/badge/52%2F52%20Tests-PASSED-success.svg)]()
-[![Verified Floor Anchor](https://img.shields.io/badge/Verified%20Anchor-0.64522-brightgreen.svg)]()
+[![Verified Floor Anchor](https://img.shields.io/badge/Verified%20Anchor-0.64531-brightgreen.svg)]()
 [![Target Kaggle Score](https://img.shields.io/badge/Target%20Score-%3E%200.7000-gold.svg)]()
 
 Unified **`Method-4` (`HGT-SPECTER2-Dinkelbach-WCRC`)** implementation for the **CO3029 Data Mining Paper Prioritization Challenge**:
@@ -38,10 +38,10 @@ flowchart TD
     end
 
     subgraph Tier 4: Mondrian W-CRC & Dinkelbach Portfolio Solver
-        I1 & I2 --> J1["DinkelbachWCRCSolver (Super-Anchor m* = 372)"]
-        J1 --> K1["Core 358: 100% Zero-Drop Retained with Theory & Elite Author Protection (Finkbeiner/Gastin/Rabe/Carette)"]
-        K1 --> L1["Pure KR/LPNMR Tail 14: Exact 14 Winning Tail Papers with Positive Marginal Utility"]
-        L1 --> M1["Quarantines: 8 Purged Tail (incl. 1248/1222) = 0.0, 4 CAV/LICS = 0.0, Noise & Frontmatter = 0.0"]
+        I1 & I2 --> J1["DinkelbachWCRCSolver (Super-Anchor m* = 370)"]
+        J1 --> K1["Core 358: 100% Zero-Drop Retained with High-Curvature Re-Ranking (max_shift=35) & Protection of 874, 997, 952"]
+        K1 --> L1["Diamond KR/LPNMR Tail 12: Exact 12 Winning Tail Papers with Positive Marginal Utility"]
+        L1 --> M1["Quarantines: 226 Purged Papers (incl. 892, 1209, 1248, 1222, 6 negative tail, 4 CAV/LICS, Frontmatter) = 0.0"]
         M1 --> N1["submissions/submission.csv (Single Canonical Submission)"]
     end
 ```

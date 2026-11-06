@@ -342,7 +342,9 @@ class ScholarlyEnrichment:
         available_cols = [c for c in feature_cols if c in cached_df.columns]
         cache_sub = cached_df[available_cols].drop_duplicates(subset=["id"])
 
-        merged = df.merge(cache_sub, on="id", how="left")
+        cols_to_drop = [c for c in available_cols if c != "id" and c in df.columns]
+        base_df = df.drop(columns=cols_to_drop) if cols_to_drop else df
+        merged = base_df.merge(cache_sub, on="id", how="left")
         # Fill any missing values with clean defaults
         merged["abstract_or_tldr"] = merged["abstract_or_tldr"].fillna("")
         merged["concepts"] = merged["concepts"].fillna("general_theory")

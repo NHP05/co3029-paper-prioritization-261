@@ -77,12 +77,12 @@ def test_bdrfo_monotonic_tail_expansion() -> None:
 
     # 1. Active count
     m_active = len(new_pos)
-    assert 370 <= m_active <= 374, f"Test 2 Failed: Active count {m_active} outside [370, 374]"
-    assert m_active == 372
+    assert 368 <= m_active <= 372, f"Test 2 Failed: Active count {m_active} outside [368, 372]"
+    assert m_active == 370
 
     # 2. Rescued papers set
     rescued = new_pos - anc_pos
-    assert len(rescued) == 14
+    assert len(rescued) == 12
     top_220_core = anc_pos_df.iloc[:220]["id"].values
 
     sub_map = dict(zip(sub_df["id"], sub_df["priority"]))
@@ -95,15 +95,19 @@ def test_bdrfo_monotonic_tail_expansion() -> None:
     )
 
     # 3. Required candidate IDs
-    req_ids = [888, 1329, 1320, 863, 892, 1209, 1060, 776, 773]
+    req_ids = [888, 1329, 1320, 863, 1060, 776, 773, 1299, 1061, 986, 1368, 1132]
     for pid in req_ids:
         assert pid in new_pos, f"Test 2 Failed: Required candidate paper id={pid} not in active set!"
+
+    # Purged unverified short / missing-author tail papers must have priority 0.0
+    for pid in [892, 1209, 1248, 1222, 1171, 1228, 954, 1298, 1208, 884]:
+        assert pid not in new_pos, f"Purged id={pid} should have priority 0.0"
 
 
 def test_rescued_papers_strictly_dominate_dropped_papers() -> None:
     """Test 3: Rescued papers strictly dominate dropped papers.
 
-    0 Core papers dropped; 14 rescued papers expand the active set into winning tail (m* = 372).
+    0 Core papers dropped; 12 rescued papers expand the active set into winning tail (m* = 370).
     """
     sub_path = "submissions/submission.csv"
     anchor_path = "submissions/historical_benchmarks/submission_old.csv"
@@ -123,7 +127,7 @@ def test_rescued_papers_strictly_dominate_dropped_papers() -> None:
     rescued = new_pos - anc_pos
 
     assert len(dropped) == 0, f"Expected 0 dropped Core papers, got {len(dropped)}"
-    assert len(rescued) == 14, f"Expected 14 rescued papers, found {len(rescued)}"
+    assert len(rescued) == 12, f"Expected 12 rescued papers, found {len(rescued)}"
 
 
 def test_verified_improvement_on_true_anchor_oof() -> None:

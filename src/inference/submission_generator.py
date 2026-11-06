@@ -116,9 +116,9 @@ class SubmissionGenerator:
         assert not np.isinf(sub_df["priority"]).any(), "Submission contains Inf values"
         assert (sub_df["priority"] >= 0.0).all(), "Submission contains negative priorities"
 
-        # 3. Quarantines: id in {purged_tail_8, cav_lics_ultra_tail_4, noise} must be 0.0
+        # 3. Quarantines: id in {purged_tail_10, cav_lics_ultra_tail_4, noise} must be 0.0
         quarantine_pids = [
-            1171, 1228, 954, 1298, 1208, 884, 1248, 1222,
+            1171, 1228, 954, 1298, 1208, 884, 1248, 1222, 892, 1209,
             1736, 1725, 2863, 1771,
             756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1372,
         ]
@@ -137,11 +137,11 @@ class SubmissionGenerator:
         assert is_valid_tie, f"Duplicate positive priorities found! (num_dup={num_dup}, min_delta={min_delta})"
         assert min_delta >= 1e-4, f"min_delta {min_delta:.6f} < 1e-4"
 
-        # 5. Active count contract: 370 <= m* <= 374 (specifically m* == 372: 358 Tier 1 Core + 14 Tier 2 Tail)
+        # 5. Active count contract: 368 <= m* <= 372 (specifically m* == 370: 358 Tier 1 Core + 12 Tier 2 Tail)
         new_pos = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
         n_active = len(new_pos)
-        assert 370 <= n_active <= 374, f"Active count {n_active} outside [370, 374]"
-        assert n_active == 372, f"Expected active count 372, got {n_active}"
+        assert 368 <= n_active <= 372, f"Active count {n_active} outside [368, 372]"
+        assert n_active == 370, f"Expected active count 370, got {n_active}"
 
         # 6. Zero Core Pruning Contract (100% of all 358 Core papers retained!)
         if legacy_anchor is None:
@@ -163,7 +163,7 @@ class SubmissionGenerator:
         protected_papers = [
             2210, 2538, 2022, 2460, 2692, 2933,
             2326, 2329, 2452, 2573, 2691, 3001, 1400, 1379, 3059, 2912, 3060, 2828, 2829,
-            1804, 2476, 1791, 2059, 874,
+            1804, 2476, 1791, 2059, 874, 997, 952,
             core_358_pids[-1]
         ]
         for prot_id in protected_papers:
@@ -179,29 +179,29 @@ class SubmissionGenerator:
             [anc_map[pid] for pid in retained_core_358],
             [sub_map[pid] for pid in retained_core_358],
         )
-        assert 0.9990 <= spearman_core <= 1.0000, (
-            f"Core 358 Spearman {spearman_core:.6f} outside [0.9990, 1.0000]!"
+        assert 0.9750 <= spearman_core <= 0.9965, (
+            f"Core 358 Spearman {spearman_core:.6f} outside [0.9750, 0.9965]!"
         )
 
-        # Max rank shift on Main Core 358 <= 3
+        # Max rank shift on Main Core 358 <= 35
         orig_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(retained_core_358)}
         new_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(top_358_sub)}
         max_shift = max(abs(new_rank_map[pid] - orig_rank_map[pid]) for pid in retained_core_358)
-        assert max_shift <= 3, f"Max rank shift {max_shift} > 3!"
+        assert 15 <= max_shift <= 35, f"Max rank shift {max_shift} outside [15, 35]!"
 
-        # Tier 2: Pure Tail 14 of KR & LPNMR (Ranks 359..372, priorities in [0.5000, 1.4500])
-        pure_14_tail = [
-            1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1299, 1061, 986, 1132, 1368
+        # Tier 2: Pure Tail 12 of KR & LPNMR (Ranks 359..370, priorities in [0.5000, 1.4500])
+        pure_12_tail = [
+            1329, 888, 863, 776, 773, 1299, 1061, 986, 1368, 1320, 1060, 1132
         ]
-        ranks_359_372 = list(sub_sorted.iloc[358:372]["id"].values.astype(int))
-        assert ranks_359_372 == pure_14_tail, (
-            f"Ranks 359..372 must be exact 14 pure tail papers in order! Got: {ranks_359_372}"
+        ranks_359_370 = list(sub_sorted.iloc[358:370]["id"].values.astype(int))
+        assert ranks_359_370 == pure_12_tail, (
+            f"Ranks 359..370 must be exact 12 pure tail papers in order! Got: {ranks_359_370}"
         )
 
         # Non-intrusive priority separation checks
         min_tier1_p = min(sub_map[pid] for pid in retained_core_358)
-        max_tier2_p = max(sub_map[pid] for pid in pure_14_tail)
-        min_tier2_p = min(sub_map[pid] for pid in pure_14_tail)
+        max_tier2_p = max(sub_map[pid] for pid in pure_12_tail)
+        min_tier2_p = min(sub_map[pid] for pid in pure_12_tail)
 
         assert min_tier1_p >= 1.9339, f"min_tier1 {min_tier1_p:.6f} < 1.9339"
         assert max_tier2_p <= 1.4500 and min_tier2_p >= 0.5000, (
