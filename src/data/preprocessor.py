@@ -233,6 +233,7 @@ class Preprocessor:
             or "proceedings of" in t_lower
             or t_lower.startswith("joint proceedings of")
             or "frontmatter" in t_lower
+            or t_lower.startswith("front matter")
             or "preface" in t_lower
             or "table of contents" in t_lower
             or "conference organization" in t_lower
@@ -241,6 +242,16 @@ class Preprocessor:
             or t_lower.startswith("introduction.")
             or bool(re.search(r"proceedings\s*,?\s*part\s+[ivx\d]+", t_lower))
             or (("computer aided verification" in t_lower or "numerical software verification" in t_lower) and "proceedings" in t_lower)
+            or (
+                bool(re.search(r"\bproceedings\b", t_lower))
+                and (
+                    "international conference" in t_lower
+                    or "international workshop" in t_lower
+                    or "symposium on" in t_lower
+                    or "workshop on synthesis" in t_lower
+                    or "technical communications" in t_lower
+                )
+            )
             or "krypto-tag" in t_lower
             or doi_lower in KNOWN_FRONTMATTER_DOIS
         ):
@@ -412,7 +423,13 @@ class Preprocessor:
             try:
                 df_train = pd.read_parquet(train_pq)
                 df_test = pd.read_parquet(test_pq)
-                if len(df_train) == 2494 and len(df_test) == 596 and "is_frontmatter_collision" in df_train.columns:
+                if (
+                    len(df_train) == 2494
+                    and len(df_test) == 596
+                    and "is_frontmatter_collision" in df_train.columns
+                    and (df_train["is_frontmatter_collision"] == 1).sum() >= 60
+                    and (df_test["is_frontmatter_collision"] == 1).sum() == 17
+                ):
                     return df_train, df_test
             except Exception:
                 pass

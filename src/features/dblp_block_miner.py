@@ -210,7 +210,11 @@ class DBLPSubblockMiner:
         self.fa_vy_train_records.clear()
         self.venue_priors.clear()
 
-        y_all = train_df["Label"].values.astype(float)
+        # Filter out frontmatter collisions to avoid poisoning subblock / twin-author statistics
+        is_fm = (train_df.get("is_frontmatter_collision", 0) == 1) | (train_df.get("paper_role", "") == "FRONTMATTER")
+        clean_df = train_df[~is_fm] if (~is_fm).any() else train_df
+
+        y_all = clean_df["Label"].values.astype(float)
         gains_all = np.array([self._label_to_gain(y) for y in y_all], dtype=np.float64)
         reads_all = (y_all >= 2.0).astype(np.float64)
         cores_all = (y_all >= 4.0).astype(np.float64)
@@ -220,7 +224,7 @@ class DBLPSubblockMiner:
         self.global_core_rate = float(np.mean(cores_all)) if len(cores_all) > 0 else 0.22
 
         # Compute venue-specific Empirical Bayes priors
-        venues_col = train_df["venue"].astype(str).str.lower().values
+        venues_col = clean_df["venue"].astype(str).str.lower().values
         for v in np.unique(venues_col):
             m_v = (venues_col == v)
             self.venue_priors[v] = {
@@ -230,6 +234,10 @@ class DBLPSubblockMiner:
             }
 
         for _, row in train_df.iterrows():
+            # Skip frontmatter collisions and proceedings to avoid poisoning subblock / twin-author statistics
+            if row.get("is_frontmatter_collision", 0) == 1 or str(row.get("paper_role", "")) == "FRONTMATTER":
+                continue
+
             pid = int(row["id"])
             y = float(row["Label"])
             gain = self._label_to_gain(y)

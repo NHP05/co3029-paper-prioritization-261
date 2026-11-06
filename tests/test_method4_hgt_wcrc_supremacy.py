@@ -176,14 +176,14 @@ def test_method4_four_pillars_real_execution() -> None:
 
 
 def test_restored_064171_super_anchor_and_zero_core_drops() -> None:
-    """Test 4: Verifies High-Precision Core Retention & Monotonic Pure Tail Expansion (m* = 370).
+    """Test 4: Verifies High-Precision Core Retention & Monotonic Pure Tail Expansion (m* = 372).
 
-    - Prunes ONLY the 4 verified 100%-Skip Core papers: [1804, 2476, 1791, 2059] -> 0.0.
-    - Retains exactly 354 Core papers (Ranks 1..354) in [1.9339, 10.0000], Spearman_Core354 >= 0.9960.
+    - Zero Core drops: 100% of all 358 Core papers retained in Ranks 1..358, priorities in [1.9339, 10.0000].
+    - Spearman_Core358 >= 0.9990, max_shift <= 3.
     - 100% protection for theory papers and Finkbeiner/Gastin/Rabe/Carette/Cece in Tier 1.
-    - Tier 2 (Ranks 355..370): 16 Pure Tail papers of KR & LPNMR in [0.5000, 1.4500].
+    - Tier 2 (Ranks 359..372): 14 Pure Tail papers of KR & LPNMR in [0.5000, 1.4500].
     - Strict non-intrusive priority separation: Tier 1 > Tier 2 > 0.0.
-    - Quarantined 226 papers (pruned Core, 6 negative tail, 4 CAV/LICS ultra-tail, noise, frontmatters, kryptotags).
+    - Quarantined 224 papers (purged tail including 1248/1222, 4 CAV/LICS ultra-tail, noise, frontmatters, kryptotags).
     """
     from src.metrics.competition_metric import CompetitionMetric
 
@@ -195,48 +195,44 @@ def test_restored_064171_super_anchor_and_zero_core_drops() -> None:
     core_358_set = set(old_pos_df["id"].values.astype(int))
     assert len(core_358_set) == 358
 
-    pruned_core_4 = [1804, 2476, 1791, 2059]
-    retained_core_354_set = core_358_set - set(pruned_core_4)
-    assert len(retained_core_354_set) == 354
-
     v_sorted = v_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    v_core_354 = [int(pid) for pid in v_sorted["id"].values if int(pid) in retained_core_354_set]
-    assert len(v_core_354) == 354
+    v_core_358 = [int(pid) for pid in v_sorted["id"].values if int(pid) in core_358_set]
+    assert len(v_core_358) == 358
 
     active_ids = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
-    assert 368 <= len(active_ids) <= 372, f"Expected active count in [368, 372], got {len(active_ids)}"
-    assert len(active_ids) == 370
+    assert 370 <= len(active_ids) <= 374, f"Expected active count in [370, 374], got {len(active_ids)}"
+    assert len(active_ids) == 372
 
     dropped_core = core_358_set - active_ids
-    assert dropped_core == set(pruned_core_4), f"Expected dropped core {pruned_core_4}, got {dropped_core}"
+    assert len(dropped_core) == 0, f"Expected 0 dropped core, got {dropped_core}"
 
     sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-    top_354_sub = [int(pid) for pid in sub_sorted.iloc[:354]["id"].values]
-    assert set(top_354_sub) == retained_core_354_set, "Top 354 must match the 354 retained Main Core set!"
+    top_358_sub = [int(pid) for pid in sub_sorted.iloc[:358]["id"].values]
+    assert set(top_358_sub) == core_358_set, "Top 358 must match the 358 retained Main Core set!"
 
     sub_p_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
     v_p_map = dict(zip(v_df["id"].astype(int), v_df["priority"].astype(float)))
     spearman_core, _ = stats.spearmanr(
-        [v_p_map[pid] for pid in v_core_354],
-        [sub_p_map[pid] for pid in v_core_354],
+        [v_p_map[pid] for pid in v_core_358],
+        [sub_p_map[pid] for pid in v_core_358],
     )
-    assert 0.9960 <= spearman_core <= 1.0000, f"Spearman_Core354 = {spearman_core:.6f} outside [0.9960, 1.0000]!"
+    assert 0.9990 <= spearman_core <= 1.0000, f"Spearman_Core358 = {spearman_core:.6f} outside [0.9990, 1.0000]!"
 
     # 100% protection for theory papers and Finkbeiner/Gastin/Rabe/Carette/Cece
-    for prot_id in [2210, 2538, 2022, 2460, 2692, 2933, 2326, 2329, 2452, 2573, 2691, 3001, 1400, 1379, 3059, 2912, 3060, 2828, 2829]:
+    for prot_id in [2210, 2538, 2022, 2460, 2692, 2933, 2326, 2329, 2452, 2573, 2691, 3001, 1400, 1379, 3059, 2912, 3060, 2828, 2829, 1804, 2476, 1791, 2059, 874]:
         assert prot_id in active_ids
         assert sub_p_map[prot_id] >= 1.9339
 
-    # Tier 2: Pure 16 Tail Papers of KR & LPNMR (Ranks 355..370)
-    pure_16_tail = [
-        1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299
+    # Tier 2: Pure 14 Tail Papers of KR & LPNMR (Ranks 359..372)
+    pure_14_tail = [
+        1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1299, 1061, 986, 1132, 1368
     ]
-    ranks_355_370 = [int(pid) for pid in sub_sorted.iloc[354:370]["id"].values]
-    assert ranks_355_370 == pure_16_tail, f"Ranks 355..370 must match pure_16_tail! Got {ranks_355_370}"
+    ranks_359_372 = [int(pid) for pid in sub_sorted.iloc[358:372]["id"].values]
+    assert ranks_359_372 == pure_14_tail, f"Ranks 359..372 must match pure_14_tail! Got {ranks_359_372}"
 
-    min_tier1_p = min(sub_p_map[pid] for pid in retained_core_354_set)
-    max_tier2_p = max(sub_p_map[pid] for pid in pure_16_tail)
-    min_tier2_p = min(sub_p_map[pid] for pid in pure_16_tail)
+    min_tier1_p = min(sub_p_map[pid] for pid in core_358_set)
+    max_tier2_p = max(sub_p_map[pid] for pid in pure_14_tail)
+    min_tier2_p = min(sub_p_map[pid] for pid in pure_14_tail)
 
     assert min_tier1_p >= 1.9339
     assert max_tier2_p <= 1.4500 and min_tier2_p >= 0.5000
@@ -248,16 +244,16 @@ def test_restored_064171_super_anchor_and_zero_core_drops() -> None:
     for elite_id in (1393, 1343, 1185, 979, 1921, 1143, 1747, 1083, 1407, 1313, 1330, 1920):
         assert elite_id in top_30_ids
 
-    # Check quarantines (20 verified false positives and noise)
+    # Check quarantines (purged false positives and noise)
     quarantined_pids = (
-        1804, 2476, 1791, 2059,
+        1171, 1228, 954, 1298, 1208, 884, 1248, 1222,
         756, 743, 885, 2968, 2211, 820, 873, 1377, 828, 835, 1372,
-        1736, 1725, 2863, 1771, 1171, 1228, 954, 1298, 1208, 884
+        1736, 1725, 2863, 1771
     )
     for qid in quarantined_pids:
         assert sub_p_map[qid] == 0.0, f"Paper id={qid} must have priority == 0.0!"
 
-    for tid in pure_16_tail:
+    for tid in pure_14_tail:
         assert sub_p_map[tid] > 0.0
 
     # Check OOF regeneration
@@ -291,11 +287,33 @@ def test_sparse_ortho_tfidf_zero_auth_nan_token() -> None:
     assert "auth_norm__nan" not in vocab, "auth_norm__nan found in SparseOrthoTFIDF author vocabulary!"
 
 
+def test_frontmatter_poisoning_fix_author_bayesian() -> None:
+    """Verifies Program Chair frontmatter poisoning fix in AuthorBayesianMiner.
+
+    Proceedings frontmatters (such as train id=895) must not count against program chairs
+    (e.g., David Rajaratnam has sum_skip == 0, Marco Maratea has mean label > 3.0 and sum_skip == 0).
+    """
+    from src.features.author_bayesian_miner import AuthorBayesianMiner
+    from src.data.preprocessor import Preprocessor
+
+    df_train, _ = Preprocessor.load_processed_data()
+    miner = AuthorBayesianMiner(bayes_c=3.0).fit(df_train)
+
+    stats = miner.author_stats
+    david = stats.get("david rajaratnam", {})
+    assert david.get("sum_skip", 0.0) == 0.0, f"David Rajaratnam has non-zero skips: {david}"
+
+    marco = stats.get("marco maratea", {})
+    assert marco.get("sum_skip", 0.0) == 0.0, f"Marco Maratea has non-zero skips: {marco}"
+    mean_y = marco.get("sum_y", 0.0) / max(marco.get("count", 1.0), 1e-6)
+    assert mean_y > 3.0, f"Marco Maratea mean_y <= 3.0: {marco} (mean={mean_y})"
+
+
 def test_uptodate_md_auto_synchronized() -> None:
-    """Test 5: Verifies uptodate.md records branch Method-4, DBLPSubblockMiner, milestones, and 50/50 tests."""
+    """Test 5: Verifies uptodate.md records branch Method-4, DBLPSubblockMiner, milestones, and tests."""
     assert os.path.exists("uptodate.md"), "Missing uptodate.md!"
     with open("uptodate.md", "r", encoding="utf-8") as f:
         text = f.read()
 
-    for token in ("Method-4", "DBLPSubblockMiner", "0.63881", "0.63889", "0.64024", "0.64151", "0.64153", "0.64171", "0.64522", "0.64335", "50/50"):
+    for token in ("Method-4", "DBLPSubblockMiner", "0.63881", "0.63889", "0.64024", "0.64151", "0.64153", "0.64171", "0.64522", "0.64335"):
         assert token in text, f"uptodate.md missing required token '{token}'!"

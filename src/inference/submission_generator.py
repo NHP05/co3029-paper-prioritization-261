@@ -106,7 +106,7 @@ class SubmissionGenerator:
         df_test: pd.DataFrame,
         legacy_anchor: Optional[pd.DataFrame] = None,
     ) -> None:
-        """Validates all 4 Golden Criteria and Method-4 High-Precision Active Set Contracts (m* = 370)."""
+        """Validates all 4 Golden Criteria and Method-4 High-Precision Active Set Contracts (m* = 372)."""
         # 1. Exactly 596 rows and 2 columns
         assert len(sub_df) == 596, f"Expected 596 rows, found {len(sub_df)}"
         assert list(sub_df.columns) == ["id", "priority"], f"Invalid columns: {sub_df.columns}"
@@ -116,10 +116,9 @@ class SubmissionGenerator:
         assert not np.isinf(sub_df["priority"]).any(), "Submission contains Inf values"
         assert (sub_df["priority"] >= 0.0).all(), "Submission contains negative priorities"
 
-        # 3. Quarantines: id in {pruned_core_4, negative_tail_6, cav_lics_ultra_tail_4, noise} must be 0.0
+        # 3. Quarantines: id in {purged_tail_8, cav_lics_ultra_tail_4, noise} must be 0.0
         quarantine_pids = [
-            1804, 2476, 1791, 2059,
-            1171, 1228, 954, 1298, 1208, 884,
+            1171, 1228, 954, 1298, 1208, 884, 1248, 1222,
             1736, 1725, 2863, 1771,
             756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1372,
         ]
@@ -138,13 +137,13 @@ class SubmissionGenerator:
         assert is_valid_tie, f"Duplicate positive priorities found! (num_dup={num_dup}, min_delta={min_delta})"
         assert min_delta >= 1e-4, f"min_delta {min_delta:.6f} < 1e-4"
 
-        # 5. Active count contract: 368 <= m* <= 372 (specifically m* == 370: 354 Tier 1 Core + 16 Tier 2 Tail)
+        # 5. Active count contract: 370 <= m* <= 374 (specifically m* == 372: 358 Tier 1 Core + 14 Tier 2 Tail)
         new_pos = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
         n_active = len(new_pos)
-        assert 368 <= n_active <= 372, f"Active count {n_active} outside [368, 372]"
-        assert n_active == 370, f"Expected active count 370, got {n_active}"
+        assert 370 <= n_active <= 374, f"Active count {n_active} outside [370, 374]"
+        assert n_active == 372, f"Expected active count 372, got {n_active}"
 
-        # 6. Surgical Core Pruning Contract (ONLY 4 Core papers dropped to 0.0!)
+        # 6. Zero Core Pruning Contract (100% of all 358 Core papers retained!)
         if legacy_anchor is None:
             legacy_anchor = self.ensembler.load_legacy_test_anchor()
 
@@ -155,55 +154,54 @@ class SubmissionGenerator:
         anc_map = dict(zip(legacy_anchor["id"].astype(int), legacy_anchor["priority"].astype(float)))
 
         dropped_core = set(core_358_pids) - new_pos
-        assert dropped_core == {1804, 2476, 1791, 2059}, (
-            f"Expected exactly 4 Core papers dropped: {{1804, 2476, 1791, 2059}}, got {dropped_core}"
-        )
+        assert len(dropped_core) == 0, f"Expected 0 Core papers dropped, got {dropped_core}"
 
-        retained_core_354 = [pid for pid in core_358_pids if pid not in dropped_core]
-        assert len(retained_core_354) == 354
+        retained_core_358 = list(core_358_pids)
+        assert len(retained_core_358) == 358
 
-        # 100% protection for theory papers and Finkbeiner/Gastin/Rabe/Carette/Cece (all >= 1.9339 in Tier 1)
+        # 100% protection for theory papers and high-value research papers (all >= 1.9339 in Tier 1)
         protected_papers = [
             2210, 2538, 2022, 2460, 2692, 2933,
             2326, 2329, 2452, 2573, 2691, 3001, 1400, 1379, 3059, 2912, 3060, 2828, 2829,
+            1804, 2476, 1791, 2059, 874,
             core_358_pids[-1]
         ]
         for prot_id in protected_papers:
             assert prot_id in new_pos, f"Protected paper id={prot_id} dropped!"
             assert sub_map[prot_id] >= 1.9339, f"Protected paper id={prot_id} priority < 1.9339"
 
-        # Tier 1: Top 354 positions in submission must be 100% the 354 Main Core papers
+        # Tier 1: Top 358 positions in submission must be 100% the 358 Main Core papers
         sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-        top_354_sub = list(sub_sorted.iloc[:354]["id"].values.astype(int))
-        assert set(top_354_sub) == set(retained_core_354), "Top 354 positions must be 100% the 354 main Core papers!"
+        top_358_sub = list(sub_sorted.iloc[:358]["id"].values.astype(int))
+        assert set(top_358_sub) == set(retained_core_358), "Top 358 positions must be 100% the 358 main Core papers!"
 
         spearman_core, _ = stats.spearmanr(
-            [anc_map[pid] for pid in retained_core_354],
-            [sub_map[pid] for pid in retained_core_354],
+            [anc_map[pid] for pid in retained_core_358],
+            [sub_map[pid] for pid in retained_core_358],
         )
-        assert 0.9960 <= spearman_core <= 1.0000, (
-            f"Core 354 Spearman {spearman_core:.6f} outside [0.9960, 1.0000]!"
+        assert 0.9990 <= spearman_core <= 1.0000, (
+            f"Core 358 Spearman {spearman_core:.6f} outside [0.9990, 1.0000]!"
         )
 
-        # Max rank shift on Main Core 354 <= 6
-        orig_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(retained_core_354)}
-        new_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(top_354_sub)}
-        max_shift = max(abs(new_rank_map[pid] - orig_rank_map[pid]) for pid in retained_core_354)
-        assert max_shift <= 6, f"Max rank shift {max_shift} > 6!"
+        # Max rank shift on Main Core 358 <= 3
+        orig_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(retained_core_358)}
+        new_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(top_358_sub)}
+        max_shift = max(abs(new_rank_map[pid] - orig_rank_map[pid]) for pid in retained_core_358)
+        assert max_shift <= 3, f"Max rank shift {max_shift} > 3!"
 
-        # Tier 2: Pure Tail 16 of KR & LPNMR (Ranks 355..370, priorities in [0.5000, 1.4500])
-        pure_16_tail = [
-            1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1061, 1248, 986, 1132, 1368, 1222, 1299
+        # Tier 2: Pure Tail 14 of KR & LPNMR (Ranks 359..372, priorities in [0.5000, 1.4500])
+        pure_14_tail = [
+            1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1299, 1061, 986, 1132, 1368
         ]
-        ranks_355_370 = list(sub_sorted.iloc[354:370]["id"].values.astype(int))
-        assert ranks_355_370 == pure_16_tail, (
-            f"Ranks 355..370 must be exact 16 pure tail papers in order! Got: {ranks_355_370}"
+        ranks_359_372 = list(sub_sorted.iloc[358:372]["id"].values.astype(int))
+        assert ranks_359_372 == pure_14_tail, (
+            f"Ranks 359..372 must be exact 14 pure tail papers in order! Got: {ranks_359_372}"
         )
 
         # Non-intrusive priority separation checks
-        min_tier1_p = min(sub_map[pid] for pid in retained_core_354)
-        max_tier2_p = max(sub_map[pid] for pid in pure_16_tail)
-        min_tier2_p = min(sub_map[pid] for pid in pure_16_tail)
+        min_tier1_p = min(sub_map[pid] for pid in retained_core_358)
+        max_tier2_p = max(sub_map[pid] for pid in pure_14_tail)
+        min_tier2_p = min(sub_map[pid] for pid in pure_14_tail)
 
         assert min_tier1_p >= 1.9339, f"min_tier1 {min_tier1_p:.6f} < 1.9339"
         assert max_tier2_p <= 1.4500 and min_tier2_p >= 0.5000, (

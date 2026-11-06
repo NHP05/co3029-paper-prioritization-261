@@ -212,14 +212,18 @@ class HGTScholarlyNet:
         self.trn_gain_map.clear()
         self.trn_read_map.clear()
 
-        y_vals = train_df["Label"].values.astype(float)
+        # Filter out frontmatter collisions to avoid poisoning heterogeneous graph nodes
+        is_fm = (train_df.get("is_frontmatter_collision", 0) == 1) | (train_df.get("paper_role", "") == "FRONTMATTER")
+        clean_df = train_df[~is_fm] if (~is_fm).any() else train_df
+
+        y_vals = clean_df["Label"].values.astype(float)
         gains = (2.0 ** (y_vals - 1.0) - 1.0) / 15.0
         reads = (y_vals >= 2.0).astype(float)
 
-        self.global_prior_gain = float(np.mean(gains))
-        self.global_prior_read = float(np.mean(reads))
+        self.global_prior_gain = float(np.mean(gains)) if len(gains) > 0 else 0.28
+        self.global_prior_read = float(np.mean(reads)) if len(reads) > 0 else 0.60
 
-        for pid, y_v, g_v, r_v in zip(train_df["id"].values.astype(int), y_vals, gains, reads):
+        for pid, y_v, g_v, r_v in zip(clean_df["id"].values.astype(int), y_vals, gains, reads):
             g_idx = self.id_to_global_idx.get(int(pid), -1)
             if g_idx >= 0:
                 self.trn_label_map[g_idx] = float(y_v)

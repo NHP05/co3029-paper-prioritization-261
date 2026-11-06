@@ -69,6 +69,10 @@ class AuthorBayesianMiner:
         self.global_core_rate = float(np.mean(y_vals >= 4)) if len(y_vals) > 0 else 0.2
 
         for _, row in train_df.iterrows():
+            # Skip frontmatter collisions and proceedings to avoid poisoning author profiles
+            if row.get("is_frontmatter_collision", 0) == 1 or str(row.get("paper_role", "")) == "FRONTMATTER":
+                continue
+
             y = float(row[label_col])
             authors = self.parse_normalized_authors(row.get("authors", ""))
             vol_id = str(row.get("book_volume_id", "")).strip()
