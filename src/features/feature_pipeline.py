@@ -134,7 +134,8 @@ class FeaturePipeline:
 
         cit_within_vy_pct, inf_cit_within_vy_pct, cit_within_vy_z = self.compute_within_vy_citation_stats(df)
 
-        raw_refs = pd.to_numeric(df.get("reference_count", 0), errors="coerce").fillna(0).values
+        ref_s = df["reference_count"] if "reference_count" in df.columns else pd.Series(0.0, index=df.index)
+        raw_refs = pd.to_numeric(ref_s, errors="coerce").fillna(0.0).values
         refs = np.log1p(np.maximum(0.0, raw_refs)).astype(np.float32)
 
         features = np.column_stack([

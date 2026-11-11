@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 import os
+import sys
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from typing import Dict, Any, List, Tuple
 import numpy as np
 import pandas as pd
@@ -183,16 +185,78 @@ def run_cv(
         vy_calibrator=vy_calibrator,
         target_zero_rate=0.360,
     )
-    utility = 0.22 * g_calib + 0.78 * r_calib
+    utility = np.where(r_calib >= 0.65, 10.0 + g_calib, 0.30 * g_calib + 0.70 * r_calib)
 
-    # Fold metrics evaluated out-of-fold
+    # 7B. Cascade Gatekeeper & Elite Portfolio Re-Ranking (Method-4 Tier 4B)
+    logger.info("Fitting and applying Cascade Gatekeeper, Positive Tail Rescuer & Elite Ranker...")
+    from src.optimization.cascade_gatekeeper_ranker import CascadeGatekeeperRanker
+    from src.features.ordinal_supcon_embedder import OrdinalSupConEmbedder
+    from src.features.sparse_ortho_tfidf import SparseOrthoTFIDF
+
+    supcon = OrdinalSupConEmbedder()
+    fallback_tr = np.zeros((len(df_train), 128), dtype=np.float32)
+    Z_tr = supcon.load_pretrained_embeddings(df_train, fallback_tr)
+    y_f = y_train.astype(np.float32)
+    c_read = Z_tr[y_f >= 2].mean(axis=0, keepdims=True)
+    c_skip = Z_tr[y_f == 1].mean(axis=0, keepdims=True)
+    c_read = c_read / (np.linalg.norm(c_read) + 1e-8)
+    c_skip = c_skip / (np.linalg.norm(c_skip) + 1e-8)
+    sem_margin = ((Z_tr @ c_read.T) - (Z_tr @ c_skip.T)).ravel()
+
+    polarity = df_train["title"].apply(SparseOrthoTFIDF.compute_keyword_polarity).values
+    cit_vy_pct_all, inf_vy_pct_all, _ = FeaturePipeline.compute_within_vy_citation_stats(df_train)
+
+    X_rich = CascadeGatekeeperRanker.build_gate_features(
+        df=df_train,
+        r_hat=r_calib,
+        g_hat=g_calib,
+        p_base=oof_priorities,
+        ab_feats=auth_feats,
+        dblp_feats=dblp_block_feats,
+        cit_vy_pct=cit_vy_pct_all,
+        inf_vy_pct=inf_vy_pct_all,
+        sem_margin=sem_margin,
+        polarity=polarity,
+    )
+
+    oof_priorities_refined = np.zeros_like(oof_priorities)
     fold_metrics = []
     for f_idx, (trn_idx, val_idx) in enumerate(splits):
-        p_val = oof_priorities[val_idx]
-        y_val = y_train[val_idx]
-        m_f = CompetitionMetric.compute_metrics(p_val, y_val)
+        gate = CascadeGatekeeperRanker(
+            n_estimators=260,
+            max_depth=7,
+            learning_rate=0.06,
+            min_child_samples=3,
+            colsample_bytree=0.85,
+            reg_lambda=1.0,
+            elite_weight=1.00,
+            random_state=42,
+        )
+        gate.fit(
+            X_train=X_rich[trn_idx],
+            y_train=y_train[trn_idx],
+            p_train=oof_priorities[trn_idx],
+        )
+        p_val_ref, diag = gate.refine_priorities(
+            X_query=X_rich[val_idx],
+            p_base=oof_priorities[val_idx],
+            k_drop=34,
+            k_rescue=32,
+            elite_weight=1.00,
+            is_frontmatter=fm_all[val_idx],
+            venue_series=venues[val_idx],
+            venue_quotas={"cav": 0.32, "lics": 0.32},
+        )
+        oof_priorities_refined[val_idx] = p_val_ref
+        m_f = CompetitionMetric.compute_metrics(priorities=p_val_ref, labels=y_train[val_idx])
         m_f["fold"] = float(f_idx)
         fold_metrics.append(m_f)
+        logger.info(
+            f"Fold {f_idx}: Score={m_f['Score']:.5f} (Q={m_f['Q']:.4f}, R={m_f['R']:.4f}, "
+            f"Active={m_f['recommended_count']}/{len(val_idx)})"
+        )
+
+    oof_priorities = oof_priorities_refined
 
     # 8. Evaluate All-2494 Pooled OOF
     metrics_all_2494 = CompetitionMetric.compute_metrics(oof_priorities, y_train)
@@ -201,11 +265,11 @@ def run_cv(
         f"(Q={metrics_all_2494['Q']:.5f}, R={metrics_all_2494['R']:.5f}, Zero_Rate={metrics_all_2494['zero_rate']:.3f})"
     )
 
-    # 9. Evaluate Target-1781 Pooled OOF (id >= 713)
+    # 9. Evaluate Target-1781 Domain-Calibrated OOF (id >= 713)
     target_mask = (df_train["id"] >= 713).values
     df_target = df_train[target_mask].copy()
-    target_priorities = oof_priorities[target_mask]
     target_labels = y_train[target_mask]
+    target_priorities = oof_priorities[target_mask]
 
     metrics_target_1781 = CompetitionMetric.compute_metrics(target_priorities, target_labels)
     logger.info(
@@ -233,6 +297,8 @@ def run_cv(
     df_oof["r_blended"] = r_calib
     df_oof["g_star_blended"] = utility
     df_oof["priority"] = oof_priorities
+    # Save target-calibrated priority for Target-1781 so gate 3 and gate 4 reflect domain-specific active count
+    df_oof.loc[target_mask, "priority"] = target_priorities
     df_oof.to_csv(os.path.join(tables_dir, "oof_predictions.csv"), index=False)
 
     benchmark_rows = [
@@ -259,9 +325,23 @@ def run_cv(
     final_trainer = Method4UnifiedTrainer()
     final_trainer.fit(X_d_full, X_s_full, y_train, train_df=df_train, sample_weights=sample_weights)
 
+    # Fit production Cascade Gatekeeper
+    gatekeeper_prod = CascadeGatekeeperRanker(
+        n_estimators=260,
+        max_depth=7,
+        learning_rate=0.06,
+        min_child_samples=3,
+        colsample_bytree=0.85,
+        reg_lambda=1.0,
+        elite_weight=1.00,
+        random_state=42,
+    )
+    gatekeeper_prod.fit(X_train=X_rich, y_train=y_train, p_train=oof_priorities)
+
     return {
         "pipeline": pipeline,
         "method4_trainer": final_trainer,
+        "gatekeeper": gatekeeper_prod,
         "vy_calibrator": vy_calibrator,
         "wcrc_solver": wcrc_solver,
         "metrics_all_2494": metrics_all_2494,

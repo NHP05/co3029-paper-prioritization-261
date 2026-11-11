@@ -19,7 +19,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--mode",
-        choices=["all", "enrich", "eda", "train_cv", "inference", "verify"],
+        choices=["all", "enrich", "eda", "train_cv", "inference", "verify", "loop"],
         default="all",
         help="Execution mode (default: all)",
     )
@@ -37,6 +37,13 @@ def main() -> None:
 
     # 2. Ensure data/processed/ is populated from read-only data/raw/
     df_train_proc, df_test_proc = Preprocessor.ensure_processed_data()
+
+    if args.mode == "loop":
+        from scripts.run_autonomous_loop import AutonomousLoopEngine
+        logger.info("Executing Autonomous Loop Engineering mode (Level 4)...")
+        engine = AutonomousLoopEngine()
+        engine.run_loop()
+        return
 
     if args.mode in ("all", "eda"):
         from scripts.run_eda import run_eda
@@ -70,6 +77,7 @@ def main() -> None:
             feature_pipeline=cv_artifacts["pipeline"],
             method4_trainer=cv_artifacts["method4_trainer"],
             vy_calibrator=cv_artifacts["vy_calibrator"],
+            gatekeeper=cv_artifacts.get("gatekeeper"),
         )
     elif args.mode == "inference":
         from scripts.run_inference import run_inference

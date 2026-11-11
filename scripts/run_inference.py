@@ -1,7 +1,9 @@
 """Inference script to train final Method-4 models on data/processed/ and generate verified submission.csv."""
 
 from __future__ import annotations
-import os
+import os, sys
+sys.path.insert(0, os.path.abspath("."))
+import numpy as np
 import pandas as pd
 
 from src.utils.logger import get_logger
@@ -54,6 +56,53 @@ def run_inference(
         train_df=df_train,
         sample_weights=sample_weights,
     )
+
+    # Fit production Gatekeeper if OOF features available
+    from src.optimization.cascade_gatekeeper_ranker import CascadeGatekeeperRanker
+    from src.features.author_bayesian_miner import AuthorBayesianMiner
+    from src.features.dblp_block_miner import DBLPSubblockMiner
+    from src.features.ordinal_supcon_embedder import OrdinalSupConEmbedder
+    from src.features.sparse_ortho_tfidf import SparseOrthoTFIDF
+
+    gatekeeper_prod = None
+    oof_path = "reports/tables/oof_predictions.csv"
+    if os.path.exists(oof_path):
+        df_oof = pd.read_csv(oof_path)
+        r_calib = df_oof["r_blended"].values
+        g_calib = df_oof["g_cond_new"].values
+        oof_priorities = df_oof["priority"].values
+
+        ab_miner = AuthorBayesianMiner().fit(df_train)
+        auth_feats_tr = ab_miner.extract_features(df_train)
+        dblp_miner = DBLPSubblockMiner(bayes_c=3.0)
+        dblp_miner.build_transductive_subblocks(all_papers_df)
+        dblp_miner.fit(df_train)
+        dblp_feats_tr = dblp_miner.extract_features(df_train)
+
+        supcon = OrdinalSupConEmbedder()
+        fallback_tr = np.zeros((len(df_train), 128), dtype=np.float32)
+        Z_tr = supcon.load_pretrained_embeddings(df_train, fallback_tr)
+        y_f = y_train.astype(np.float32)
+        c_read = Z_tr[y_f >= 2].mean(axis=0, keepdims=True)
+        c_skip = Z_tr[y_f == 1].mean(axis=0, keepdims=True)
+        c_read = c_read / (np.linalg.norm(c_read) + 1e-8)
+        c_skip = c_skip / (np.linalg.norm(c_skip) + 1e-8)
+        sem_margin_tr = ((Z_tr @ c_read.T) - (Z_tr @ c_skip.T)).ravel()
+
+        polarity_tr = df_train["title"].apply(SparseOrthoTFIDF.compute_keyword_polarity).values
+        cit_vy_tr, inf_vy_tr, _ = FeaturePipeline.compute_within_vy_citation_stats(df_train)
+
+        X_rich_tr = CascadeGatekeeperRanker.build_gate_features(
+            df=df_train, r_hat=r_calib, g_hat=g_calib, p_base=oof_priorities,
+            ab_feats=auth_feats_tr, dblp_feats=dblp_feats_tr,
+            cit_vy_pct=cit_vy_tr, inf_vy_pct=inf_vy_tr,
+            sem_margin=sem_margin_tr, polarity=polarity_tr,
+        )
+        gatekeeper_prod = CascadeGatekeeperRanker(
+            n_estimators=260, max_depth=7, learning_rate=0.06, min_child_samples=3,
+            colsample_bytree=0.85, reg_lambda=1.0, elite_weight=1.00, random_state=42
+        )
+        gatekeeper_prod.fit(X_train=X_rich_tr, y_train=y_train, p_train=oof_priorities)
 
     logger.info("Generating Method-4 test submission with Dinkelbach-WCRC...")
     generator = SubmissionGenerator()

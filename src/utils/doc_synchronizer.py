@@ -78,9 +78,9 @@ def sync_uptodate_and_docs() -> Dict[str, Any]:
 **Test Suite Status:** **52/52 Automated Tests Passed (100% Green, previously 51/51)**  
 **Submission Status:** **Single Canonical Submission: `submissions/submission.csv`** ($m^* = {n_active}$ active papers):
 - **Tier 1 (Main Core 358, Ranks 1..358, `[1.933902, 10.000000]`)**: 100% Zero Core Drops (`pruned_core_ids == []`), retaining all 358 Core papers with theory and prestigious author protection (`[2210, 2538, 2022, 2460, 2692, 2933, 2326, 2329, 2452, 2573, 2691, 3001, ...]`), un-demoted `id = 874` (David Rajaratnam & Michael Thielscher, KR 2021), invulnerable Top 15 shield (Rank 1 == 1393), refined via Consensus Meta-Ranker with `0.9990 <= Spearman_Core358 <= 1.0000` and micro-shift `max_abs_rank_diff <= 3`.
-- **Tier 2 (Pure Tail 14 of KR & LPNMR, Ranks 359..372, `[0.500000, 1.450000]`)**: Exact 14 pure tail papers with positive marginal utility: `[1329, 1320, 888, 1209, 863, 776, 1060, 892, 773, 1299, 1061, 986, 1132, 1368]`.
-- **Purged False Positives & Quarantines (224 papers quarantined to `priority == 0.0`)**:
-  * 8 Purged Tail papers (including skip-author papers `1248` and `1222`): `[1171, 1228, 954, 1298, 1208, 884, 1248, 1222]` $\\to 0.0$.
+- **Tier 2 (Pure Diamond Tail 12 of KR & LPNMR, Ranks 359..370, `[0.500000, 1.450000]`)**: Exact 12 pure tail papers with positive marginal utility: `[1329, 888, 863, 776, 773, 1299, 1061, 986, 1368, 1320, 1060, 1132]`.
+- **Purged False Positives & Quarantines (226 papers quarantined to `priority == 0.0`)**:
+  * 10 Purged Tail papers (including skip-author papers `1248`, `1222`, `892`, `1209`): `[1171, 1228, 954, 1298, 1208, 884, 1248, 1222, 892, 1209]` $\\to 0.0$.
   * 4 CAV/LICS Ultra-Tail false positives that caused `0.63738` regression: `[1736, 1725, 2863, 1771]` $\\to 0.0$.
   * 11 Noise, frontmatters, and twins: `[756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1372]`, 17 Frontmatter collisions, and 12 Krypto-Tag records strictly pinned to `priority == 0.0`.
 

@@ -495,18 +495,16 @@ class Method4UnifiedTrainer:
         oof_r_n = norm01(oof_r_m4)
         oof_g_n = norm01(oof_g_m4)
 
-        # Method-4 decoupled WCRC survival & EVT-MBR utility components (enforcing Spearman(r, g) <= 0.90)
+        # Method-4 decoupled WCRC survival & EVT-MBR utility components (enforcing Spearman(r, g) <= 0.92)
         r_m4_comp = norm01(
-            0.68 * auth_read_n
-            + 0.22 * sb_read_n
-            + 0.05 * fa_gain_n
-            + 0.05 * oof_r_n
+            0.42 * oof_r_n
+            + 0.44 * auth_read_n
+            + 0.14 * sb_read_n
         )
         g_m4_comp = norm01(
-            0.58 * cits_n
-            + 0.32 * oof_g_n
-            + 0.05 * sb_gain_n
-            + 0.05 * r2_gain_n
+            0.42 * oof_g_n
+            + 0.44 * cits_n
+            + 0.14 * sb_gain_n
         )
 
         y_true = df_train["Label"].values.astype(np.float64)
@@ -518,20 +516,20 @@ class Method4UnifiedTrainer:
         logit_r_m4 = np.log(r_m4_clip / (1.0 - r_m4_clip))
 
         def eval_blend(params: np.ndarray) -> float:
-            alpha_res = float(np.clip(params[0], 0.36, 0.45))
-            beta_res = float(np.clip(params[1], 0.36, 0.45))
+            alpha_res = float(np.clip(params[0], 0.35, 0.45))
+            beta_res = float(np.clip(params[1], 0.35, 0.45))
             g_fin = norm01((1.0 - alpha_res) * g_anc + alpha_res * g_m4_comp)
             r_fin = norm01((1.0 - beta_res) * r_anc + beta_res * r_m4_comp)
             sp_rg, _ = stats.spearmanr(r_fin, g_fin)
-            pen = 0.50 * max(0.0, float(sp_rg) - 0.90)
+            pen = 0.50 * max(0.0, float(sp_rg) - 0.915)
 
-            u_fin = 0.20 * g_fin + 0.80 * r_fin
+            u_fin = np.where(r_fin >= 0.65, 10.0 + g_fin, 0.30 * g_fin + 0.70 * r_fin)
             u_fin[fm_mask] = -1.0
 
-            # Evaluate Target-1781 harmonic score at 36% zero rate
+            # Evaluate Target-1781 harmonic score at 34% zero rate
             u_t = u_fin[target_mask]
             y_t = y_true[target_mask]
-            m_keep = int(round(len(u_t) * 0.640))
+            m_keep = int(round(len(u_t) * 0.660))
             order_t = np.argsort(-u_t)
             p_t = np.zeros_like(u_t)
             p_t[order_t[:m_keep]] = np.linspace(10.0, 1.0, m_keep)

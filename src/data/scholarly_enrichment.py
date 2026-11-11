@@ -355,4 +355,24 @@ class ScholarlyEnrichment:
         merged["influential_citation_count"] = merged["influential_citation_count"].fillna(0.0)
         merged["reference_count"] = merged["reference_count"].fillna(0.0)
         merged["page_count"] = merged["page_count"].fillna(0.0)
+
+        # Method-4 Iteration 13: Fill recovered authors for missing test records
+        rec_path = "data/external/recovered_test_authors.csv"
+        if os.path.exists(rec_path):
+            try:
+                rec_df = pd.read_csv(rec_path)
+                rec_map = dict(zip(rec_df["id"].astype(int), rec_df["authors"].fillna("")))
+                for pid, auth in rec_map.items():
+                    if auth and pid in merged["id"].values:
+                        idx = merged[merged["id"] == pid].index
+                        cur_auth = str(merged.loc[idx, "authors"].values[0]).strip()
+                        if not cur_auth or cur_auth == "nan":
+                            merged.loc[idx, "authors"] = auth
+                            if "first_author" in merged.columns:
+                                merged.loc[idx, "first_author"] = [a.strip() for a in auth.split(",")][0]
+                            if "author_count" in merged.columns:
+                                merged.loc[idx, "author_count"] = len([a.strip() for a in auth.split(",")])
+            except Exception as e:
+                logger.warning(f"Could not merge recovered authors: {e}")
+
         return merged

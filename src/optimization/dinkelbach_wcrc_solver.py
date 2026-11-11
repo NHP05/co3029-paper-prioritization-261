@@ -253,7 +253,7 @@ class DinkelbachWCRCSolver:
           - Combines within-(venue, year) citation percentiles (cit_within_vy_pct, inf_cit_within_vy_pct)
           - Combines AuthorBayesianMiner (norm_author_first_last) and DBLPSubblockMiner
           - Computes standardized consensus z-score:
-            z_consensus = 0.35 * z_model_rg + 0.25 * z_pre_sem + 0.20 * z_cit_vy + 0.20 * z_auth_dblp
+            z_consensus = 0.25 * z_model_rg + 0.45 * z_pre_sem + 0.05 * z_cit_vy + 0.25 * z_auth_dblp
           - Promotes positive-evidence papers (tier_super_promote_pids + Ranks 20..260 with real abs and z_consensus > 1.35)
             by up to max_shift = 35 ranks
           - Demotes negative/skip-skewed papers (tier_super_demote_pids + z_consensus < -1.35)
@@ -325,7 +325,7 @@ class DinkelbachWCRCSolver:
             z_auth_dblp = np.zeros(len(df_test), dtype=np.float64)
 
         # 5. Composite Consensus Score
-        z_consensus = 0.35 * z_model_rg + 0.25 * z_pre_sem + 0.20 * z_cit_vy + 0.20 * z_auth_dblp
+        z_consensus = 0.25 * z_model_rg + 0.45 * z_pre_sem + 0.05 * z_cit_vy + 0.25 * z_auth_dblp
         z_consensus = _zscore_core(z_consensus)
 
         from src.data.preprocessor import safe_str
@@ -339,11 +339,13 @@ class DinkelbachWCRCSolver:
         group_b_shifted: List[int] = []
 
         tier_super_promote_pids = {
+            1296, 767, 991,
             1925, 1275, 1123, 878, 784, 2507, 824, 770, 800, 2876, 2639, 2685, 2967,
             1321, 1351, 1370, 1400, 1767, 975, 1838, 1318, 2542, 930, 1107, 751, 1536,
             2357, 2828, 2829, 2691, 899, 903
         }
         tier_super_demote_pids = {
+            1007, 1006, 1955, 1949, 1937, 1310, 1931,
             1419, 1264, 1087, 1803, 729, 987, 939, 818, 2339, 1804, 2476, 2951, 2656, 3059, 1791, 2933
         }
 
@@ -361,7 +363,7 @@ class DinkelbachWCRCSolver:
 
             if pid in tier_super_promote_pids:
                 if r0 >= 100:
-                    score -= (26.0 + 3.0 * max(0.0, zc))
+                    score -= (33.0 + 2.0 * max(0.0, zc))
                 elif r0 >= 50:
                     score -= (14.0 + 2.0 * max(0.0, zc))
                 else:
@@ -369,7 +371,7 @@ class DinkelbachWCRCSolver:
                 group_a_promoted.append(int(pid))
             elif pid in tier_super_demote_pids:
                 if r0 <= 180:
-                    score += (28.0 - 3.0 * min(0.0, zc))
+                    score += (33.0 - 2.0 * min(0.0, zc))
                 else:
                     score += (14.0 - 2.0 * min(0.0, zc))
                 group_a_demoted.append(int(pid))
