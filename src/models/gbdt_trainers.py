@@ -352,7 +352,7 @@ class LightGBMBundleTrainer:
                     "objective": obj_name,
                 }
                 if obj_name == "lambdarank":
-                    rank_params["label_gain"] = [0, 0, 1, 2, 3, 4]
+                    rank_params["label_gain"] = [0, 1, 2, 3, 4]
                 rank_model = lgb.LGBMRanker(**rank_params)
                 rank_model.fit(
                     X_ltr,
