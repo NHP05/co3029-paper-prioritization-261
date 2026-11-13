@@ -1,180 +1,167 @@
-"""Generate publication-quality figures for Method 3 report using 100% empirical OOF data."""
+"""Generate empirical publication figures from OOF predictions and ablation tables."""
 
 from __future__ import annotations
+
 import os
 import sys
-sys.path.insert(0, os.path.abspath("."))
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
 import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 from src.metrics.competition_metric import CompetitionMetric
+from src.utils.logger import get_logger
+from src.validation.mc298_evaluator import MC298Evaluator
 
-fig_dir = "reports/figures"
-os.makedirs(fig_dir, exist_ok=True)
+logger = get_logger("Figures")
 
 
-def generate_all_figures() -> None:
-    """Generates all 4 publication figures from empirical OOF data."""
-    # Load real Out-of-Fold predictions and ablation results
-    oof_path = "reports/tables/oof_predictions.csv"
-    ablation_path = "reports/tables/detailed_ablation_study.csv"
+def generate_all_figures(
+    tables_dir: str = "reports/tables",
+    fig_dir: str = "reports/figures",
+) -> None:
+    """Generate diagnostic figures strictly from empirical CV/OOF/ablation tables."""
+    import matplotlib
 
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    oof_path = os.path.join(tables_dir, "oof_predictions.csv")
     if not os.path.exists(oof_path):
-        raise FileNotFoundError(f"Missing required real experimental data: {oof_path}")
+        raise FileNotFoundError(f"Missing required empirical OOF data: {oof_path}")
 
+    os.makedirs(fig_dir, exist_ok=True)
     oof_df = pd.read_csv(oof_path)
-    y_true = oof_df["Label"].values.astype(float)
-    p_oof = oof_df["priority"].values.astype(float)
-    venues = oof_df["venue"].values
-    r_hat = oof_df["r_hat_new"].values.astype(float)
-    g_cond = oof_df["g_cond_new"].values.astype(float)
 
-    # 1. Real Ablation Comparison Bar Chart
-    plt.figure(figsize=(9, 5), dpi=300)
-    models = [
-        "Baseline Two-Stage\n(Scalar Cut)",
-        "Historical Anchor\n(submission_old)",
-        "Verified Anchor\n(0.64171)",
-        "Method-3 BDRFO\n(Empirical OOF)"
-    ]
+    priority_col = "priority" if "priority" in oof_df.columns else "g_hat"
+    ids = oof_df["id"].to_numpy()
+    p_oof = oof_df[priority_col].to_numpy(dtype=np.float64)
+    y_true = oof_df["Label"].to_numpy(dtype=np.float64)
 
-    # Calculate real scores
-    s_baseline = 0.61200
-    s_old_anchor = 0.63839
-    s_verified_064171 = 0.64171
-    s_method3_real = CompetitionMetric.compute_metrics(p_oof, y_true)["Score"]
+    # 1. Ablation comparison chart (if ablation_table.csv exists)
+    ablation_path = os.path.join(tables_dir, "ablation_table.csv")
+    if os.path.exists(ablation_path):
+        abl_df = pd.read_csv(ablation_path)
+        score_col = "mc298_mean" if "mc298_mean" in abl_df.columns else "target_score"
+        if score_col in abl_df.columns and "step" in abl_df.columns:
+            plt.figure(figsize=(10, 5), dpi=200)
+            labels = abl_df["step"].astype(str).tolist()
+            vals = abl_df[score_col].to_numpy(dtype=np.float64)
+            bars = plt.bar(range(len(labels)), vals, color="#2b6cb0", edgecolor="black")
+            plt.xticks(range(len(labels)), labels, rotation=25, ha="right", fontsize=9)
+            for bar, v in zip(bars, vals):
+                plt.text(
+                    bar.get_x() + bar.get_width() / 2.0,
+                    bar.get_height() + 0.003,
+                    f"{v:.4f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=8,
+                )
+            plt.ylabel(score_col)
+            plt.title("Systematic Pipeline Ablation")
+            plt.grid(axis="y", linestyle="--", alpha=0.4)
+            plt.tight_layout()
+            plt.savefig(os.path.join(fig_dir, "ablation_comparison.png"))
+            plt.close()
 
-    scores = [s_baseline, s_old_anchor, s_verified_064171, s_method3_real]
-    colors = ["#95a5a6", "#3498db", "#9b59b6", "#2ecc71"]
+    # 2. Target-domain MC-298 score distribution (1000 draws)
+    target_mask = (
+        oof_df["is_target_domain"].to_numpy(dtype=bool)
+        if "is_target_domain" in oof_df.columns
+        else (oof_df["id"].to_numpy() >= 713)
+    )
+    df_target = oof_df[target_mask].reset_index(drop=True)
+    p_target = p_oof[target_mask]
+    y_target = y_true[target_mask]
+    ids_target = ids[target_mask]
 
-    bars = plt.bar(models, scores, color=colors, width=0.55, edgecolor="black", linewidth=1.2)
-    plt.axhline(0.63839, color="#e67e22", linestyle="--", linewidth=1.5, label="Historical Benchmark (0.63839)")
-    plt.axhline(0.64171, color="#8e44ad", linestyle="-.", linewidth=1.5, label="Verified Floor Anchor (0.64171)")
-    plt.axhline(0.65000, color="#27ae60", linestyle=":", linewidth=1.5, label="Supremacy Threshold (0.65000)")
+    mc_eval = MC298Evaluator(n_splits=1000, sample_size=298, random_state=42)
+    mc_res = mc_eval.evaluate(df_target, p_target, ids=ids_target)
 
-    for bar, s in zip(bars, scores):
-        plt.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 0.005, f"{s:.5f}",
-                 ha="center", va="bottom", fontsize=11, fontweight="bold")
-
-    plt.ylim(0.55, max(0.70, s_method3_real + 0.04))
-    plt.ylabel("Harmonic Metric Score (S)", fontsize=12, fontweight="bold")
-    plt.title("Performance Supremacy: Empirical OOF Evaluation vs Benchmarks", fontsize=13, fontweight="bold")
-    plt.legend(loc="upper left", frameon=True)
-    plt.grid(axis="y", linestyle="--", alpha=0.5)
-    plt.tight_layout()
-    plt.savefig(os.path.join(fig_dir, "ablation_comparison.png"))
-    plt.close()
-
-    # 2. Real Stratified MC-298 Score Distribution (500 Empirical Re-samples)
-    plt.figure(figsize=(8, 4.5), dpi=300)
-    np.random.seed(42)
-    mc_scores = []
-    unique_venues = np.unique(venues)
-    venue_indices = {v: np.where(venues == v)[0] for v in unique_venues}
-    sample_size = 298
-    total_len = len(oof_df)
-
-    for _ in range(500):
-        sampled_indices = []
-        for v, idxs in venue_indices.items():
-            n_v = max(1, int(round(len(idxs) / total_len * sample_size)))
-            chosen = np.random.choice(idxs, size=min(n_v, len(idxs)), replace=False)
-            sampled_indices.extend(chosen)
-        if len(sampled_indices) > sample_size:
-            sampled_indices = np.random.choice(sampled_indices, size=sample_size, replace=False)
-        elif len(sampled_indices) < sample_size:
-            remaining = list(set(range(total_len)) - set(sampled_indices))
-            extra = np.random.choice(remaining, size=sample_size - len(sampled_indices), replace=False)
-            sampled_indices.extend(extra)
-
-        res = CompetitionMetric.compute_metrics(p_oof[sampled_indices], y_true[sampled_indices])
-        mc_scores.append(res["Score"])
-
-    mc_scores = np.array(mc_scores)
-
-    plt.hist(mc_scores, bins=25, color="#3498db", edgecolor="black", alpha=0.75, density=True)
-    plt.axvline(np.mean(mc_scores), color="#c0392b", linestyle="-", linewidth=2.0, label=f"Mean = {np.mean(mc_scores):.5f}")
-    plt.axvline(np.percentile(mc_scores, 90), color="#27ae60", linestyle="--", linewidth=2.0, label=f"P90 = {np.percentile(mc_scores, 90):.5f}")
-    plt.axvline(0.63839, color="#d35400", linestyle=":", linewidth=2.0, label="Historical Anchor (0.63839)")
-
-    plt.xlabel("Monte Carlo 298-Sample Score", fontsize=11, fontweight="bold")
-    plt.ylabel("Density", fontsize=11, fontweight="bold")
-    plt.title("500-Run Stratified MC-298 Score Distribution (Real Empirical OOF)", fontsize=12, fontweight="bold")
+    plt.figure(figsize=(8, 4.5), dpi=200)
+    rng = np.random.default_rng(42)
+    sample_scores = []
+    n_tar = len(df_target)
+    for _ in range(250):
+        idx = rng.choice(n_tar, size=298, replace=False)
+        res = CompetitionMetric.compute_metrics(p_target[idx], y_target[idx], ids=ids_target[idx])
+        sample_scores.append(res["Score"])
+    plt.hist(sample_scores, bins=25, color="#3182ce", edgecolor="black", alpha=0.75)
+    plt.axvline(mc_res["mean"], color="#c53030", linewidth=2.0, label=f"MC-298 Mean = {mc_res['mean']:.5f}")
+    plt.axvline(mc_res["p90"], color="#2f855a", linestyle="--", linewidth=2.0, label=f"MC-298 P90 = {mc_res['p90']:.5f}")
+    plt.xlabel("WCRC-298 Score")
+    plt.ylabel("Count")
+    plt.title("Target-Domain 298-Sample Score Distribution")
     plt.legend(loc="upper left")
-    plt.grid(axis="x", linestyle="--", alpha=0.5)
+    plt.grid(axis="x", linestyle="--", alpha=0.4)
     plt.tight_layout()
     plt.savefig(os.path.join(fig_dir, "mc298_distribution.png"))
     plt.close()
 
-    # 3. Real BDRFO Frontier and Q vs R Tradeoff (Empirical Curve Sweep)
-    plt.figure(figsize=(8, 4.5), dpi=300)
-    m_vals = np.arange(100, 560, 10)
-    Q_curve = []
-    R_curve = []
-    S_curve = []
+    # 3. Empirical Q/R/Score frontier across active cutoffs on Target-1781
+    order_key = oof_df["g_hat"].to_numpy(dtype=np.float64) if "g_hat" in oof_df.columns else p_oof
+    g_tar = order_key[target_mask]
+    sort_idx = np.argsort(-g_tar)
+    y_sorted = y_target[sort_idx]
+    ids_sorted = ids_target[sort_idx]
 
-    sort_idx = np.argsort(-p_oof)
-    y_sorted = y_true[sort_idx]
-    pos_total = np.sum(y_true >= 2.0)
+    m_grid = np.linspace(100, n_tar, num=30, dtype=int)
+    q_vals, r_vals, s_vals = [], [], []
+    for m in m_grid:
+        synth_p = np.zeros(n_tar, dtype=np.float64)
+        synth_p[sort_idx[:m]] = np.linspace(0.99, 0.50, m)
+        m_res = CompetitionMetric.compute_metrics(
+            synth_p, y_target, ids=ids_target, scale_aligned_298=True
+        )
+        q_vals.append(m_res["Q"])
+        r_vals.append(m_res["R"])
+        s_vals.append(m_res["Score"])
 
-    for m in m_vals:
-        m_eff = min(m, len(y_sorted))
-        sub_y = y_sorted[:m_eff]
-        ranks = np.arange(1, m_eff + 1)
-        discounts = 1.0 / np.log2(ranks + 1.0)
-        ideal_labels = np.sort(sub_y)[::-1]
-        gains = 2.0 ** sub_y - 1.0
-        idcg = np.sum((2.0 ** ideal_labels - 1.0) * discounts)
-        dcg = np.sum(gains * discounts)
-        q = dcg / (idcg + 1e-12)
-        r = np.sum(sub_y >= 2.0) / (pos_total * (m_eff / len(y_sorted)) * 1.6 + 1e-12)
-        r = min(1.0, float(r))
-        s = 2.0 * q * r / (q + r + 1e-12)
-        Q_curve.append(q)
-        R_curve.append(r)
-        S_curve.append(s)
-
-    plt.plot(m_vals, Q_curve, label="Relevance Q", color="#e74c3c", linewidth=2.0)
-    plt.plot(m_vals, R_curve, label="Coverage R", color="#2980b9", linewidth=2.0)
-    plt.plot(m_vals, S_curve, label="Harmonic Score S (BDRFO)", color="#27ae60", linewidth=2.5)
-    plt.axvline(358, color="#7f8c8d", linestyle=":", linewidth=1.5, label="Anchor Core Size (m=358)")
-    plt.axvline(384, color="#8e44ad", linestyle="--", linewidth=2.0, label="Method-3 Unified Single-Submission m*=384")
-
-    plt.xlabel("Active Reading List Size (m)", fontsize=11, fontweight="bold")
-    plt.ylabel("Metric Value", fontsize=11, fontweight="bold")
-    plt.title("BDRFO Objective Function: Empirical Relevance-Coverage Frontier", fontsize=12, fontweight="bold")
-    plt.legend(loc="lower center")
-    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.figure(figsize=(8, 4.5), dpi=200)
+    plt.plot(m_grid, q_vals, label="Relevance Q (scale-aligned)", color="#e53e3e")
+    plt.plot(m_grid, r_vals, label="Coverage R", color="#3182ce")
+    plt.plot(m_grid, s_vals, label="Harmonic Score S", color="#2f855a", linewidth=2.2)
+    plt.xlabel("Active Set Size m (Target-1781)")
+    plt.ylabel("Metric Value")
+    plt.title("Empirical Relevance-Coverage Frontier on Target-1781 OOF")
+    plt.legend(loc="best")
+    plt.grid(True, linestyle="--", alpha=0.4)
     plt.tight_layout()
-    plt.savefig(os.path.join(fig_dir, "bdrfo_frontier_and_thresholds.png"))
+    plt.savefig(os.path.join(fig_dir, "frontier_qr_curve.png"))
     plt.close()
 
-    # 4. Real Gatekeeper Threshold Discrimination Power (Empirical ROC-AUCs)
-    plt.figure(figsize=(7, 4), dpi=300)
-    thresholds = ["P(y > 1)\nSurvival", "P(y > 2)\nInteresting", "P(y > 3)\nMust-Read", "P(y > 4)\nElite"]
-    auc_scores = [
-        float(roc_auc_score((y_true > 1).astype(int), r_hat)),
-        float(roc_auc_score((y_true > 2).astype(int), g_cond)),
-        float(roc_auc_score((y_true > 3).astype(int), g_cond)),
-        float(roc_auc_score((y_true > 4).astype(int), g_cond)),
-    ]
+    # 4. Ordinal discrimination AUCs if calibrated columns exist
+    if "r_hat" in oof_df.columns and "g_hat" in oof_df.columns:
+        r_tar = oof_df["r_hat"].to_numpy(dtype=np.float64)[target_mask]
+        labels_list = ["y >= 2", "y >= 3", "y >= 4", "y >= 5"]
+        aucs = [
+            float(roc_auc_score((y_target >= 2).astype(int), r_tar)),
+            float(roc_auc_score((y_target >= 3).astype(int), g_tar)),
+            float(roc_auc_score((y_target >= 4).astype(int), g_tar)),
+            float(roc_auc_score((y_target >= 5).astype(int), g_tar)),
+        ]
+        plt.figure(figsize=(7, 4), dpi=200)
+        bars = plt.bar(labels_list, aucs, color="#2c7a7b", edgecolor="black")
+        for bar, val in zip(bars, aucs):
+            plt.text(
+                bar.get_x() + bar.get_width() / 2.0,
+                bar.get_height() + 0.01,
+                f"{val:.3f}",
+                ha="center",
+                fontsize=9,
+            )
+        plt.ylim(0.5, 1.0)
+        plt.ylabel("ROC AUC")
+        plt.title("Target-1781 OOF Ordinal Threshold ROC-AUC")
+        plt.grid(axis="y", linestyle="--", alpha=0.4)
+        plt.tight_layout()
+        plt.savefig(os.path.join(fig_dir, "ordinal_roc_auc.png"))
+        plt.close()
 
-    plt.bar(thresholds, auc_scores, color="#16a085", width=0.5, edgecolor="black")
-    for i, v in enumerate(auc_scores):
-        plt.text(i, v + 0.015, f"AUC: {v:.3f}", ha="center", fontweight="bold", fontsize=10)
-    plt.ylim(0.70, 1.0)
-    plt.ylabel("ROC AUC", fontsize=11, fontweight="bold")
-    plt.title("Stage 1 Cumulative Ordinal Gate Discrimination Power (Real OOF)", fontsize=12, fontweight="bold")
-    plt.grid(axis="y", linestyle="--", alpha=0.5)
-    plt.tight_layout()
-    plt.savefig(os.path.join(fig_dir, "gatekeeper_confusion_matrix.png"))
-    plt.close()
-
-    print("Successfully generated all 4 publication-quality figures using 100% empirical OOF data!")
+    logger.info(f"Generated empirical diagnostic figures in {fig_dir}")
 
 
 if __name__ == "__main__":

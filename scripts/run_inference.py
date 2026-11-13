@@ -1,120 +1,118 @@
-"""Inference script to train final Method-4 models on data/processed/ and generate verified submission.csv."""
+"""Zero-leakage test inference script generating canonical submissions/submission.csv."""
 
 from __future__ import annotations
-import os, sys
-sys.path.insert(0, os.path.abspath("."))
+
+import argparse
+import os
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional
+
 import numpy as np
 import pandas as pd
 
-from src.utils.logger import get_logger
-from src.utils.hardware_runtime import HardwareRuntime
-from src.data.preprocessor import Preprocessor
-from src.data.scholarly_enrichment import ScholarlyEnrichment
-from src.features.feature_pipeline import FeaturePipeline
-from src.models.domain_adapter import DomainAdapter
-from src.models.method4_unified_trainer import Method4UnifiedTrainer
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+from scripts._runtime_utils import (
+    build_fold_datasets,
+    load_clean_enriched_folds,
+    load_config,
+    resolve_runtime_settings,
+)
 from src.inference.submission_generator import SubmissionGenerator
+from src.models.method4_unified_trainer import Method4UnifiedTrainer
+from src.utils.hardware_runtime import HardwareRuntime
+from src.utils.logger import get_logger
 
-logger = get_logger("Inference")
+logger = get_logger("Scripts.Inference")
 
 
-def run_inference(
-    processed_dir: str = "data/processed",
-) -> pd.DataFrame:
-    """Trains full Method-4 pipeline on cleaned data from data/processed/ and generates submissions/submission.csv."""
-    HardwareRuntime.setup()
-
-    logger.info(f"Loading cleaned train and test datasets from {processed_dir}...")
-    df_train, df_test = Preprocessor.load_processed_data(processed_dir=processed_dir)
-
-    enricher = ScholarlyEnrichment()
-    df_train = enricher.enrich(df_train)
-    df_test = enricher.enrich(df_test)
-
-    domain_adapter = DomainAdapter()
-    domain_adapter.fit(df_train)
-    sample_weights = domain_adapter.compute_sample_weights(df_train)
-
-    # Transductive sequence and 5-node HGT graph representation across all 3,090 papers
-    all_papers_df = pd.concat([df_train, df_test], ignore_index=True)
-
-    pipeline = FeaturePipeline()
-    X_dense_trn, X_sparse_trn = pipeline.fit_transform(
-        df_train=df_train,
-        all_papers_df=all_papers_df,
-        sample_weights=sample_weights,
+def run_inference(args: argparse.Namespace) -> pd.DataFrame:
+    """Loads persisted posteriors (or trains CV if allowed), solves MBR, and validates output."""
+    cfg = load_config(args.config)
+    settings = resolve_runtime_settings(
+        cfg,
+        cache_dir=args.cache_dir,
+        checkpoint_dir=args.checkpoint_dir,
+        output_path=args.output,
     )
+    profile, device = HardwareRuntime.setup(cpu_only=args.cpu_replay, seed=settings["seed"])
+    logger.info(f"Inference started | profile={profile} | device={device} | cpu_replay={args.cpu_replay}")
 
-    y_train = df_train["Label"].values.astype(float)
-
-    logger.info("Training full Method-4 Unified Multi-Task Trainer (CORAL + SwiGLU RankNet + Venn-Abers + EVT)...")
-    m4_trainer = Method4UnifiedTrainer()
-    m4_trainer.fit(
-        X_dense=X_dense_trn,
-        X_sparse=X_sparse_trn,
-        y=y_train,
-        train_df=df_train,
-        sample_weights=sample_weights,
-    )
-
-    # Fit production Gatekeeper if OOF features available
-    from src.optimization.cascade_gatekeeper_ranker import CascadeGatekeeperRanker
-    from src.features.author_bayesian_miner import AuthorBayesianMiner
-    from src.features.dblp_block_miner import DBLPSubblockMiner
-    from src.features.ordinal_supcon_embedder import OrdinalSupConEmbedder
-    from src.features.sparse_ortho_tfidf import SparseOrthoTFIDF
-
-    gatekeeper_prod = None
-    oof_path = "reports/tables/oof_predictions.csv"
-    if os.path.exists(oof_path):
-        df_oof = pd.read_csv(oof_path)
-        r_calib = df_oof["r_blended"].values
-        g_calib = df_oof["g_cond_new"].values
-        oof_priorities = df_oof["priority"].values
-
-        ab_miner = AuthorBayesianMiner().fit(df_train)
-        auth_feats_tr = ab_miner.extract_features(df_train)
-        dblp_miner = DBLPSubblockMiner(bayes_c=3.0)
-        dblp_miner.build_transductive_subblocks(all_papers_df)
-        dblp_miner.fit(df_train)
-        dblp_feats_tr = dblp_miner.extract_features(df_train)
-
-        supcon = OrdinalSupConEmbedder()
-        fallback_tr = np.zeros((len(df_train), 128), dtype=np.float32)
-        Z_tr = supcon.load_pretrained_embeddings(df_train, fallback_tr)
-        y_f = y_train.astype(np.float32)
-        c_read = Z_tr[y_f >= 2].mean(axis=0, keepdims=True)
-        c_skip = Z_tr[y_f == 1].mean(axis=0, keepdims=True)
-        c_read = c_read / (np.linalg.norm(c_read) + 1e-8)
-        c_skip = c_skip / (np.linalg.norm(c_skip) + 1e-8)
-        sem_margin_tr = ((Z_tr @ c_read.T) - (Z_tr @ c_skip.T)).ravel()
-
-        polarity_tr = df_train["title"].apply(SparseOrthoTFIDF.compute_keyword_polarity).values
-        cit_vy_tr, inf_vy_tr, _ = FeaturePipeline.compute_within_vy_citation_stats(df_train)
-
-        X_rich_tr = CascadeGatekeeperRanker.build_gate_features(
-            df=df_train, r_hat=r_calib, g_hat=g_calib, p_base=oof_priorities,
-            ab_feats=auth_feats_tr, dblp_feats=dblp_feats_tr,
-            cit_vy_pct=cit_vy_tr, inf_vy_pct=inf_vy_tr,
-            sem_margin=sem_margin_tr, polarity=polarity_tr,
+    ckpt_dir = Path(settings["checkpoint_dir"])
+    npz_path = ckpt_dir / "oof_and_test_bundle.npz"
+    if npz_path.exists():
+        bundle = Method4UnifiedTrainer.load_artifacts(checkpoint_dir=str(ckpt_dir))
+    elif args.train_if_missing and not args.cpu_replay:
+        logger.info("No saved model bundle found; running 8-fold CV training before inference...")
+        train_df, test_df, folds_df = load_clean_enriched_folds(settings, allow_network=False)
+        fold_datasets = build_fold_datasets(
+            train_df, test_df, folds_df, settings, cpu_replay=args.cpu_replay
         )
-        gatekeeper_prod = CascadeGatekeeperRanker(
-            n_estimators=260, max_depth=7, learning_rate=0.06, min_child_samples=3,
-            colsample_bytree=0.85, reg_lambda=1.0, elite_weight=1.00, random_state=42
+        trainer = Method4UnifiedTrainer(
+            config=cfg,
+            cpu_replay=args.cpu_replay,
+            checkpoint_dir=str(ckpt_dir),
+            random_state=settings["seed"],
         )
-        gatekeeper_prod.fit(X_train=X_rich_tr, y_train=y_train, p_train=oof_priorities)
+        bundle = trainer.fit_cv(fold_datasets, save_artifacts=True)
+    else:
+        raise FileNotFoundError(
+            f"Saved model bundle not found at {npz_path}. Run scripts/run_train_cv.py first."
+        )
 
-    logger.info("Generating Method-4 test submission with Dinkelbach-WCRC...")
-    generator = SubmissionGenerator()
-    sub_df = generator.generate(
-        feature_pipeline=pipeline,
-        method4_trainer=m4_trainer,
-        vy_calibrator=m4_trainer.vy_calibrator,
+    use_mbr = False if args.no_mbr else settings["mbr_enabled"]
+    mbr_scenarios = args.mbr_scenarios if args.mbr_scenarios is not None else settings["mbr_scenarios"]
+
+    gen = SubmissionGenerator(
+        sample_submission_path=settings["sample_submission"],
+        output_path=settings["final_submission"],
+        min_priority=settings["min_priority"],
+        max_priority=settings["max_priority"],
+        mbr_scenarios=mbr_scenarios,
+        use_mbr=use_mbr,
+        min_separation=settings["min_separation"],
+        seed=settings["mbr_seed"],
+    )
+    sub_df = gen.generate(
+        artifacts=bundle,
+        reoptimize=True,
+        output_path=settings["final_submission"],
     )
 
-    logger.info("Method-4 Inference completed successfully!")
+    test_ids = np.asarray(bundle["test_ids"], dtype=np.int64)
+    fm_raw = np.asarray(bundle["is_frontmatter_test"], dtype=bool)
+    fm_map: Dict[int, bool] = dict(zip(test_ids.tolist(), fm_raw.tolist()))
+    fm_aligned = np.array([fm_map[int(tid)] for tid in sub_df["id"]], dtype=bool)
+    diag = gen.verify_submission(sub_df, is_frontmatter=fm_aligned)
+
+    logger.info(
+        f"Verified submission -> {settings['final_submission']} | total={diag['n_total']} "
+        f"| active={diag['n_active']} | excluded={diag['n_excluded']} "
+        f"| range=[{diag['min_active_priority']:.6f}, {diag['max_active_priority']:.6f}] "
+        f"| min_gap={diag['min_gap']:.6f}"
+    )
     return sub_df
 
 
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Method-4 Canonical Submission Inference")
+    parser.add_argument("--config", type=str, default=None, help="Optional YAML config path")
+    parser.add_argument("--cpu-replay", action="store_true", help="Deterministic CPU-only replay mode")
+    parser.add_argument("--cache-dir", type=str, default=None, help="Artifacts cache directory")
+    parser.add_argument("--checkpoint-dir", type=str, default=None, help="Model artifact directory")
+    parser.add_argument("--output", type=str, default=None, help="Submission CSV output path")
+    parser.add_argument("--no-mbr", action="store_true", help="Use Dinkelbach mask without MBR")
+    parser.add_argument("--mbr-scenarios", type=int, default=None, help="Override MC298-MBR scenario count")
+    parser.add_argument(
+        "--train-if-missing",
+        action="store_true",
+        help="Train 8-fold CV if oof_and_test_bundle.npz does not exist (disabled in --cpu-replay)",
+    )
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
-    run_inference()
+    run_inference(parse_args())
