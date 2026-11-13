@@ -10,8 +10,6 @@ import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 from src.utils.logger import get_logger
-from src.metrics.competition_metric import CompetitionMetric
-from src.validation.mc298_evaluator import MC298Evaluator
 
 logger = get_logger(__name__)
 
@@ -29,6 +27,9 @@ def sync_uptodate_and_docs(
     reports_dir: Optional[str | Path] = None,
 ) -> Dict[str, Any]:
     """Computes live empirical metrics from OOF and submission artifacts and writes markdown summary."""
+    from src.metrics.competition_metric import CompetitionMetric
+    from src.validation.mc298_evaluator import MC298Evaluator
+
     del processed_dir
     rep = Path(reports_dir) if reports_dir is not None else Path("reports")
     oof_path = str(oof_path or (rep / "tables" / "oof_predictions.csv"))
