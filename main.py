@@ -1,115 +1,218 @@
-"""Central Command-Line Interface for Method-4 Unified HGT-SPECTER2-Dinkelbach-WCRC System."""
+"""Central CLI entrypoint for Method-4 end-to-end training and --cpu-replay inference."""
 
 from __future__ import annotations
-import os
+
 import argparse
-import sys
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+import pandas as pd
 
-from src.utils.logger import get_logger
-from src.utils.hardware_runtime import HardwareRuntime
-from src.data.preprocessor import Preprocessor
+from src.inference.submission_generator import SubmissionGenerator
+from src.models.method4_unified_trainer import Method4UnifiedTrainer
+from src.utils.config_loader import ConfigLoader
 from src.utils.doc_synchronizer import sync_uptodate_and_docs
+from src.utils.hardware_runtime import HardwareRuntime
+from src.utils.logger import get_logger
 
-logger = get_logger("Main")
+logger = get_logger("Method4.Main")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Method-4: Unified HGT-SPECTER2-Dinkelbach-WCRC Paper Prioritization System"
+def _load_or_prepare_data(cfg: Dict[str, Any], allow_network: bool = False) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Loads cleaned datasets, offline/online enrichment metadata, and 8-fold TargetDomain split."""
+    from src.data.preprocessor import Preprocessor
+    from src.data.scholarly_enrichment import ScholarlyEnrichment
+    from src.metrics.target_domain_splitter import TargetDomainSplitter
+
+    data_cfg = cfg.get("data", {})
+    raw_dir = data_cfg.get("raw_dir", "data/raw")
+    processed_dir = data_cfg.get("processed_dir", "data/processed")
+    folds_path = data_cfg.get("folds_path", "artifacts/folds_8.parquet")
+
+    prep = Preprocessor(raw_dir=raw_dir, processed_dir=processed_dir)
+    train_df, test_df = prep.ensure_processed_data()
+
+    enrich_cfg = cfg.get("enrichment", {})
+    enricher = ScholarlyEnrichment(
+        parquet_path=enrich_cfg.get("cache_path", "data/processed/scholarly_metadata_cache.parquet"),
+        sim_threshold=float(enrich_cfg.get("sim_threshold", 0.88)),
+        citation_cutoff_year=int(enrich_cfg.get("citation_cutoff_year", 2025)),
     )
+    train_df = enricher.enrich(train_df, allow_network=allow_network)
+    test_df = enricher.enrich(test_df, allow_network=allow_network)
+
+    splitter = TargetDomainSplitter(
+        n_splits=int(data_cfg.get("n_splits", 8)),
+        random_state=int(data_cfg.get("random_state", 42)),
+        title_sim_threshold=float(data_cfg.get("title_sim_threshold", 0.85)),
+    )
+    folds_df = splitter.load_or_create_folds(train_df, save_path=folds_path)
+    return train_df, test_df, folds_df
+
+
+def _run_enrich(cfg: Dict[str, Any]) -> None:
+    """Runs RTF preprocessing and asynchronous scholarly metadata enrichment."""
+    from src.data.preprocessor import Preprocessor
+    from src.data.scholarly_enrichment import ScholarlyEnrichment
+
+    data_cfg = cfg.get("data", {})
+    enrich_cfg = cfg.get("enrichment", {})
+    prep = Preprocessor(
+        raw_dir=data_cfg.get("raw_dir", "data/raw"),
+        processed_dir=data_cfg.get("processed_dir", "data/processed"),
+    )
+    train_df, test_df = prep.ensure_processed_data()
+    all_df = pd.concat([train_df, test_df], ignore_index=True)
+
+    enricher = ScholarlyEnrichment(
+        parquet_path=enrich_cfg.get("cache_path", "data/processed/scholarly_metadata_cache.parquet"),
+        sim_threshold=float(enrich_cfg.get("sim_threshold", 0.88)),
+        citation_cutoff_year=int(enrich_cfg.get("citation_cutoff_year", 2025)),
+    )
+    enricher.enrich_collection(all_df)
+    logger.info("Completed Stage Enrich.")
+
+
+def _run_embed(cfg: Dict[str, Any], cpu_replay: bool = False) -> None:
+    """Runs offline/cached multi-backbone neural embedding extraction."""
+    from src.features.neural_embedder import NeuralEmbedder
+
+    train_df, test_df, _ = _load_or_prepare_data(cfg, allow_network=False)
+    embedder = NeuralEmbedder(config=cfg, cpu_replay=cpu_replay)
+    if hasattr(embedder, "build_or_load_embeddings"):
+        embedder.build_or_load_embeddings(train_df, test_df)
+    elif hasattr(embedder, "fit_transform"):
+        embedder.fit_transform(train_df, test_df)
+    else:
+        embedder.encode(train_df, test_df)
+    logger.info("Completed Stage Embed.")
+
+
+def _run_rerank(cfg: Dict[str, Any], cpu_replay: bool = False) -> None:
+    """Runs zero-leakage cross-encoder reranking relevance score caching."""
+    from src.features.cross_encoder_reranker import CrossEncoderReranker
+
+    train_df, test_df, _ = _load_or_prepare_data(cfg, allow_network=False)
+    reranker = CrossEncoderReranker(config=cfg, cpu_replay=cpu_replay)
+    if hasattr(reranker, "build_or_load_scores"):
+        reranker.build_or_load_scores(train_df, test_df)
+    elif hasattr(reranker, "score"):
+        reranker.score(train_df, test_df)
+    logger.info("Completed Stage Rerank.")
+
+
+def _run_train(cfg: Dict[str, Any], cpu_replay: bool = False) -> Dict[str, Any]:
+    """Builds 8-fold zero-leakage feature matrices and executes Method-4 CV training."""
+    from src.features.feature_pipeline import FeaturePipeline
+
+    train_df, test_df, folds_df = _load_or_prepare_data(cfg, allow_network=False)
+    pipeline = FeaturePipeline(config=cfg, cpu_replay=cpu_replay)
+    fold_datasets = pipeline.build_all_folds(train_df, test_df, folds_df)
+
+    ckpt_dir = cfg.get("paths", {}).get("model_checkpoint_dir", "artifacts/models")
+    trainer = Method4UnifiedTrainer(
+        config=cfg,
+        cpu_replay=cpu_replay,
+        checkpoint_dir=ckpt_dir,
+        random_state=int(cfg.get("seed", 42)),
+    )
+    bundle = trainer.fit_cv(fold_datasets, save_artifacts=True)
+    logger.info("Completed Stage Train.")
+    return bundle
+
+
+def _run_infer(
+    cfg: Dict[str, Any],
+    bundle: Optional[Dict[str, Any]] = None,
+    output_path: Optional[str] = None,
+    gatekeeper: Optional[Any] = None,
+) -> pd.DataFrame:
+    """Loads persisted posteriors (or live bundle), solves MC298-MBR, and writes Submission.csv."""
+    ckpt_dir = cfg.get("paths", {}).get("model_checkpoint_dir", "artifacts/models")
+    if bundle is None:
+        bundle = Method4UnifiedTrainer.load_artifacts(checkpoint_dir=ckpt_dir)
+
+    inf_cfg = cfg.get("inference", {})
+    opt_cfg = cfg.get("optimization", {})
+    out_file = output_path or inf_cfg.get("output_path", "Submission.csv")
+
+    gen = SubmissionGenerator(
+        sample_submission_path=inf_cfg.get("sample_submission_path", "data/raw/Submission.csv"),
+        output_path=out_file,
+        min_priority=float(inf_cfg.get("min_priority", 0.50)),
+        max_priority=float(inf_cfg.get("max_priority", 0.99)),
+        mbr_scenarios=int(opt_cfg.get("mbr_scenarios", 500)),
+        use_mbr=bool(opt_cfg.get("use_mbr", True)),
+        seed=int(cfg.get("seed", 42)),
+    )
+    df_sub = gen.generate(
+        artifacts=bundle,
+        reoptimize=True,
+        gatekeeper=gatekeeper,
+        output_path=out_file,
+    )
+    sync_uptodate_and_docs(
+        sub_path=str(out_file),
+        processed_dir=cfg.get("data", {}).get("processed_dir", "data/processed"),
+        reports_dir=cfg.get("paths", {}).get("reports_dir", "reports"),
+    )
+    return df_sub
+
+
+def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Method-4 Zero-Leakage WCRC-298 CLI")
     parser.add_argument(
         "--mode",
-        choices=["all", "enrich", "eda", "train_cv", "inference", "verify", "loop"],
+        choices=["all", "enrich", "embed", "rerank", "train", "infer"],
         default="all",
-        help="Execution mode (default: all)",
+        help="Execution stage to run (default: all)",
     )
     parser.add_argument(
-        "--profile",
-        choices=["primary", "portable"],
+        "--config",
+        type=str,
         default=None,
-        help="Hardware execution profile override ('primary' for RTX 5070 Ti PC, 'portable' for Ryzen 8845HS Laptop)",
+        help="Optional YAML config override path (defaults to configs/default.yaml)",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--cpu-replay",
+        action="store_true",
+        help="Deterministic CPU-only execution and artifact replay mode",
+    )
+    parser.add_argument(
+        "--output",
+        type=str,
+        default=None,
+        help="Output submission CSV path (default: Submission.csv)",
+    )
+    return parser.parse_args(argv)
 
-    # 1. Setup hardware and deterministic seeds
-    profile, device = HardwareRuntime.setup(force_profile=args.profile)
-    logger.info(f"Initialized Method-4 Execution Profile: {profile} on device: {device}")
 
-    # 2. Ensure data/processed/ is populated from read-only data/raw/
-    df_train_proc, df_test_proc = Preprocessor.ensure_processed_data()
+def main(argv: Optional[list[str]] = None) -> int:
+    args = parse_args(argv)
+    profile, device = HardwareRuntime.setup(cpu_only=args.cpu_replay)
+    cfg = ConfigLoader.load(args.config) if args.config else ConfigLoader.get_default_config()
+    logger.info(f"Method-4 CLI started | mode={args.mode} | cpu_replay={args.cpu_replay} | profile={profile} | device={device}")
 
-    if args.mode == "loop":
-        from scripts.run_autonomous_loop import AutonomousLoopEngine
-        logger.info("Executing Autonomous Loop Engineering mode (Level 4)...")
-        engine = AutonomousLoopEngine()
-        engine.run_loop()
-        return
+    if args.mode == "enrich":
+        _run_enrich(cfg)
+    elif args.mode == "embed":
+        _run_embed(cfg, cpu_replay=args.cpu_replay)
+    elif args.mode == "rerank":
+        _run_rerank(cfg, cpu_replay=args.cpu_replay)
+    elif args.mode == "train":
+        _run_train(cfg, cpu_replay=args.cpu_replay)
+    elif args.mode == "infer":
+        _run_infer(cfg, output_path=args.output)
+    elif args.mode == "all":
+        if not args.cpu_replay:
+            _run_enrich(cfg)
+            _run_embed(cfg, cpu_replay=False)
+            _run_rerank(cfg, cpu_replay=False)
+        bundle = _run_train(cfg, cpu_replay=args.cpu_replay)
+        _run_infer(cfg, bundle=bundle, output_path=args.output)
 
-    if args.mode in ("all", "eda"):
-        from scripts.run_eda import run_eda
-        logger.info("Executing EDA mode on data/processed/...")
-        run_eda()
-
-    if args.mode in ("all", "enrich"):
-        from src.data.scholarly_enrichment import ScholarlyEnrichment
-        import pandas as pd
-        logger.info("Executing Scholarly Enrichment mode for all 3,090 papers from data/processed/...")
-        enricher = ScholarlyEnrichment()
-        cached = enricher.load_cache()
-        has_rich_abs = (cached["abstract_or_tldr"].fillna("").str.len() > 20).sum() if cached is not None else 0
-        if cached is None or has_rich_abs < 1000:
-            all_df = pd.concat([df_train_proc, df_test_proc], ignore_index=True)
-            enricher.enrich_collection(all_df)
-        else:
-            logger.info(f"Loaded existing rich scholarly metadata cache ({len(cached)} rows, {has_rich_abs} real abstracts).")
-
-    cv_artifacts = None
-    if args.mode in ("all", "train_cv"):
-        from scripts.run_train_cv import run_cv
-        logger.info("Executing Method-4 8-Fold Train CV mode...")
-        cv_artifacts = run_cv()
-
-    if args.mode == "all" and cv_artifacts is not None:
-        from src.inference.submission_generator import SubmissionGenerator
-        logger.info("Generating Method-4 unified submission using trained production model...")
-        gen = SubmissionGenerator()
-        gen.generate(
-            feature_pipeline=cv_artifacts["pipeline"],
-            method4_trainer=cv_artifacts["method4_trainer"],
-            vy_calibrator=cv_artifacts["vy_calibrator"],
-            gatekeeper=cv_artifacts.get("gatekeeper"),
-        )
-    elif args.mode == "inference":
-        from scripts.run_inference import run_inference
-        logger.info("Executing standalone Method-4 Inference mode...")
-        run_inference()
-
-    if args.mode in ("all", "verify"):
-        logger.info("Executing Method-4 Verification mode...")
-        if os.path.exists("submissions/submission_safe_monotonic.csv"):
-            try:
-                os.remove("submissions/submission_safe_monotonic.csv")
-                logger.info("Removed deprecated auxiliary submission file: submissions/submission_safe_monotonic.csv")
-            except Exception as e:
-                logger.warning(f"Could not remove submission_safe_monotonic.csv: {e}")
-
-        from src.inference.submission_generator import SubmissionGenerator
-        import pandas as pd
-        if os.path.exists("submissions/submission.csv"):
-            sub_df = pd.read_csv("submissions/submission.csv")
-            gen = SubmissionGenerator()
-            gen.verify_submission(sub_df, df_test_proc)
-            logger.info("Verification completed successfully: submissions/submission.csv is 100% compliant!")
-
-        # Regenerate all empirical publication figures
-        from scripts.generate_figures import generate_all_figures
-        logger.info("Regenerating all empirical publication figures...")
-        generate_all_figures()
-
-    # Auto-synchronize uptodate.md after every run
-    sync_uptodate_and_docs()
-    logger.info("Method-4 workflow completed successfully!")
+    logger.info("Method-4 execution finished cleanly.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,4 +1,4 @@
-"""Logger utility for Method-3."""
+"""Logger utility for Method-4."""
 
 from __future__ import annotations
 import logging
@@ -8,13 +8,14 @@ import sys
 _LOGGERS: dict[str, logging.Logger] = {}
 
 
-def get_logger(name: str = "Method3") -> logging.Logger:
+def get_logger(name: str = "Method4") -> logging.Logger:
     """Returns a configured logger with standard formatting."""
     if name in _LOGGERS:
         return _LOGGERS[name]
 
     logger = logging.getLogger(name)
     logger.setLevel(logging.INFO)
+    logger.propagate = False
 
     if not logger.handlers:
         formatter = logging.Formatter(
@@ -22,15 +23,13 @@ def get_logger(name: str = "Method3") -> logging.Logger:
             datefmt="%Y-%m-%d %H:%M:%S",
         )
 
-        # Console handler
         console_handler = logging.StreamHandler(sys.stdout)
         console_handler.setFormatter(formatter)
         logger.addHandler(console_handler)
 
-        # File handler
         log_dir = "logs"
         os.makedirs(log_dir, exist_ok=True)
-        file_handler = logging.FileHandler(os.path.join(log_dir, "method3.log"), encoding="utf-8")
+        file_handler = logging.FileHandler(os.path.join(log_dir, "method4.log"), encoding="utf-8")
         file_handler.setFormatter(formatter)
         logger.addHandler(file_handler)
 

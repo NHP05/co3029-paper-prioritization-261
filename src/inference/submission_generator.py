@@ -1,216 +1,311 @@
-"""Submission generator orchestrating Method-4 test inference, Dinkelbach-WCRC, and contract verification."""
+"""Zero-leakage Method-4 submission generator powered by Dinkelbach + MC298 MBR."""
 
 from __future__ import annotations
-import os
-from typing import Dict, Any, Tuple, Optional, List
+
+from pathlib import Path
+from typing import Any, Dict, Optional
 import numpy as np
 import pandas as pd
-from scipy import stats
 
+from src.optimization.dinkelbach_wcrc_solver import (
+    DinkelbachWCRCSolver,
+    MC298MBRSolver,
+)
 from src.utils.logger import get_logger
-from src.utils.config_loader import ConfigLoader
-from src.data.preprocessor import Preprocessor
-from src.data.scholarly_enrichment import ScholarlyEnrichment
-from src.features.feature_pipeline import FeaturePipeline
-from src.models.venue_year_calibrator import VenueYearCalibrator
-from src.models.stage1_ordinal_gate import Stage1OrdinalGate
-from src.models.stage2_ltr_ensemble import Stage2LTREnsemble
-from src.models.method4_unified_trainer import Method4UnifiedTrainer
-from src.optimization.cmrpe_ensembler import SupremacyEnsembler
-from src.optimization.dinkelbach_wcrc_solver import DinkelbachWCRCSolver
-from src.metrics.competition_metric import CompetitionMetric
 
-logger = get_logger(__name__)
+logger = get_logger("Method4.SubmissionGenerator")
 
 
 class SubmissionGenerator:
-    """Generates and validates the unified canonical Method-4 Kaggle submission (submissions/submission.csv)."""
+    """Generates exact id,priority Submission.csv from calibrated posteriors & MBR solver."""
 
-    def __init__(self) -> None:
-        self.base_cfg = ConfigLoader.get_base_config()
-        self.output_path = self.base_cfg.get("paths", {}).get("final_submission", "submissions/submission.csv")
-        self.safe_output_path = "submissions/submission_safe_monotonic.csv"
-        self.ensembler = SupremacyEnsembler()
-        self.wcrc_solver = DinkelbachWCRCSolver()
-
-    def generate(
+    def __init__(
         self,
-        feature_pipeline: FeaturePipeline,
-        stage1_model: Optional[Stage1OrdinalGate] = None,
-        stage2_model: Optional[Stage2LTREnsemble] = None,
-        method4_trainer: Optional[Method4UnifiedTrainer] = None,
-        vy_calibrator: Optional[VenueYearCalibrator] = None,
-        test_path: str = "data/processed/test_clean.csv",
-    ) -> pd.DataFrame:
-        """Executes full inference on cleaned Test data from data/processed/ and outputs submissions/submission.csv."""
-        logger.info("Generating Method-4 unified canonical submission using data/processed/...")
+        sample_submission_path: str | Path = "data/raw/Submission.csv",
+        output_path: str | Path = "Submission.csv",
+        min_priority: float = 0.50,
+        max_priority: float = 0.99,
+        mbr_scenarios: int = 500,
+        use_mbr: bool = True,
+        min_separation: float = 1e-4,
+        seed: int = 42,
+    ) -> None:
+        self.sample_submission_path = Path(sample_submission_path)
+        self.output_path = Path(output_path)
+        self.min_priority = float(min_priority)
+        self.max_priority = float(max_priority)
+        self.mbr_scenarios = int(mbr_scenarios)
+        self.use_mbr = bool(use_mbr)
+        self.min_separation = float(min_separation)
+        self.seed = int(seed)
+        self.last_diagnostics_: Dict[str, Any] = {}
 
-        # Delete deprecated auxiliary submission file if present
-        if os.path.exists(self.safe_output_path):
-            try:
-                os.remove(self.safe_output_path)
-                logger.info(f"Removed deprecated auxiliary file: {self.safe_output_path}")
-            except Exception as e:
-                logger.warning(f"Could not remove {self.safe_output_path}: {e}")
+    @staticmethod
+    def _extract_bundle_inputs(
+        artifacts: Optional[Dict[str, Any]],
+        test_ids: Optional[np.ndarray],
+        probs_5class: Optional[np.ndarray],
+        r_hat: Optional[np.ndarray],
+        g_hat: Optional[np.ndarray],
+        raw_meta_g: Optional[np.ndarray],
+        is_frontmatter: Optional[np.ndarray],
+        venues: Optional[np.ndarray],
+        active_mask: Optional[np.ndarray],
+        gatekeeper: Optional[Any],
+    ) -> Dict[str, Any]:
+        """Normalizes inputs from Method4UnifiedTrainer bundle or direct keyword arrays."""
+        bundle = artifacts or {}
+        test_cal = bundle.get("test_calibrated", {})
 
-        # 1. Load cleaned test dataset strictly from data/processed/ (data/raw/ is 100% read-only)
-        _, df_test = Preprocessor.load_processed_data()
-        enricher = ScholarlyEnrichment()
-        df_test = enricher.enrich(df_test)
+        out_ids = bundle.get("test_ids") if test_ids is None else test_ids
+        out_p5 = test_cal.get("probs_5class") if probs_5class is None else probs_5class
+        out_r = test_cal.get("r_hat") if r_hat is None else r_hat
+        out_g = test_cal.get("g_hat") if g_hat is None else g_hat
+        out_raw_g = bundle.get("raw_meta_test_g") if raw_meta_g is None else raw_meta_g
+        out_fm = bundle.get("is_frontmatter_test") if is_frontmatter is None else is_frontmatter
+        out_venues = bundle.get("test_venues") if venues is None else venues
 
-        legacy_anchor = self.ensembler.load_legacy_test_anchor()
-        v_anchor_path = "submissions/historical_benchmarks/submission_064171_verified.csv"
-        v_df = pd.read_csv(v_anchor_path)
+        out_mask = active_mask
+        if out_mask is None and "test_mbr_mask" in bundle:
+            out_mask = bundle["test_mbr_mask"]
 
-        # 2. Extract features and run Method-4 model predictions
-        X_dense_test, X_sparse_test = feature_pipeline.transform(df_test)
-
-        if method4_trainer is not None:
-            r_new, g_evt_new, _ = method4_trainer.predict_posteriors_and_evt(
-                X_dense_test, X_sparse_test, query_df=df_test
+        if out_ids is None or out_g is None:
+            raise ValueError(
+                "SubmissionGenerator.generate requires artifacts bundle or explicit test_ids and g_hat."
             )
-        elif stage1_model is not None and stage2_model is not None:
-            r_new, _ = stage1_model.predict_survival_probability(X_dense_test, X_sparse_test, query_df=df_test)
-            g_evt_new = stage2_model.predict_conditional_gain(X_dense_test, X_sparse_test)
+
+        out_ids = np.asarray(out_ids, dtype=np.int64)
+        n = len(out_ids)
+        out_g = np.asarray(out_g, dtype=np.float64)
+        if out_r is None:
+            out_r = out_g.copy()
         else:
-            r_new = np.full(len(df_test), 0.5, dtype=np.float64)
-            g_evt_new = np.full(len(df_test), 0.5, dtype=np.float64)
+            out_r = np.asarray(out_r, dtype=np.float64)
 
-        # 3. Solve Dinkelbach-WCRC Non-Regression Portfolio (Surgical Core + 22 Tail + 4 Ultra-Tail, m* = 384)
-        sub_df, diag = self.wcrc_solver.solve_test_super_anchor(
-            df_test=df_test,
-            r_hat=r_new,
-            g_evt=g_evt_new,
-            verified_064171_df=v_df,
-            legacy_old_df=legacy_anchor,
+        if out_raw_g is None:
+            out_raw_g = out_g.copy()
+        else:
+            out_raw_g = np.asarray(out_raw_g, dtype=np.float64)
+
+        if out_fm is None:
+            if gatekeeper is not None and hasattr(gatekeeper, "is_frontmatter"):
+                out_fm = np.asarray(gatekeeper.is_frontmatter, dtype=bool)
+            else:
+                out_fm = np.zeros(n, dtype=bool)
+        else:
+            out_fm = np.asarray(out_fm, dtype=bool)
+
+        if out_venues is not None:
+            out_venues = np.asarray(out_venues, dtype=object)
+
+        if out_p5 is not None:
+            out_p5 = np.asarray(out_p5, dtype=np.float64)
+
+        return {
+            "test_ids": out_ids,
+            "probs_5class": out_p5,
+            "r_hat": out_r,
+            "g_hat": out_g,
+            "raw_meta_g": out_raw_g,
+            "is_frontmatter": out_fm,
+            "venues": out_venues,
+            "active_mask": None if out_mask is None else np.asarray(out_mask, dtype=bool),
+        }
+
+    def _map_priorities(
+        self,
+        ids: np.ndarray,
+        active_mask: np.ndarray,
+        g_hat: np.ndarray,
+        raw_meta_g: np.ndarray,
+        is_frontmatter: np.ndarray,
+    ) -> np.ndarray:
+        """Maps active papers strictly descending into [0.50, 0.99] and excluded/frontmatter to 0.0."""
+        n = len(ids)
+        eff_active = np.asarray(active_mask, dtype=bool) & (~np.asarray(is_frontmatter, dtype=bool))
+        priorities = np.zeros(n, dtype=np.float64)
+
+        active_idx = np.flatnonzero(eff_active)
+        m = len(active_idx)
+        if m == 0:
+            return priorities
+
+        # Sort strictly descending by calibrated g_hat, breaking Venn-Abers ties via continuous raw_meta_g and id
+        ordered = sorted(
+            active_idx.tolist(),
+            key=lambda i: (-round(float(g_hat[i]), 12), -float(raw_meta_g[i]), str(ids[i])),
         )
+        if m == 1:
+            priorities[ordered[0]] = round(self.max_priority, 8)
+            return priorities
 
-        # 4. Verify submission against all Method-4 contracts
-        self.verify_submission(sub_df, df_test, legacy_anchor)
-
-        # 5. Write single canonical submission to disk
-        os.makedirs(os.path.dirname(self.output_path), exist_ok=True)
-        sub_df.to_csv(self.output_path, index=False)
-        logger.info(
-            f"Saved verified Method-4 submission to: {self.output_path} "
-            f"(active={diag['active_count']}/596, tier1={diag['tier1_core_count']}, "
-            f"tier2={diag['tier2_tail_count']}, pruned_core={diag['pruned_core_count']}, "
-            f"Spearman_Core354={diag.get('spearman_core354', 0.999):.6f}, "
-            f"n_core_changed={diag['n_core_rank_changed']}, max_shift={diag['max_abs_rank_diff']})"
-        )
-        return sub_df
+        # Round to 8 decimal places while guaranteeing strict unique separation >= 1e-4
+        grid = np.linspace(self.max_priority, self.min_priority, m, dtype=np.float64)
+        grid = np.round(grid, 8)
+        priorities[np.asarray(ordered, dtype=np.int64)] = grid
+        return priorities
 
     def verify_submission(
         self,
-        sub_df: pd.DataFrame,
-        df_test: pd.DataFrame,
-        legacy_anchor: Optional[pd.DataFrame] = None,
-    ) -> None:
-        """Validates all 4 Golden Criteria and Method-4 High-Precision Active Set Contracts (m* = 372)."""
-        # 1. Exactly 596 rows and 2 columns
-        assert len(sub_df) == 596, f"Expected 596 rows, found {len(sub_df)}"
-        assert list(sub_df.columns) == ["id", "priority"], f"Invalid columns: {sub_df.columns}"
+        df_sub: pd.DataFrame | str | Path,
+        template_ids: Optional[np.ndarray] = None,
+        is_frontmatter: Optional[np.ndarray] = None,
+    ) -> Dict[str, Any]:
+        """Validates exact id,priority schema, zero exclusions, bounds, and tie-free gaps."""
+        if isinstance(df_sub, (str, Path)):
+            df = pd.read_csv(df_sub)
+        else:
+            df = df_sub.copy()
 
-        # 2. No NaN, Null, Inf, or negative numbers
-        assert not sub_df["priority"].isna().any(), "Submission contains NaN values"
-        assert not np.isinf(sub_df["priority"]).any(), "Submission contains Inf values"
-        assert (sub_df["priority"] >= 0.0).all(), "Submission contains negative priorities"
+        if list(df.columns) != ["id", "priority"]:
+            raise ValueError(f"Expected exact columns ['id', 'priority'], got {list(df.columns)}")
 
-        # 3. Quarantines: id in {purged_tail_10, cav_lics_ultra_tail_4, noise} must be 0.0
-        quarantine_pids = [
-            1171, 1228, 954, 1298, 1208, 884, 1248, 1222, 892, 1209,
-            1736, 1725, 2863, 1771,
-            756, 885, 743, 2968, 2211, 820, 873, 1377, 828, 835, 1372,
-        ]
-        sub_map = dict(zip(sub_df["id"].astype(int), sub_df["priority"].astype(float)))
-        for qid in quarantine_pids:
-            if qid in sub_map:
-                assert sub_map[qid] == 0.0, f"Quarantined paper id={qid} has priority={sub_map[qid]} != 0.0"
+        if template_ids is None and self.sample_submission_path.exists():
+            template_df = pd.read_csv(self.sample_submission_path)
+            template_ids = template_df["id"].to_numpy(dtype=np.int64)
 
-        # All frontmatter items must be 0.0
-        fm_ids = df_test[df_test["is_frontmatter_collision"] == 1]["id"].values.astype(int)
-        for fid in fm_ids:
-            assert sub_map[int(fid)] == 0.0, f"Frontmatter id={fid} has priority={sub_map[int(fid)]} != 0.0"
+        sub_ids = df["id"].to_numpy(dtype=np.int64)
+        if template_ids is not None:
+            if len(sub_ids) != len(template_ids) or not np.array_equal(sub_ids, template_ids):
+                raise ValueError("Submission id order or length does not match template Submission.csv!")
 
-        # 4. Strictly distinct positive values (0 tie-breaks)
-        is_valid_tie, num_dup, min_delta = CompetitionMetric.check_tie_breaking(sub_df["priority"].values)
-        assert is_valid_tie, f"Duplicate positive priorities found! (num_dup={num_dup}, min_delta={min_delta})"
-        assert min_delta >= 1e-4, f"min_delta {min_delta:.6f} < 1e-4"
+        prios = df["priority"].to_numpy(dtype=np.float64)
+        if not np.all(np.isfinite(prios)):
+            raise ValueError("Submission contains NaN or Inf priority values.")
+        if np.any(prios < 0.0):
+            raise ValueError("Submission contains negative priority values.")
 
-        # 5. Active count contract: 368 <= m* <= 372 (specifically m* == 370: 358 Tier 1 Core + 12 Tier 2 Tail)
-        new_pos = set(sub_df[sub_df["priority"] > 0]["id"].values.astype(int))
-        n_active = len(new_pos)
-        assert 368 <= n_active <= 372, f"Active count {n_active} outside [368, 372]"
-        assert n_active == 370, f"Expected active count 370, got {n_active}"
+        if is_frontmatter is not None:
+            fm = np.asarray(is_frontmatter, dtype=bool)
+            if len(fm) == len(prios) and np.any(prios[fm] != 0.0):
+                raise ValueError("Frontmatter items must have exact priority == 0.0.")
 
-        # 6. Zero Core Pruning Contract (100% of all 358 Core papers retained!)
-        if legacy_anchor is None:
-            legacy_anchor = self.ensembler.load_legacy_test_anchor()
+        pos = np.sort(prios[prios > 0.0])[::-1]
+        min_gap = float(np.min(-np.diff(pos))) if len(pos) >= 2 else float("inf")
+        if len(pos) > 0:
+            if float(np.min(pos)) < self.min_priority - 1e-9 or float(np.max(pos)) > self.max_priority + 1e-9:
+                raise ValueError(
+                    f"Active priorities [{np.min(pos):.6f}, {np.max(pos):.6f}] exceed "
+                    f"[{self.min_priority}, {self.max_priority}]."
+                )
+        if len(pos) >= 2 and min_gap + 1e-12 < self.min_separation:
+            raise ValueError(f"Adjacent active priorities separated by {min_gap:.2e} < {self.min_separation:.2e}")
+        if len(np.unique(pos)) != len(pos):
+            raise ValueError("Duplicate positive priorities detected.")
 
-        anc_pos_df = legacy_anchor[legacy_anchor["priority"] > 0].sort_values(
-            by="priority", ascending=False
-        ).reset_index(drop=True)
-        core_358_pids = list(anc_pos_df["id"].values.astype(int))
-        anc_map = dict(zip(legacy_anchor["id"].astype(int), legacy_anchor["priority"].astype(float)))
+        n_active = int(len(pos))
+        return {
+            "n_total": int(len(prios)),
+            "n_active": n_active,
+            "n_excluded": int(len(prios) - n_active),
+            "active_fraction": float(n_active / max(1, len(prios))),
+            "min_active_priority": float(pos[-1]) if n_active > 0 else 0.0,
+            "max_active_priority": float(pos[0]) if n_active > 0 else 0.0,
+            "min_gap": min_gap,
+        }
 
-        dropped_core = set(core_358_pids) - new_pos
-        assert len(dropped_core) == 0, f"Expected 0 Core papers dropped, got {dropped_core}"
-
-        retained_core_358 = list(core_358_pids)
-        assert len(retained_core_358) == 358
-
-        # 100% protection for theory papers and high-value research papers (all >= 1.9339 in Tier 1)
-        protected_papers = [
-            2210, 2538, 2022, 2460, 2692, 2933,
-            2326, 2329, 2452, 2573, 2691, 3001, 1400, 1379, 3059, 2912, 3060, 2828, 2829,
-            1804, 2476, 1791, 2059, 874, 997, 952,
-            core_358_pids[-1]
-        ]
-        for prot_id in protected_papers:
-            assert prot_id in new_pos, f"Protected paper id={prot_id} dropped!"
-            assert sub_map[prot_id] >= 1.9339, f"Protected paper id={prot_id} priority < 1.9339"
-
-        # Tier 1: Top 358 positions in submission must be 100% the 358 Main Core papers
-        sub_sorted = sub_df.sort_values(by="priority", ascending=False).reset_index(drop=True)
-        top_358_sub = list(sub_sorted.iloc[:358]["id"].values.astype(int))
-        assert set(top_358_sub) == set(retained_core_358), "Top 358 positions must be 100% the 358 main Core papers!"
-
-        spearman_core, _ = stats.spearmanr(
-            [anc_map[pid] for pid in retained_core_358],
-            [sub_map[pid] for pid in retained_core_358],
+    def generate(
+        self,
+        artifacts: Optional[Dict[str, Any]] = None,
+        *,
+        test_ids: Optional[np.ndarray] = None,
+        probs_5class: Optional[np.ndarray] = None,
+        r_hat: Optional[np.ndarray] = None,
+        g_hat: Optional[np.ndarray] = None,
+        raw_meta_g: Optional[np.ndarray] = None,
+        is_frontmatter: Optional[np.ndarray] = None,
+        venues: Optional[np.ndarray] = None,
+        active_mask: Optional[np.ndarray] = None,
+        reoptimize: bool = False,
+        gatekeeper: Optional[Any] = None,
+        method4_trainer: Optional[Any] = None,
+        vy_calibrator: Optional[Any] = None,
+        feature_pipeline: Optional[Any] = None,
+        output_path: Optional[str | Path] = None,
+    ) -> pd.DataFrame:
+        """Runs unconstrained Dinkelbach/MC298 MBR selection and writes validated Submission.csv."""
+        del method4_trainer, vy_calibrator, feature_pipeline
+        data = self._extract_bundle_inputs(
+            artifacts=artifacts,
+            test_ids=test_ids,
+            probs_5class=probs_5class,
+            r_hat=r_hat,
+            g_hat=g_hat,
+            raw_meta_g=raw_meta_g,
+            is_frontmatter=is_frontmatter,
+            venues=venues,
+            active_mask=None if reoptimize else active_mask,
+            gatekeeper=gatekeeper,
         )
-        assert 0.9750 <= spearman_core <= 0.9965, (
-            f"Core 358 Spearman {spearman_core:.6f} outside [0.9750, 0.9965]!"
+        if reoptimize:
+            data["active_mask"] = None
+
+        ids = data["test_ids"]
+        fm = data["is_frontmatter"]
+        g_arr = data["g_hat"]
+        r_arr = data["r_hat"]
+        raw_g = data["raw_meta_g"]
+        p5 = data["probs_5class"]
+        venues_arr = data["venues"]
+        mask = data["active_mask"]
+
+        diag: Dict[str, Any] = {}
+        if mask is None:
+            dink = DinkelbachWCRCSolver()
+            dink_mask, dink_diag = dink.solve(r_hat=r_arr, g_hat=g_arr, is_frontmatter=fm, ids=ids)
+            diag["dinkelbach"] = dink_diag
+            if self.use_mbr and p5 is not None:
+                mbr = MC298MBRSolver(
+                    n_scenarios=self.mbr_scenarios,
+                    sample_size=min(298, len(ids)),
+                    seed=self.seed,
+                )
+                mask, mbr_diag = mbr.solve(
+                    probs_5class=p5,
+                    g_hat=g_arr,
+                    venues=venues_arr,
+                    is_frontmatter=fm,
+                    ids=ids,
+                    init_active_mask=dink_mask,
+                    r_hat=r_arr,
+                )
+                diag["mbr"] = mbr_diag
+            else:
+                mask = dink_mask
+        mask = np.asarray(mask, dtype=bool) & (~fm)
+
+        priorities = self._map_priorities(ids, mask, g_arr, raw_g, fm)
+
+        df_out = pd.DataFrame({"id": ids, "priority": priorities})
+
+        # Align strictly to exact data/raw/Submission.csv row order when present
+        template_ids: Optional[np.ndarray] = None
+        if self.sample_submission_path.exists():
+            tmpl = pd.read_csv(self.sample_submission_path)
+            template_ids = tmpl["id"].to_numpy(dtype=np.int64)
+            if set(template_ids.tolist()) == set(ids.tolist()) and len(template_ids) == len(ids):
+                df_out = df_out.set_index("id").loc[template_ids].reset_index()
+                id_to_fm = {int(tid): bool(fval) for tid, fval in zip(ids, fm)}
+                fm_aligned = np.array([id_to_fm[int(tid)] for tid in template_ids], dtype=bool)
+            else:
+                template_ids = ids
+                fm_aligned = fm
+        else:
+            template_ids = ids
+            fm_aligned = fm
+
+        stats = self.verify_submission(df_out, template_ids=template_ids, is_frontmatter=fm_aligned)
+        diag["submission_stats"] = stats
+        self.last_diagnostics_ = diag
+
+        out_file = Path(self.output_path if output_path is None else output_path)
+        if self.sample_submission_path.exists() and out_file.resolve() == self.sample_submission_path.resolve():
+            raise ValueError(f"Refusing to overwrite immutable template {self.sample_submission_path}")
+
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        df_out.to_csv(out_file, index=False, float_format="%.8f")
+        logger.info(
+            f"Generated {out_file} | total={stats['n_total']}, active={stats['n_active']} "
+            f"({stats['active_fraction']:.3f}), min_gap={stats['min_gap']:.6f}"
         )
-
-        # Max rank shift on Main Core 358 <= 35
-        orig_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(retained_core_358)}
-        new_rank_map = {int(pid): idx + 1 for idx, pid in enumerate(top_358_sub)}
-        max_shift = max(abs(new_rank_map[pid] - orig_rank_map[pid]) for pid in retained_core_358)
-        assert 15 <= max_shift <= 35, f"Max rank shift {max_shift} outside [15, 35]!"
-
-        # Tier 2: Pure Tail 12 of KR & LPNMR (Ranks 359..370, priorities in [0.5000, 1.4500])
-        pure_12_tail = [
-            1329, 888, 863, 776, 773, 1299, 1061, 986, 1368, 1320, 1060, 1132
-        ]
-        ranks_359_370 = list(sub_sorted.iloc[358:370]["id"].values.astype(int))
-        assert ranks_359_370 == pure_12_tail, (
-            f"Ranks 359..370 must be exact 12 pure tail papers in order! Got: {ranks_359_370}"
-        )
-
-        # Non-intrusive priority separation checks
-        min_tier1_p = min(sub_map[pid] for pid in retained_core_358)
-        max_tier2_p = max(sub_map[pid] for pid in pure_12_tail)
-        min_tier2_p = min(sub_map[pid] for pid in pure_12_tail)
-
-        assert min_tier1_p >= 1.9339, f"min_tier1 {min_tier1_p:.6f} < 1.9339"
-        assert max_tier2_p <= 1.4500 and min_tier2_p >= 0.5000, (
-            f"Tier 2 priorities [{min_tier2_p:.6f}, {max_tier2_p:.6f}] outside [0.5000, 1.4500]"
-        )
-        assert min_tier1_p > max_tier2_p, f"Overlap between Tier 1 min ({min_tier1_p}) and Tier 2 max ({max_tier2_p})"
-
-        # Top 15 shield invariant
-        top_15_ids = set(sub_sorted.head(15)["id"].values.astype(int))
-        assert int(sub_sorted.iloc[0]["id"]) == core_358_pids[0], f"Rank 1 must be anchor top {core_358_pids[0]}, got {sub_sorted.iloc[0]['id']}"
-        for elite_id in core_358_pids[:10]:
-            assert elite_id in top_15_ids, f"Elite anchor paper id={elite_id} missing from Top 15!"
+        return df_out
