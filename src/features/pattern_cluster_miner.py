@@ -106,6 +106,11 @@ class PatternClusterMiner:
         self.train_y_stats: Optional[np.ndarray] = None  # (N_train, 3): grade, pos, elite
         self._train_df_ref: Optional[pd.DataFrame] = None
         self._train_emb_ref: Optional[np.ndarray] = None
+        self._n_inner_folds: int = 0
+        self._train_inner_fold_id: np.ndarray = np.zeros(0, dtype=np.int64)
+        self._vmf_fold_tables: List[Tuple[np.ndarray, np.ndarray, np.ndarray, float, float, float]] = []
+        self._bip_fold_tables: List[Tuple[Dict[int, List[float]], Dict[Tuple[str, int], List[float]]]] = []
+        self._pat_fold_tables: List[Tuple[Dict[Any, List[float]], int, int, int]] = []
         self.is_fitted: bool = False
 
     def feature_names(self) -> List[str]:
@@ -344,10 +349,34 @@ class PatternClusterMiner:
         self.vmf_S_pos = np.sum(g_masked * pos_bin[:, None], axis=0)
         self.vmf_S_elite = np.sum(g_masked * elite_bin[:, None], axis=0)
 
-        # Internal 5-fold OOF for Polar vMF (D_+: y>=4 vs D_-: y==1)
+        # Internal 5-fold partition (label-blind & group-invariant) for zero-leakage supervised cluster/pattern stats
         self._polar_inner_models.clear()
         self._polar_train_oof = np.zeros((n, 3), dtype=np.float32)
         inner_folds = make_internal_folds(pos_bin, self.train_group_ids, n_splits=5, seed=self.seed)
+        self._n_inner_folds = len(inner_folds)
+        self._train_inner_fold_id = np.zeros(n, dtype=np.int64)
+        for m_idx, (_, in_va) in enumerate(inner_folds):
+            self._train_inner_fold_id[in_va] = m_idx
+
+        self._vmf_fold_tables.clear()
+        c_vmf = self.bayes_c
+        for in_tr, _ in inner_folds:
+            clean_tr = np.zeros(n, dtype=bool)
+            clean_tr[in_tr] = non_fm[in_tr]
+            gn_m = int(np.sum(clean_tr))
+            p_g_m = float(np.sum(grades[clean_tr]) / gn_m) if gn_m > 0 else self.global_grade
+            p_p_m = float(np.sum(pos_bin[clean_tr]) / gn_m) if gn_m > 0 else self.global_pos
+            p_e_m = float(np.sum(elite_bin[clean_tr]) / gn_m) if gn_m > 0 else self.global_elite
+            w_m = clean_tr.astype(np.float64)[:, None]
+            gm = gamma_tr * w_m
+            n_k_m = np.sum(gm, axis=0)
+            s_g_m = np.sum(gm * grades[:, None], axis=0)
+            s_p_m = np.sum(gm * pos_bin[:, None], axis=0)
+            s_e_m = np.sum(gm * elite_bin[:, None], axis=0)
+            rate_g_m = ((s_g_m + c_vmf * p_g_m) / (n_k_m + c_vmf)).astype(np.float32)
+            rate_p_m = ((s_p_m + c_vmf * p_p_m) / (n_k_m + c_vmf)).astype(np.float32)
+            rate_e_m = ((s_e_m + c_vmf * p_e_m) / (n_k_m + c_vmf)).astype(np.float32)
+            self._vmf_fold_tables.append((rate_g_m, rate_p_m, rate_e_m, p_g_m, p_p_m, p_e_m))
         for in_tr, in_va in inner_folds:
             in_non_fm = non_fm[in_tr]
             pos_sub = Z[in_tr][(labels[in_tr] >= 4.0) & in_non_fm]
@@ -427,6 +456,29 @@ class PatternClusterMiner:
             self.vc_stats[vc_key][2] += p_v
 
             self.train_bip_assign[pid] = (cid, vc_key, g_v, p_v, e_v)
+
+        self._bip_fold_tables.clear()
+        for in_tr, _ in inner_folds:
+            b_m: Dict[int, List[float]] = {}
+            vc_m: Dict[Tuple[str, int], List[float]] = {}
+            for idx in in_tr:
+                if fm_mask[idx]:
+                    continue
+                row = train_df.iloc[idx]
+                cid = int(bip_assign[idx])
+                venue = safe_str(row.get("venue", "")).lower() or "unk"
+                vc_key = (venue, int(vmf_assign[idx]))
+                g_v, p_v, e_v = float(grades[idx]), float(pos_bin[idx]), float(elite_bin[idx])
+                b_ent = b_m.setdefault(cid, [0.0, 0.0, 0.0, 0.0])
+                b_ent[0] += 1.0
+                b_ent[1] += g_v
+                b_ent[2] += p_v
+                b_ent[3] += e_v
+                vc_ent = vc_m.setdefault(vc_key, [0.0, 0.0, 0.0])
+                vc_ent[0] += 1.0
+                vc_ent[1] += g_v
+                vc_ent[2] += p_v
+            self._bip_fold_tables.append((b_m, vc_m))
 
         # 2. Pillar 2: EFIM / Closed Emerging Patterns strictly on Train_Fold_k
         auth_cnts: collections.Counter[str] = collections.Counter()
@@ -530,6 +582,34 @@ class PatternClusterMiner:
                 st[3] += u_pos
                 st[4] += u_neg
 
+        # Precompute strict complement EFIM/pattern label stats per internal fold (zero S - y_i leak)
+        self._pat_fold_tables.clear()
+        pid_by_row = [int(r.get("id", idx)) for idx, (_, r) in enumerate(train_df.iterrows())]
+        for in_tr, _ in inner_folds:
+            p_stats_m: Dict[Any, List[float]] = {}
+            np_m = ne_m = nn_m = 0
+            for idx in in_tr:
+                if fm_mask[idx]:
+                    continue
+                info = self.train_tx_info.get(pid_by_row[int(idx)])
+                if info is None:
+                    continue
+                c_tx1, c_pairs, is_p, is_e, is_n, u_pos, u_neg = info
+                if is_p > 0.5:
+                    np_m += 1
+                else:
+                    nn_m += 1
+                if is_e > 0.5:
+                    ne_m += 1
+                for pat in list(c_tx1) + list(c_pairs):
+                    st_m = p_stats_m.setdefault(pat, [0.0, 0.0, 0.0, 0.0, 0.0])
+                    st_m[0] += is_p
+                    st_m[1] += is_e
+                    st_m[2] += is_n
+                    st_m[3] += u_pos
+                    st_m[4] += u_neg
+            self._pat_fold_tables.append((p_stats_m, max(1, np_m), max(1, ne_m), max(1, nn_m)))
+
         self.is_fitted = True
         return self
 
@@ -561,7 +641,7 @@ class PatternClusterMiner:
         assert self.vmf_centers is not None and self.vmf_kappas is not None and self.vmf_weights is not None
         assert self.vmf_N_k is not None and self.vmf_S_grade is not None and self.vmf_S_pos is not None and self.vmf_S_elite is not None
 
-        # 1A. vMF posteriors & shrunk cluster rates
+        # 1A. vMF posteriors & shrunk cluster rates via internal OOF folds (zero S - y_i leak)
         if is_train_ref and self.vmf_train_gamma is not None:
             gamma = self.vmf_train_gamma
         else:
@@ -578,44 +658,32 @@ class PatternClusterMiner:
         vmf_entropy = (-np.sum(gamma * np.log(np.maximum(gamma, 1e-12)), axis=1) / denom_ent).astype(np.float32)
 
         c = self.bayes_c
-        lgo_priors: List[Tuple[float, float, float]] = []
-        for i, (_, row) in enumerate(df.iterrows()):
-            pid = int(row.get("id", i))
-            n_k = self.vmf_N_k.copy()
-            s_g = self.vmf_S_grade.copy()
-            s_p = self.vmf_S_pos.copy()
-            s_e = self.vmf_S_elite.copy()
-            gn = self._global_n
-            gs_g, gs_p, gs_e = self._global_sum_grade, self._global_sum_pos, self._global_sum_elite
-
-            if (is_train_ref or pid in self.train_pid_to_row) and self.train_group_ids is not None and self.train_fm_mask is not None and self.train_y_stats is not None:
-                r_idx = i if is_train_ref else self.train_pid_to_row[pid]
-                gid = int(self.train_group_ids[r_idx])
-                excl_rows = self.group_to_rows.get(gid, [r_idx])
-                for er in excl_rows:
-                    if not self.train_fm_mask[er]:
-                        g_er = self.vmf_train_gamma[er]  # type: ignore[index]
-                        n_k = np.maximum(0.0, n_k - g_er)
-                        yg, yp, ye = float(self.train_y_stats[er, 0]), float(self.train_y_stats[er, 1]), float(self.train_y_stats[er, 2])
-                        s_g = np.maximum(0.0, s_g - g_er * yg)
-                        s_p = np.maximum(0.0, s_p - g_er * yp)
-                        s_e = np.maximum(0.0, s_e - g_er * ye)
-                        gn -= 1
-                        gs_g -= yg
-                        gs_p -= yp
-                        gs_e -= ye
-
-            p_g = (gs_g / gn) if gn > 0 else self.global_grade
-            p_p = (gs_p / gn) if gn > 0 else self.global_pos
-            p_e = (gs_e / gn) if gn > 0 else self.global_elite
-            lgo_priors.append((p_g, p_p, p_e))
-
-            rate_g = (s_g + c * p_g) / (n_k + c)
-            rate_p = (s_p + c * p_p) / (n_k + c)
-            rate_e = (s_e + c * p_e) / (n_k + c)
-            vmf_eb_grade[i] = float(np.dot(gamma[i], rate_g))
-            vmf_eb_pos[i] = float(np.dot(gamma[i], rate_p))
-            vmf_eb_elite[i] = float(np.dot(gamma[i], rate_e))
+        n_inner = len(self._vmf_fold_tables)
+        if is_train_ref and n_inner > 0:
+            row_priors: List[Tuple[float, float, float]] = []
+            for i in range(n):
+                m = int(self._train_inner_fold_id[i])
+                rate_g, rate_p, rate_e, p_g, p_p, p_e = self._vmf_fold_tables[m]
+                row_priors.append((p_g, p_p, p_e))
+                vmf_eb_grade[i] = float(np.dot(gamma[i], rate_g))
+                vmf_eb_pos[i] = float(np.dot(gamma[i], rate_p))
+                vmf_eb_elite[i] = float(np.dot(gamma[i], rate_e))
+        elif n_inner > 0:
+            mean_rg = np.mean([t[0] for t in self._vmf_fold_tables], axis=0)
+            mean_rp = np.mean([t[1] for t in self._vmf_fold_tables], axis=0)
+            mean_re = np.mean([t[2] for t in self._vmf_fold_tables], axis=0)
+            vmf_eb_grade = (gamma @ mean_rg).astype(np.float32)
+            vmf_eb_pos = (gamma @ mean_rp).astype(np.float32)
+            vmf_eb_elite = (gamma @ mean_re).astype(np.float32)
+            row_priors = [(t[3], t[4], t[5]) for t in self._vmf_fold_tables]
+        else:
+            rate_g = ((self.vmf_S_grade + c * self.global_grade) / (self.vmf_N_k + c)).astype(np.float32)
+            rate_p = ((self.vmf_S_pos + c * self.global_pos) / (self.vmf_N_k + c)).astype(np.float32)
+            rate_e = ((self.vmf_S_elite + c * self.global_elite) / (self.vmf_N_k + c)).astype(np.float32)
+            vmf_eb_grade = (gamma @ rate_g).astype(np.float32)
+            vmf_eb_pos = (gamma @ rate_p).astype(np.float32)
+            vmf_eb_elite = (gamma @ rate_e).astype(np.float32)
+            row_priors = [(self.global_grade, self.global_pos, self.global_elite)] * n
 
         # Polar vMF OOF / bagged inner predictions
         if is_train_ref and self._polar_train_oof is not None:
@@ -655,54 +723,100 @@ class PatternClusterMiner:
         vc_eb_pos = np.zeros(n, dtype=np.float32)
 
         for i, (_, row) in enumerate(df.iterrows()):
-            pid = int(row.get("id", i))
             cid = int(bip_assign_q[i])
             venue = safe_str(row.get("venue", "")).lower() or "unk"
             vc_key = (venue, int(vmf_assign[i]))
 
-            b_st = list(self.bip_cluster_stats.get(cid, [0.0, 0.0, 0.0, 0.0]))
-            vc_st = list(self.vc_stats.get(vc_key, [0.0, 0.0, 0.0]))
+            if is_train_ref and self._bip_fold_tables:
+                m = int(self._train_inner_fold_id[i])
+                b_map, vc_map = self._bip_fold_tables[m]
+                b_st = b_map.get(cid, [0.0, 0.0, 0.0, 0.0])
+                vc_st = vc_map.get(vc_key, [0.0, 0.0, 0.0])
+                p_g, p_p, p_e = row_priors[i]
+                bip_eb_grade[i] = float((b_st[1] + c * p_g) / (b_st[0] + c))
+                bip_eb_pos[i] = float((b_st[2] + c * p_p) / (b_st[0] + c))
+                bip_eb_elite[i] = float((b_st[3] + c * p_e) / (b_st[0] + c))
+                vc_eb_grade[i] = float((vc_st[1] + c * p_g) / (vc_st[0] + c))
+                vc_eb_pos[i] = float((vc_st[2] + c * p_p) / (vc_st[0] + c))
+            elif self._bip_fold_tables:
+                bg_acc = bp_acc = be_acc = vcg_acc = vcp_acc = 0.0
+                for m_idx, (b_map, vc_map) in enumerate(self._bip_fold_tables):
+                    b_st = b_map.get(cid, [0.0, 0.0, 0.0, 0.0])
+                    vc_st = vc_map.get(vc_key, [0.0, 0.0, 0.0])
+                    p_g, p_p, p_e = row_priors[m_idx]
+                    bg_acc += (b_st[1] + c * p_g) / (b_st[0] + c)
+                    bp_acc += (b_st[2] + c * p_p) / (b_st[0] + c)
+                    be_acc += (b_st[3] + c * p_e) / (b_st[0] + c)
+                    vcg_acc += (vc_st[1] + c * p_g) / (vc_st[0] + c)
+                    vcp_acc += (vc_st[2] + c * p_p) / (vc_st[0] + c)
+                inv_k = 1.0 / float(len(self._bip_fold_tables))
+                bip_eb_grade[i] = float(bg_acc * inv_k)
+                bip_eb_pos[i] = float(bp_acc * inv_k)
+                bip_eb_elite[i] = float(be_acc * inv_k)
+                vc_eb_grade[i] = float(vcg_acc * inv_k)
+                vc_eb_pos[i] = float(vcp_acc * inv_k)
 
-            # Exclude self and group twins if querying train rows
-            if is_train_ref or pid in self.train_pid_to_row:
-                r_idx = i if is_train_ref else self.train_pid_to_row[pid]
-                gid = int(self.train_group_ids[r_idx])  # type: ignore[index]
-                for er in self.group_to_rows.get(gid, [r_idx]):
-                    epid = int(self._train_df_ref.iloc[er].get("id", er)) if self._train_df_ref is not None else -1
-                    info = self.train_bip_assign.get(epid)
-                    if info is not None:
-                        e_cid, e_vck, eg, ep, ee = info
-                        if e_cid == cid:
-                            b_st[0] = max(0.0, b_st[0] - 1.0)
-                            b_st[1] = max(0.0, b_st[1] - eg)
-                            b_st[2] = max(0.0, b_st[2] - ep)
-                            b_st[3] = max(0.0, b_st[3] - ee)
-                        if e_vck == vc_key:
-                            vc_st[0] = max(0.0, vc_st[0] - 1.0)
-                            vc_st[1] = max(0.0, vc_st[1] - eg)
-                            vc_st[2] = max(0.0, vc_st[2] - ep)
+        # 2. Pillar 2: EFIM / Closed Emerging Pattern Scoring via internal OOF folds
+        def _score_efim_with_table(
+            all_pats: List[Any],
+            p_stats: Dict[Any, List[float]],
+            n_pos_eff: int,
+            n_elite_eff: int,
+            n_neg_eff: int,
+        ) -> np.ndarray:
+            lo_pos_list: List[float] = []
+            lo_elite_list: List[float] = []
+            up_list: List[float] = []
+            un_list: List[float] = []
+            p2_lo_list: List[float] = []
+            p2_up_list: List[float] = []
+            p2_un_list: List[float] = []
+            for pat in all_pats:
+                st = p_stats.get(pat)
+                if st is None:
+                    continue
+                cp, ce, cn, up, un = st[0], st[1], st[2], st[3], st[4]
+                supp_p = (cp + 0.5) / (float(n_pos_eff) + 1.0)
+                supp_e = (ce + 0.5) / (float(n_elite_eff) + 1.0)
+                supp_n = (cn + 0.5) / (float(n_neg_eff) + 1.0)
+                lo_pn = float(np.log(supp_p / supp_n))
+                lo_en = float(np.log(supp_e / supp_n))
+                lo_pos_list.append(lo_pn)
+                lo_elite_list.append(lo_en)
+                up_val = float(np.log1p(up))
+                un_val = float(np.log1p(un))
+                up_list.append(up_val)
+                un_list.append(un_val)
+                if isinstance(pat, tuple):
+                    p2_lo_list.append(lo_pn)
+                    p2_up_list.append(up_val)
+                    p2_un_list.append(un_val)
+            if not lo_pos_list:
+                return np.zeros(14, dtype=np.float32)
+            up_mean = float(np.mean(up_list))
+            un_mean = float(np.mean(un_list))
+            p2_up_m = float(np.mean(p2_up_list)) if p2_up_list else 0.0
+            p2_un_m = float(np.mean(p2_un_list)) if p2_un_list else 0.0
+            return np.array([
+                float(np.log1p(len(lo_pos_list))),
+                float(np.mean(lo_pos_list)),
+                float(np.max(lo_pos_list)),
+                float(np.min(lo_pos_list)),
+                float(np.mean(lo_elite_list)),
+                float(np.max(lo_elite_list)),
+                up_mean,
+                un_mean,
+                up_mean - un_mean,
+                float(sum(1 for v in lo_pos_list if v > 0.4)),
+                float(sum(1 for v in lo_pos_list if v < -0.4)),
+                float(np.max(p2_lo_list)) if p2_lo_list else 0.0,
+                float(np.min(p2_lo_list)) if p2_lo_list else 0.0,
+                p2_up_m - p2_un_m,
+            ], dtype=np.float32)
 
-            p_g, p_p, p_e = lgo_priors[i]
-            bip_eb_grade[i] = float((b_st[1] + c * p_g) / (b_st[0] + c))
-            bip_eb_pos[i] = float((b_st[2] + c * p_p) / (b_st[0] + c))
-            bip_eb_elite[i] = float((b_st[3] + c * p_e) / (b_st[0] + c))
-            vc_eb_grade[i] = float((vc_st[1] + c * p_g) / (vc_st[0] + c))
-            vc_eb_pos[i] = float((vc_st[2] + c * p_p) / (vc_st[0] + c))
-
-        # 2. Pillar 2: EFIM / Closed Emerging Pattern Scoring (LOO/LGO-safe)
         pat_feats = np.zeros((n, 14), dtype=np.float32)
         for i, (_, row) in enumerate(df.iterrows()):
             pid = int(row.get("id", i))
-            is_train_row = is_train_ref or (pid in self.train_pid_to_row)
-
-            # Collect LOO subtractions across group twins
-            twin_pids: List[int] = []
-            if is_train_row and self.train_group_ids is not None and self._train_df_ref is not None:
-                r_idx = i if is_train_ref else self.train_pid_to_row[pid]
-                gid = int(self.train_group_ids[r_idx])
-                for er in self.group_to_rows.get(gid, [r_idx]):
-                    twin_pids.append(int(self._train_df_ref.iloc[er].get("id", er)))
-
             if pid in self.train_tx_info:
                 c_tx1, c_pairs, _, _, _, _, _ = self.train_tx_info[pid]
             else:
@@ -715,92 +829,19 @@ class PatternClusterMiner:
                     for b_i in range(a_i + 1, len(kept))
                     if (kept[a_i], kept[b_i]) in self.closed_2items
                 ]
-
-            sub_pos = 0.0
-            sub_elite = 0.0
-            sub_neg = 0.0
-            twin_pat_sub: Dict[Any, List[float]] = collections.defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])
-            for tpid in twin_pids:
-                t_info = self.train_tx_info.get(tpid)
-                if t_info is None:
-                    continue
-                t_c1, t_c2, tip, tie, tin, tup, tun = t_info
-                sub_pos += tip
-                sub_elite += tie
-                sub_neg += tin
-                for pat in list(t_c1) + list(t_c2):
-                    acc = twin_pat_sub[pat]
-                    acc[0] += tip
-                    acc[1] += tie
-                    acc[2] += tin
-                    acc[3] += tup
-                    acc[4] += tun
-
-            n_pos_eff = max(1.0, float(self.n_clean_pos) - sub_pos)
-            n_elite_eff = max(1.0, float(self.n_clean_elite) - sub_elite)
-            n_neg_eff = max(1.0, float(self.n_clean_neg) - sub_neg)
-
             all_pats: List[Any] = list(c_tx1) + list(c_pairs)
             if not all_pats:
                 continue
 
-            lo_pos_list: List[float] = []
-            lo_elite_list: List[float] = []
-            up_list: List[float] = []
-            un_list: List[float] = []
-            p2_lo_list: List[float] = []
-            p2_up_list: List[float] = []
-            p2_un_list: List[float] = []
-
-            for pat in all_pats:
-                st = self.pat_stats.get(pat)
-                if st is None:
-                    continue
-                sub = twin_pat_sub.get(pat, [0.0, 0.0, 0.0, 0.0, 0.0])
-                cp = max(0.0, st[0] - sub[0])
-                ce = max(0.0, st[1] - sub[1])
-                cn = max(0.0, st[2] - sub[2])
-                up = max(0.0, st[3] - sub[3])
-                un = max(0.0, st[4] - sub[4])
-
-                supp_p = (cp + 0.5) / (n_pos_eff + 1.0)
-                supp_e = (ce + 0.5) / (n_elite_eff + 1.0)
-                supp_n = (cn + 0.5) / (n_neg_eff + 1.0)
-                lo_pn = float(np.log(supp_p / supp_n))
-                lo_en = float(np.log(supp_e / supp_n))
-
-                lo_pos_list.append(lo_pn)
-                lo_elite_list.append(lo_en)
-                up_val = float(np.log1p(up))
-                un_val = float(np.log1p(un))
-                up_list.append(up_val)
-                un_list.append(un_val)
-                if isinstance(pat, tuple):
-                    p2_lo_list.append(lo_pn)
-                    p2_up_list.append(up_val)
-                    p2_un_list.append(un_val)
-
-            if lo_pos_list:
-                up_mean = float(np.mean(up_list))
-                un_mean = float(np.mean(un_list))
-                p2_up_m = float(np.mean(p2_up_list)) if p2_up_list else 0.0
-                p2_un_m = float(np.mean(p2_un_list)) if p2_un_list else 0.0
-                pat_feats[i] = [
-                    float(np.log1p(len(lo_pos_list))),
-                    float(np.mean(lo_pos_list)),
-                    float(np.max(lo_pos_list)),
-                    float(np.min(lo_pos_list)),
-                    float(np.mean(lo_elite_list)),
-                    float(np.max(lo_elite_list)),
-                    up_mean,
-                    un_mean,
-                    up_mean - un_mean,
-                    float(sum(1 for v in lo_pos_list if v > 0.4)),
-                    float(sum(1 for v in lo_pos_list if v < -0.4)),
-                    float(np.max(p2_lo_list)) if p2_lo_list else 0.0,
-                    float(np.min(p2_lo_list)) if p2_lo_list else 0.0,
-                    p2_up_m - p2_un_m,
-                ]
+            if is_train_ref and self._pat_fold_tables:
+                m = int(self._train_inner_fold_id[i])
+                p_stats_m, np_m, ne_m, nn_m = self._pat_fold_tables[m]
+                pat_feats[i] = _score_efim_with_table(all_pats, p_stats_m, np_m, ne_m, nn_m)
+            elif self._pat_fold_tables:
+                acc = np.zeros(14, dtype=np.float64)
+                for p_stats_m, np_m, ne_m, nn_m in self._pat_fold_tables:
+                    acc += _score_efim_with_table(all_pats, p_stats_m, np_m, ne_m, nn_m)
+                pat_feats[i] = (acc / float(len(self._pat_fold_tables))).astype(np.float32)
 
         mat = np.column_stack([
             gamma_pad,
