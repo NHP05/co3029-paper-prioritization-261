@@ -22,7 +22,7 @@ class SubmissionGenerator:
     def __init__(
         self,
         sample_submission_path: str | Path = "data/raw/Submission.csv",
-        output_path: str | Path = "Submission.csv",
+        output_path: str | Path = "submissions/submission.csv",
         min_priority: float = 0.50,
         max_priority: float = 0.99,
         mbr_scenarios: int = 500,

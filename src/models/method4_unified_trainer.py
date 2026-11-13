@@ -43,13 +43,18 @@ def _exact_wcrc_eval(
     y_true: np.ndarray,
     ids: Optional[np.ndarray] = None,
 ) -> Dict[str, float]:
-    """Evaluates discrete WCRC harmonic score on realized labels without leakage."""
+    """Evaluates discrete WCRC harmonic score on realized labels without leakage.
+
+    Q uses graded utility (y - 1) / 4 with DCG weights 1 / log2(r + 1);
+    R uses binary coverage recall of genuine papers (y >= 2).
+    """
     sel_idx = np.flatnonzero(active_mask)
     m = len(sel_idx)
     y_f = np.asarray(y_true, dtype=np.float64)
     g_true = np.clip((y_f - 1.0) / 4.0, 0.0, 1.0)
-    total_rel = float(np.sum(g_true))
-    if m == 0 or total_rel <= 0.0:
+    r_true = (y_f >= 2.0).astype(np.float64)
+    total_pos = float(np.sum(r_true))
+    if m == 0 or total_pos <= 0.0:
         return {"Q": 0.0, "R": 0.0, "Score": 0.0, "m": float(m)}
 
     if ids is not None:
@@ -60,12 +65,14 @@ def _exact_wcrc_eval(
     else:
         order_keys = sorted(sel_idx.tolist(), key=lambda i: -float(g_score[i]))
 
+    ord_idx = np.asarray(order_keys, dtype=np.int64)
     ranks = np.arange(1, m + 1, dtype=np.float64)
     w = 1.0 / np.log2(ranks + 1.0)
-    g_ord = g_true[np.asarray(order_keys, dtype=np.int64)]
+    g_ord = g_true[ord_idx]
+    r_ord = r_true[ord_idx]
     num = float(np.sum(w * g_ord))
     q_val = num / float(np.sum(w))
-    r_val = float(np.sum(g_ord)) / total_rel
+    r_val = float(np.sum(r_ord)) / total_pos
     score = (2.0 * q_val * r_val / (q_val + r_val)) if (q_val + r_val) > 0.0 else 0.0
     return {"Q": q_val, "R": r_val, "Score": score, "m": float(m)}
 
@@ -95,8 +102,10 @@ class Method4UnifiedTrainer:
             None if model_cfg.get("w_hist") is None else float(model_cfg["w_hist"])
         )
         self.calibration_method: str = str(model_cfg.get("calibration_method", "venn_abers"))
+        opt_cfg = self.config.get("optimization", {})
+        mbr_cfg = opt_cfg.get("mbr", {}) if isinstance(opt_cfg.get("mbr"), dict) else {}
         self.mbr_scenarios: int = int(
-            self.config.get("optimization", {}).get("mbr_scenarios", 500)
+            mbr_cfg.get("n_scenarios", opt_cfg.get("mbr_scenarios", 500))
         )
         self.enable_lightgbm: bool = bool(model_cfg.get("enable_lightgbm", True))
         self.enable_catboost: bool = bool(model_cfg.get("enable_catboost", True))

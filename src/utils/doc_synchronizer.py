@@ -33,7 +33,7 @@ def sync_uptodate_and_docs(
     rep = Path(reports_dir) if reports_dir is not None else Path("reports")
     oof_path = str(oof_path or (rep / "tables" / "oof_predictions.csv"))
     folds_path = str(folds_path or (rep / "tables" / "cv_fold_metrics.csv"))
-    sub_path = str(sub_path or "Submission.csv")
+    sub_path = str(sub_path or "submissions/submission.csv")
     output_path = str(output_path or ((rep / "model_summary.md") if reports_dir is not None else "uptodate.md"))
     try:
         res = subprocess.run(
@@ -65,7 +65,8 @@ def sync_uptodate_and_docs(
         if {"Label", "priority"}.issubset(oof_df.columns):
             y_all = oof_df["Label"].values.astype(float)
             p_all = oof_df["priority"].values.astype(float)
-            m_all = CompetitionMetric.compute_metrics(p_all, y_all)
+            ids_all = oof_df["id"].values if "id" in oof_df.columns else None
+            m_all = CompetitionMetric.compute_metrics(p_all, y_all, ids=ids_all)
             all_score, all_q, all_r = float(m_all["Score"]), float(m_all["Q"]), float(m_all["R"])
 
             target_col = "is_target_domain"
@@ -77,7 +78,8 @@ def sync_uptodate_and_docs(
                 t_df = oof_df.copy()
 
             if len(t_df) > 0:
-                m_tar = CompetitionMetric.compute_metrics(t_df["priority"].values, t_df["Label"].values)
+                ids_tar = t_df["id"].values if "id" in t_df.columns else None
+                m_tar = CompetitionMetric.compute_metrics(t_df["priority"].values, t_df["Label"].values, ids=ids_tar)
                 tar_score, tar_q, tar_r = float(m_tar["Score"]), float(m_tar["Q"]), float(m_tar["R"])
                 mc_eval = MC298Evaluator(n_splits=500, sample_size=298, random_state=42)
                 mc_res = mc_eval.evaluate(t_df, t_df["priority"].values)

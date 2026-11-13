@@ -17,35 +17,102 @@ from src.utils.logger import get_logger
 logger = get_logger("Method4.Main")
 
 
-def _load_or_prepare_data(cfg: Dict[str, Any], allow_network: bool = False) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def _resolve_runtime_settings(
+    cfg: Dict[str, Any],
+    output_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Resolves paths and hyperparameters supporting configs/default.yaml and legacy layouts."""
+    paths_cfg = cfg.get("paths", {})
+    data_cfg = cfg.get("data", {})
+    val_cfg = cfg.get("validation", {})
+    enrich_cfg = cfg.get("enrichment", {})
+    inf_cfg = cfg.get("inference", {})
+    opt_cfg = cfg.get("optimization", {})
+    mbr_cfg = opt_cfg.get("mbr", {}) if isinstance(opt_cfg.get("mbr"), dict) else {}
+
+    raw_dir = data_cfg.get("raw_dir") or (
+        str(Path(paths_cfg["raw_train"]).parent) if "raw_train" in paths_cfg else "data/raw"
+    )
+    processed_dir = data_cfg.get("processed_dir") or (
+        str(Path(paths_cfg["clean_train"]).parent) if "clean_train" in paths_cfg else "data/processed"
+    )
+    folds_path = paths_cfg.get("folds_path") or data_cfg.get("folds_path") or "artifacts/folds_8.parquet"
+    scholarly_cache = (
+        paths_cfg.get("scholarly_cache")
+        or enrich_cfg.get("cache_path")
+        or "data/processed/scholarly_metadata_cache.parquet"
+    )
+    ckpt_dir = (
+        paths_cfg.get("model_checkpoint_dir")
+        or paths_cfg.get("models_dir")
+        or "artifacts/models"
+    )
+    sample_submission = (
+        inf_cfg.get("sample_submission_path")
+        or paths_cfg.get("sample_submission")
+        or "data/raw/Submission.csv"
+    )
+    final_submission = (
+        output_path
+        or inf_cfg.get("output_path")
+        or paths_cfg.get("final_submission")
+        or paths_cfg.get("submission_path")
+        or "submissions/submission.csv"
+    )
+    reports_dir = paths_cfg.get("reports_dir") or "reports"
+    seed = int(val_cfg.get("random_state", data_cfg.get("random_state", cfg.get("seed", 42))))
+
+    return {
+        "raw_dir": raw_dir,
+        "processed_dir": processed_dir,
+        "folds_path": folds_path,
+        "scholarly_cache": scholarly_cache,
+        "sim_threshold": float(enrich_cfg.get("title_sim_threshold", enrich_cfg.get("sim_threshold", 0.88))),
+        "citation_cutoff_year": int(enrich_cfg.get("citation_cutoff_year", 2025)),
+        "n_folds": int(val_cfg.get("n_folds", data_cfg.get("n_splits", 8))),
+        "group_title_sim_threshold": float(
+            val_cfg.get("group_title_sim_threshold", data_cfg.get("title_sim_threshold", 0.85))
+        ),
+        "seed": seed,
+        "checkpoint_dir": ckpt_dir,
+        "sample_submission": sample_submission,
+        "final_submission": final_submission,
+        "reports_dir": reports_dir,
+        "min_priority": float(inf_cfg.get("min_priority", 0.50)),
+        "max_priority": float(inf_cfg.get("max_priority", 0.99)),
+        "mbr_enabled": bool(mbr_cfg.get("enabled", opt_cfg.get("use_mbr", True))),
+        "mbr_scenarios": int(mbr_cfg.get("n_scenarios", opt_cfg.get("mbr_scenarios", 500))),
+        "mbr_seed": int(mbr_cfg.get("seed", seed)),
+    }
+
+
+def _load_or_prepare_data(
+    cfg: Dict[str, Any],
+    allow_network: bool = False,
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Loads cleaned datasets, offline/online enrichment metadata, and 8-fold TargetDomain split."""
     from src.data.preprocessor import Preprocessor
     from src.data.scholarly_enrichment import ScholarlyEnrichment
-    from src.metrics.target_domain_splitter import TargetDomainSplitter
+    from src.validation.target_domain_splitter import TargetDomainSplitter
 
-    data_cfg = cfg.get("data", {})
-    raw_dir = data_cfg.get("raw_dir", "data/raw")
-    processed_dir = data_cfg.get("processed_dir", "data/processed")
-    folds_path = data_cfg.get("folds_path", "artifacts/folds_8.parquet")
-
-    prep = Preprocessor(raw_dir=raw_dir, processed_dir=processed_dir)
+    s = _resolve_runtime_settings(cfg)
+    prep = Preprocessor(raw_dir=s["raw_dir"], processed_dir=s["processed_dir"])
     train_df, test_df = prep.ensure_processed_data()
 
-    enrich_cfg = cfg.get("enrichment", {})
     enricher = ScholarlyEnrichment(
-        parquet_path=enrich_cfg.get("cache_path", "data/processed/scholarly_metadata_cache.parquet"),
-        sim_threshold=float(enrich_cfg.get("sim_threshold", 0.88)),
-        citation_cutoff_year=int(enrich_cfg.get("citation_cutoff_year", 2025)),
+        parquet_path=s["scholarly_cache"],
+        sim_threshold=s["sim_threshold"],
+        citation_cutoff_year=s["citation_cutoff_year"],
     )
     train_df = enricher.enrich(train_df, allow_network=allow_network)
     test_df = enricher.enrich(test_df, allow_network=allow_network)
 
     splitter = TargetDomainSplitter(
-        n_splits=int(data_cfg.get("n_splits", 8)),
-        random_state=int(data_cfg.get("random_state", 42)),
-        title_sim_threshold=float(data_cfg.get("title_sim_threshold", 0.85)),
+        n_splits=s["n_folds"],
+        random_state=s["seed"],
+        title_sim_threshold=s["group_title_sim_threshold"],
     )
-    folds_df = splitter.load_or_create_folds(train_df, save_path=folds_path)
+    folds_df = splitter.load_or_create_folds(train_df, save_path=s["folds_path"])
     return train_df, test_df, folds_df
 
 
@@ -54,19 +121,15 @@ def _run_enrich(cfg: Dict[str, Any]) -> None:
     from src.data.preprocessor import Preprocessor
     from src.data.scholarly_enrichment import ScholarlyEnrichment
 
-    data_cfg = cfg.get("data", {})
-    enrich_cfg = cfg.get("enrichment", {})
-    prep = Preprocessor(
-        raw_dir=data_cfg.get("raw_dir", "data/raw"),
-        processed_dir=data_cfg.get("processed_dir", "data/processed"),
-    )
+    s = _resolve_runtime_settings(cfg)
+    prep = Preprocessor(raw_dir=s["raw_dir"], processed_dir=s["processed_dir"])
     train_df, test_df = prep.ensure_processed_data()
     all_df = pd.concat([train_df, test_df], ignore_index=True)
 
     enricher = ScholarlyEnrichment(
-        parquet_path=enrich_cfg.get("cache_path", "data/processed/scholarly_metadata_cache.parquet"),
-        sim_threshold=float(enrich_cfg.get("sim_threshold", 0.88)),
-        citation_cutoff_year=int(enrich_cfg.get("citation_cutoff_year", 2025)),
+        parquet_path=s["scholarly_cache"],
+        sim_threshold=s["sim_threshold"],
+        citation_cutoff_year=s["citation_cutoff_year"],
     )
     enricher.enrich_collection(all_df)
     logger.info("Completed Stage Enrich.")
@@ -104,16 +167,16 @@ def _run_train(cfg: Dict[str, Any], cpu_replay: bool = False) -> Dict[str, Any]:
     """Builds 8-fold zero-leakage feature matrices and executes Method-4 CV training."""
     from src.features.feature_pipeline import FeaturePipeline
 
+    s = _resolve_runtime_settings(cfg)
     train_df, test_df, folds_df = _load_or_prepare_data(cfg, allow_network=False)
     pipeline = FeaturePipeline(config=cfg, cpu_replay=cpu_replay)
     fold_datasets = pipeline.build_all_folds(train_df, test_df, folds_df)
 
-    ckpt_dir = cfg.get("paths", {}).get("model_checkpoint_dir", "artifacts/models")
     trainer = Method4UnifiedTrainer(
         config=cfg,
         cpu_replay=cpu_replay,
-        checkpoint_dir=ckpt_dir,
-        random_state=int(cfg.get("seed", 42)),
+        checkpoint_dir=s["checkpoint_dir"],
+        random_state=s["seed"],
     )
     bundle = trainer.fit_cv(fold_datasets, save_artifacts=True)
     logger.info("Completed Stage Train.")
@@ -126,34 +189,30 @@ def _run_infer(
     output_path: Optional[str] = None,
     gatekeeper: Optional[Any] = None,
 ) -> pd.DataFrame:
-    """Loads persisted posteriors (or live bundle), solves MC298-MBR, and writes Submission.csv."""
-    ckpt_dir = cfg.get("paths", {}).get("model_checkpoint_dir", "artifacts/models")
+    """Loads persisted posteriors (or live bundle), solves MC298-MBR, and writes submission CSV."""
+    s = _resolve_runtime_settings(cfg, output_path=output_path)
     if bundle is None:
-        bundle = Method4UnifiedTrainer.load_artifacts(checkpoint_dir=ckpt_dir)
-
-    inf_cfg = cfg.get("inference", {})
-    opt_cfg = cfg.get("optimization", {})
-    out_file = output_path or inf_cfg.get("output_path", "Submission.csv")
+        bundle = Method4UnifiedTrainer.load_artifacts(checkpoint_dir=s["checkpoint_dir"])
 
     gen = SubmissionGenerator(
-        sample_submission_path=inf_cfg.get("sample_submission_path", "data/raw/Submission.csv"),
-        output_path=out_file,
-        min_priority=float(inf_cfg.get("min_priority", 0.50)),
-        max_priority=float(inf_cfg.get("max_priority", 0.99)),
-        mbr_scenarios=int(opt_cfg.get("mbr_scenarios", 500)),
-        use_mbr=bool(opt_cfg.get("use_mbr", True)),
-        seed=int(cfg.get("seed", 42)),
+        sample_submission_path=s["sample_submission"],
+        output_path=s["final_submission"],
+        min_priority=s["min_priority"],
+        max_priority=s["max_priority"],
+        mbr_scenarios=s["mbr_scenarios"],
+        use_mbr=s["mbr_enabled"],
+        seed=s["mbr_seed"],
     )
     df_sub = gen.generate(
         artifacts=bundle,
         reoptimize=True,
         gatekeeper=gatekeeper,
-        output_path=out_file,
+        output_path=s["final_submission"],
     )
     sync_uptodate_and_docs(
-        sub_path=str(out_file),
-        processed_dir=cfg.get("data", {}).get("processed_dir", "data/processed"),
-        reports_dir=cfg.get("paths", {}).get("reports_dir", "reports"),
+        sub_path=str(s["final_submission"]),
+        processed_dir=s["processed_dir"],
+        reports_dir=s["reports_dir"],
     )
     return df_sub
 
@@ -181,7 +240,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "--output",
         type=str,
         default=None,
-        help="Output submission CSV path (default: Submission.csv)",
+        help="Output submission CSV path (default: submissions/submission.csv)",
     )
     return parser.parse_args(argv)
 
@@ -190,7 +249,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parse_args(argv)
     profile, device = HardwareRuntime.setup(cpu_only=args.cpu_replay)
     cfg = ConfigLoader.load(args.config) if args.config else ConfigLoader.get_default_config()
-    logger.info(f"Method-4 CLI started | mode={args.mode} | cpu_replay={args.cpu_replay} | profile={profile} | device={device}")
+    logger.info(
+        f"Method-4 CLI started | mode={args.mode} | cpu_replay={args.cpu_replay} "
+        f"| profile={profile} | device={device}"
+    )
 
     if args.mode == "enrich":
         _run_enrich(cfg)
