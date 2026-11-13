@@ -21,5 +21,9 @@ logs/*.log
 *.bak
 scratch/
 
-# Large models / local cache
+# Large models / local cache & artifacts
+artifacts/
 data/external/*.cache
+*.safetensors
+*.pt
+*.pth
