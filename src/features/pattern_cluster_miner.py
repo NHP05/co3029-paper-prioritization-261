@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+import re
 from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
 import numpy as np
@@ -273,7 +274,8 @@ class PatternClusterMiner:
         for a in parse_authors(get_effective_authors_raw(row))[:6]:
             if a in self.freq_authors:
                 items.add(f"AUTH:{a}")
-        concepts = safe_str(row.get("concepts", "")).lower().split()
+        raw_concepts = re.split(r"[;,|\s]+", safe_str(row.get("concepts", "")).lower())
+        concepts = [tok.strip(";,.") for tok in raw_concepts if tok.strip(";,.")]
         for c in concepts[:8]:
             if c and c != "general_theory":
                 items.add(f"CONCEPT:{c}")
@@ -460,12 +462,11 @@ class PatternClusterMiner:
         self.train_tx_info.clear()
 
         clean_idx = np.where(non_fm)[0]
-        self.n_clean_pos = max(1, int(np.sum(pos_bin[clean_idx] > 0.5)))
-        self.n_clean_elite = max(1, int(np.sum(elite_bin[clean_idx] > 0.5)))
-        self.n_clean_neg = max(1, int(np.sum(pos_bin[clean_idx] < 0.5)))
+        self.n_clean_pos = int(np.sum(pos_bin[clean_idx] > 0.5))
+        self.n_clean_elite = int(np.sum(elite_bin[clean_idx] > 0.5))
+        self.n_clean_neg = int(np.sum(pos_bin[clean_idx] < 0.5))
 
         item_supp: collections.Counter[str] = collections.Counter()
-        item_twu: collections.Counter[str] = collections.Counter()
         raw_txs: List[Tuple[int, Set[str], float, float, float, float, float]] = []
 
         for idx, (_, row) in enumerate(train_df.iterrows()):
@@ -474,21 +475,20 @@ class PatternClusterMiner:
                 continue
             tx = self._extract_tx_items(row, pid, is_train_fit=True)
             y_v = float(labels[idx])
-            u_pos = float((2.0 ** (y_v - 1.0) - 1.0) / 15.0)
-            u_neg = 1.0 if y_v == 1.0 else 0.0
             is_p = float(y_v >= 2.0)
             is_e = float(y_v >= 4.0)
-            is_n = float(y_v == 1.0)
-            tu = u_pos + u_neg
+            is_n = float(y_v < 2.0)
+            u_pos = float((2.0 ** (max(1.0, y_v) - 1.0) - 1.0) / 15.0)
+            u_neg = float(y_v < 2.0)
             for it in tx:
                 item_supp[it] += 1
-                item_twu[it] += tu
             raw_txs.append((pid, tx, is_p, is_e, is_n, u_pos, u_neg))
 
         min_supp = max(3, int(0.005 * max(1, len(raw_txs)))) if len(raw_txs) >= 60 else 1
-        freq_1 = {it for it, c in item_supp.items() if c >= min_supp and item_twu[it] >= float(min_supp) * 0.25}
+        # Unsupervised closed-itemset candidate discovery inside Train_Fold_k (label-blind -> strict LGO/self invariance)
+        freq_1 = {it for it, c in item_supp.items() if c >= min_supp}
 
-        # EFIM 2-itemset mining over high-utility 1-items
+        # EFIM 2-itemset mining over frequent 1-items (sorted deterministically by support/name)
         pair_supp: collections.Counter[Tuple[str, str]] = collections.Counter()
         tx_pairs_list: List[Tuple[int, Set[str], List[Tuple[str, str]], float, float, float, float, float]] = []
 
