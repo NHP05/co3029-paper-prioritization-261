@@ -116,15 +116,15 @@ def _make_replay_fixture(tmp_path: Path):
     tr_fused, _ = compute_fused_embedding({"sciembed_149m": tr_emb})
     te_fused, _ = compute_fused_embedding({"sciembed_149m": te_emb})
 
-    reranker = CrossEncoderReranker(cache_dir=tmp_path, top_pos=3, top_neg=3)
+    reranker = CrossEncoderReranker(cache_dir=tmp_path, top_pos=5, top_neg=5)
     plans, fold_arr, _ = reranker.build_fold_anchor_plans(
         train_df=train_df,
         test_df=test_df,
         folds_df=folds_df,
         train_fused_emb=tr_fused,
         test_fused_emb=te_fused,
-        top_pos=3,
-        top_neg=3,
+        top_pos=5,
+        top_neg=5,
     )
     pair_keys = reranker.deduplicate_pairs(
         plans,

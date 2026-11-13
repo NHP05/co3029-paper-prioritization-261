@@ -19,7 +19,7 @@ def test_rtf_cleaner_decodes_exact_row_counts_and_unicode() -> None:
 
     assert len(test_raw) == 596
     assert len(train_raw) == 2494
-    assert list(test_raw.columns) == ["id", "title", "venue", "year", "authors", "doi"]
+    assert list(test_raw.columns) == ["id", "title", "venue", "year", "authors", "doi", "authors_missing"]
 
     bad_patterns = ["\\uc0", "&apos;", "&quot;", "&amp;"]
     for df in (train_raw, test_raw):

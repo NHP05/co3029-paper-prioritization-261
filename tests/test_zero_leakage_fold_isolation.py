@@ -150,13 +150,35 @@ def test_folds_8_group_integrity_and_near_dup_grouping(tmp_path: Path) -> None:
     _check_folds_group_integrity(train_proc, folds_gen)
 
     # Synthetic duplicate DOI + near-duplicate title test
+    distinct_topics = [
+        "Automata Minimization via Partition Refinement",
+        "Bayesian Inference in Probabilistic Graphical Networks",
+        "Constraint Satisfaction with Conflict-Driven Clauses",
+        "Distributed Consensus under Byzantine Faults",
+        "Equivalence Checking for Quantum Circuits",
+        "Functional Reactive Synthesis from Temporal Specs",
+        "Graph Neural Representations for Program Graphs",
+        "Hardware Transactional Memory Verification",
+        "Interactive Theorem Proving with Dependent Types",
+        "Joint Embedding of Multimodal Knowledge Bases",
+        "Kleene Algebra with Tests and NetKAT",
+        "Linearizability Testing of Concurrent Queues",
+        "Monadic Second-Order Logic on Treewidth Bounded Graphs",
+        "Nonmonotonic Epistemic Reasoning in Multiagent Systems",
+        "Operational Semantics for Weak Memory Models",
+        "Parametric Timed Games and Controller Synthesis",
+        "Quantified Boolean Formulas with Dependency Schemes",
+        "Refinement Types for Rust Ownership Lifetimes",
+        "Separation Logic Proofs for Pointer Manipulations",
+        "Type Inference for Gradual Session Calculi",
+    ]
     synth = pd.DataFrame([
         {"id": 1001, "title": "Symbolic Reachability Analysis of Hybrid Systems", "venue": "cav", "year": 2022, "doi": "10.1007/dup-a", "Label": 4, "is_target_domain": True, "is_placeholder_doi": False},
         {"id": 1002, "title": "Completely Unrelated Paper Title One", "venue": "cav", "year": 2022, "doi": "10.1007/dup-a", "Label": 4, "is_target_domain": True, "is_placeholder_doi": False},
         {"id": 1003, "title": "Incremental Grounding for Answer Set Programming", "venue": "lpnmr", "year": 2022, "doi": "10.1007/u1", "Label": 3, "is_target_domain": True, "is_placeholder_doi": False},
         {"id": 1004, "title": "Incremental Grounding for Answer Set Programming Extended", "venue": "lpnmr", "year": 2023, "doi": "10.1007/u2", "Label": 3, "is_target_domain": True, "is_placeholder_doi": False},
     ] + [
-        {"id": 1100 + k, "title": f"Distinct Paper Number {k} on Modal Logics", "venue": ["cav", "lics", "kr", "lpnmr"][k % 4], "year": 2020 + (k % 4), "doi": f"10.1007/d_{k}", "Label": (k % 5) + 1, "is_target_domain": True, "is_placeholder_doi": False}
+        {"id": 1100 + k, "title": distinct_topics[k], "venue": ["cav", "lics", "kr", "lpnmr"][k % 4], "year": 2020 + (k % 4), "doi": f"10.1007/d_{k}", "Label": (k % 5) + 1, "is_target_domain": True, "is_placeholder_doi": False}
         for k in range(20)
     ])
     sp_small = TargetDomainSplitter(n_splits=4, random_state=42, title_sim_threshold=0.85)

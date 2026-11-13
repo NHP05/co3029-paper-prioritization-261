@@ -258,7 +258,7 @@ def evaluate_target_oof(
         t_prios, t_labels, ids=t_ids, scale_aligned_298=False
     )
 
-    eff_sample = min(int(sample_size), len(t_ids))
+    eff_sample = min(int(sample_size), max(1, len(t_ids) - 1))
     df_target = pd.DataFrame({
         "id": t_ids,
         "Label": t_labels,

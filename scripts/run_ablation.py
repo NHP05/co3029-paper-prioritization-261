@@ -115,7 +115,7 @@ def _fit_fast_probe(
         cpu_only=cpu_replay,
     )
     res_map = lgb_trainer.fit_predict_folds(fold_datasets, w_hist=w_hist)
-    for pref in ("lgb_multiclass", "lgb_binary", "lgb_lambdarank"):
+    for pref in ("lgbm_multiclass", "lgbm_binary", "lgbm_lambdarank"):
         if pref in res_map and res_map[pref].available:
             return {"result": res_map[pref]}
 
