@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 import pandas as pd
@@ -29,14 +30,25 @@ def _resolve_runtime_settings(
     inf_cfg = cfg.get("inference", {})
     opt_cfg = cfg.get("optimization", {})
     mbr_cfg = opt_cfg.get("mbr", {}) if isinstance(opt_cfg.get("mbr"), dict) else {}
+    opt_sub_cfg = opt_cfg.get("submission", {}) if isinstance(opt_cfg.get("submission"), dict) else {}
+    hf_rerank = cfg.get("hf_models", {}).get("rerankers", {}).get("zerank_2", {})
+    if not isinstance(hf_rerank, dict):
+        hf_rerank = {}
 
     raw_dir = data_cfg.get("raw_dir") or (
         str(Path(paths_cfg["raw_train"]).parent) if "raw_train" in paths_cfg else "data/raw"
     )
+    raw_train = paths_cfg.get("raw_train") or str(Path(raw_dir) / "train.csv")
+    raw_test = paths_cfg.get("raw_test") or str(Path(raw_dir) / "Test.csv")
     processed_dir = data_cfg.get("processed_dir") or (
         str(Path(paths_cfg["clean_train"]).parent) if "clean_train" in paths_cfg else "data/processed"
     )
     folds_path = paths_cfg.get("folds_path") or data_cfg.get("folds_path") or "artifacts/folds_8.parquet"
+    cache_dir = (
+        paths_cfg.get("artifacts_dir")
+        or paths_cfg.get("cache_dir")
+        or (str(Path(folds_path).parent) if folds_path else "artifacts")
+    )
     scholarly_cache = (
         paths_cfg.get("scholarly_cache")
         or enrich_cfg.get("cache_path")
@@ -60,12 +72,22 @@ def _resolve_runtime_settings(
         or "submissions/submission.csv"
     )
     reports_dir = paths_cfg.get("reports_dir") or "reports"
-    seed = int(val_cfg.get("random_state", data_cfg.get("random_state", cfg.get("seed", 42))))
+    feat_cfg = cfg.get("features", {})
+    rerank_cfg = cfg.get("reranker", {})
+    seed = int(
+        val_cfg.get(
+            "seed",
+            val_cfg.get("random_state", data_cfg.get("random_state", cfg.get("seed", 42))),
+        )
+    )
 
     return {
         "raw_dir": raw_dir,
+        "raw_train": raw_train,
+        "raw_test": raw_test,
         "processed_dir": processed_dir,
         "folds_path": folds_path,
+        "cache_dir": cache_dir,
         "scholarly_cache": scholarly_cache,
         "sim_threshold": float(enrich_cfg.get("title_sim_threshold", enrich_cfg.get("sim_threshold", 0.88))),
         "citation_cutoff_year": int(enrich_cfg.get("citation_cutoff_year", 2025)),
@@ -78,12 +100,51 @@ def _resolve_runtime_settings(
         "sample_submission": sample_submission,
         "final_submission": final_submission,
         "reports_dir": reports_dir,
-        "min_priority": float(inf_cfg.get("min_priority", 0.50)),
-        "max_priority": float(inf_cfg.get("max_priority", 0.99)),
+        "min_priority": float(inf_cfg.get("min_priority", opt_sub_cfg.get("active_priority_min", 0.50))),
+        "max_priority": float(inf_cfg.get("max_priority", opt_sub_cfg.get("active_priority_max", 0.99))),
+        "min_separation": float(inf_cfg.get("min_separation", opt_sub_cfg.get("min_tie_break_delta", 1e-4))),
+        "model_keys": feat_cfg.get("model_keys", None),
+        "include_reranker": bool(feat_cfg.get("include_reranker", True)),
+        "svd_dim": int(feat_cfg.get("svd_dim", 64)),
+        "n_vmf_clusters": int(feat_cfg.get("n_vmf_clusters", 24)),
+        "top_pos": int(rerank_cfg.get("top_pos", hf_rerank.get("n_pos_anchors", 5))),
+        "top_neg": int(rerank_cfg.get("top_neg", hf_rerank.get("n_neg_anchors", 5))),
         "mbr_enabled": bool(mbr_cfg.get("enabled", opt_cfg.get("use_mbr", True))),
         "mbr_scenarios": int(mbr_cfg.get("n_scenarios", opt_cfg.get("mbr_scenarios", 500))),
         "mbr_seed": int(mbr_cfg.get("seed", seed)),
     }
+
+
+def _load_clean_data(s: Dict[str, Any]) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """Invokes Preprocessor cleanly whether ensure_processed_data is a classmethod or instance method."""
+    from src.data.preprocessor import Preprocessor
+
+    init_params = inspect.signature(Preprocessor).parameters
+    if "raw_dir" in init_params or "processed_dir" in init_params:
+        prep_kwargs: Dict[str, Any] = {}
+        if "raw_dir" in init_params:
+            prep_kwargs["raw_dir"] = s["raw_dir"]
+        if "processed_dir" in init_params:
+            prep_kwargs["processed_dir"] = s["processed_dir"]
+        target = Preprocessor(**prep_kwargs)
+    else:
+        target = Preprocessor
+
+    ep_params = inspect.signature(target.ensure_processed_data).parameters
+    ep_kwargs: Dict[str, Any] = {}
+    if "raw_train_path" in ep_params:
+        ep_kwargs["raw_train_path"] = s["raw_train"]
+    elif "raw_train" in ep_params:
+        ep_kwargs["raw_train"] = s["raw_train"]
+    if "raw_test_path" in ep_params:
+        ep_kwargs["raw_test_path"] = s["raw_test"]
+    elif "raw_test" in ep_params:
+        ep_kwargs["raw_test"] = s["raw_test"]
+    if "raw_dir" in ep_params:
+        ep_kwargs["raw_dir"] = s["raw_dir"]
+    if "processed_dir" in ep_params:
+        ep_kwargs["processed_dir"] = s["processed_dir"]
+    return target.ensure_processed_data(**ep_kwargs)
 
 
 def _load_or_prepare_data(
@@ -91,13 +152,11 @@ def _load_or_prepare_data(
     allow_network: bool = False,
 ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Loads cleaned datasets, offline/online enrichment metadata, and 8-fold TargetDomain split."""
-    from src.data.preprocessor import Preprocessor
     from src.data.scholarly_enrichment import ScholarlyEnrichment
     from src.validation.target_domain_splitter import TargetDomainSplitter
 
     s = _resolve_runtime_settings(cfg)
-    prep = Preprocessor(raw_dir=s["raw_dir"], processed_dir=s["processed_dir"])
-    train_df, test_df = prep.ensure_processed_data()
+    train_df, test_df = _load_clean_data(s)
 
     enricher = ScholarlyEnrichment(
         parquet_path=s["scholarly_cache"],
@@ -118,13 +177,14 @@ def _load_or_prepare_data(
 
 def _run_enrich(cfg: Dict[str, Any]) -> None:
     """Runs RTF preprocessing and asynchronous scholarly metadata enrichment."""
-    from src.data.preprocessor import Preprocessor
     from src.data.scholarly_enrichment import ScholarlyEnrichment
 
     s = _resolve_runtime_settings(cfg)
-    prep = Preprocessor(raw_dir=s["raw_dir"], processed_dir=s["processed_dir"])
-    train_df, test_df = prep.ensure_processed_data()
-    all_df = pd.concat([train_df, test_df], ignore_index=True)
+    train_df, test_df = _load_clean_data(s)
+    all_df = pd.concat(
+        [train_df.drop(columns=["Label"], errors="ignore"), test_df],
+        ignore_index=True,
+    )
 
     enricher = ScholarlyEnrichment(
         parquet_path=s["scholarly_cache"],
@@ -139,27 +199,50 @@ def _run_embed(cfg: Dict[str, Any], cpu_replay: bool = False) -> None:
     """Runs offline/cached multi-backbone neural embedding extraction."""
     from src.features.neural_embedder import NeuralEmbedder
 
+    s = _resolve_runtime_settings(cfg)
     train_df, test_df, _ = _load_or_prepare_data(cfg, allow_network=False)
-    embedder = NeuralEmbedder(config=cfg, cpu_replay=cpu_replay)
-    if hasattr(embedder, "build_or_load_embeddings"):
-        embedder.build_or_load_embeddings(train_df, test_df)
-    elif hasattr(embedder, "fit_transform"):
-        embedder.fit_transform(train_df, test_df)
-    else:
-        embedder.encode(train_df, test_df)
+    embedder = NeuralEmbedder(
+        cache_dir=s["cache_dir"],
+        model_keys=s["model_keys"],
+        device="cpu" if cpu_replay else None,
+    )
+    embedder.extract_all(train_df, test_df, cpu_replay=cpu_replay)
     logger.info("Completed Stage Embed.")
 
 
 def _run_rerank(cfg: Dict[str, Any], cpu_replay: bool = False) -> None:
     """Runs zero-leakage cross-encoder reranking relevance score caching."""
     from src.features.cross_encoder_reranker import CrossEncoderReranker
+    from src.features.neural_embedder import NeuralEmbedder
+    from src.features.prototype_and_text_miner import compute_fused_embedding
 
-    train_df, test_df, _ = _load_or_prepare_data(cfg, allow_network=False)
-    reranker = CrossEncoderReranker(config=cfg, cpu_replay=cpu_replay)
-    if hasattr(reranker, "build_or_load_scores"):
-        reranker.build_or_load_scores(train_df, test_df)
-    elif hasattr(reranker, "score"):
-        reranker.score(train_df, test_df)
+    s = _resolve_runtime_settings(cfg)
+    train_df, test_df, folds_df = _load_or_prepare_data(cfg, allow_network=False)
+    device_str = "cpu" if cpu_replay else None
+
+    embedder = NeuralEmbedder(
+        cache_dir=s["cache_dir"],
+        model_keys=s["model_keys"],
+        device=device_str,
+    )
+    train_embs, test_embs = embedder.extract_all(train_df, test_df, cpu_replay=cpu_replay)
+    train_fused_emb, _ = compute_fused_embedding(train_embs)
+    test_fused_emb, _ = compute_fused_embedding(test_embs)
+
+    reranker = CrossEncoderReranker(
+        cache_dir=s["cache_dir"],
+        top_pos=s["top_pos"],
+        top_neg=s["top_neg"],
+        device=device_str,
+    )
+    reranker.compute_all_folds(
+        train_df=train_df,
+        test_df=test_df,
+        folds_df=folds_df,
+        train_fused_emb=train_fused_emb,
+        test_fused_emb=test_fused_emb,
+        cpu_replay=cpu_replay,
+    )
     logger.info("Completed Stage Rerank.")
 
 
@@ -169,8 +252,23 @@ def _run_train(cfg: Dict[str, Any], cpu_replay: bool = False) -> Dict[str, Any]:
 
     s = _resolve_runtime_settings(cfg)
     train_df, test_df, folds_df = _load_or_prepare_data(cfg, allow_network=False)
-    pipeline = FeaturePipeline(config=cfg, cpu_replay=cpu_replay)
-    fold_datasets = pipeline.build_all_folds(train_df, test_df, folds_df)
+    pipeline = FeaturePipeline(
+        cache_dir=s["cache_dir"],
+        model_keys=s["model_keys"],
+        include_reranker=s["include_reranker"],
+        svd_dim=s["svd_dim"],
+        n_vmf_clusters=s["n_vmf_clusters"],
+        seed=s["seed"],
+        device="cpu" if cpu_replay else None,
+    )
+    fold_datasets = pipeline.build_all_folds(
+        train_df=train_df,
+        test_df=test_df,
+        folds_df=folds_df,
+        cpu_replay=cpu_replay,
+        use_feature_cache=True,
+        enrichment_cache_path=s["scholarly_cache"],
+    )
 
     trainer = Method4UnifiedTrainer(
         config=cfg,
@@ -201,6 +299,7 @@ def _run_infer(
         max_priority=s["max_priority"],
         mbr_scenarios=s["mbr_scenarios"],
         use_mbr=s["mbr_enabled"],
+        min_separation=s["min_separation"],
         seed=s["mbr_seed"],
     )
     df_sub = gen.generate(
