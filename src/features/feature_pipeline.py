@@ -1,325 +1,614 @@
-"""End-to-end Feature Pipeline coordinating Method-4 HGT, Profile Cross-Encoder, Bipartite Spectral Co-Clustering & HUIM."""
+"""Unified Zero-Leakage Multi-Fold Feature Pipeline (`build_all_folds`).
+
+Orchestrates per-fold feature extraction strictly inside `Train_Fold_k = (folds != k)`:
+  1. Frozen sequential neural embeddings (`NeuralEmbedder`, 8 views, keyed by `id`)
+  2. Multi-prototype, Top-K MaxSim, k-NN kernel, OOF probes, TF-IDF/SVD (`PrototypeAndTextMiner`)
+  3. Cross-encoder Top-5 Pos / Top-5 Hard-Neg reranker & 8-fold Test parity (`CrossEncoderReranker`)
+  4. Time-decayed co-author graph, DBLP blocks, EB stats, citations (`GraphAuthorMiner`)
+  5. Pillar 1 (vMF + Bipartite Co-Clustering) & Pillar 2 (EFIM Emerging Patterns) (`PatternClusterMiner`)
+
+Guarantees:
+- Zero pre-CV fitting across train+test rows.
+- Identical `feature_names` and `feature_groups` across `X_train_fold`, `X_val_fold`,
+  `X_test_fold_k`, and across all folds `k = 0..K-1`.
+- Optional SHA256-fingerprinted feature matrix caching under `<cache_dir>/features/`.
+"""
 
 from __future__ import annotations
-from typing import Dict, Any, Tuple
+
+import hashlib
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
 import numpy as np
 import pandas as pd
-from scipy import sparse
 
-from src.utils.logger import get_logger
-from src.data.preprocessor import safe_str
-from src.features.sparse_ortho_tfidf import SparseOrthoTFIDF
-from src.features.ordinal_supcon_embedder import OrdinalSupConEmbedder
-from src.features.vmf_clustering_miner import VonMisesFisherClustering
-from src.features.closed_itemset_miner import ClosedItemsetMiner
-from src.features.hetero_graph_ralp import HeteroGraphRALP
-from src.features.session_sequence_miner import SessionSequenceMiner
-from src.features.citation_graph_miner import CitationGraphMiner
-from src.features.author_bayesian_miner import AuthorBayesianMiner
-from src.features.profile_cross_encoder import ProfileCrossEncoder
-from src.features.hgt_scholarly_net import HGTScholarlyNet
-from src.features.spectral_coclustering_and_huim import SpectralCoClusteringAndHUIM
-from src.features.dblp_block_miner import DBLPSubblockMiner
+from src.features._utils import (
+    get_authors_missing_mask,
+    get_frontmatter_mask,
+    get_group_ids,
+    get_target_domain_mask,
+    sanitize_matrix,
+)
+from src.features.cross_encoder_reranker import CrossEncoderReranker
+from src.features.graph_author_miner import GraphAuthorMiner
+from src.features.neural_embedder import DEFAULT_MODEL_KEYS, NeuralEmbedder
+from src.features.pattern_cluster_miner import PatternClusterMiner
+from src.features.prototype_and_text_miner import PrototypeAndTextMiner, compute_fused_embedding
 
-logger = get_logger(__name__)
+
+@dataclass
+class FoldDataset:
+    """Self-contained zero-leakage train/val/test tensors and metadata for a single fold `k`."""
+
+    fold: int
+    feature_names: List[str]
+    feature_groups: Dict[str, List[int]]
+    X_train_fold: np.ndarray
+    X_val_fold: np.ndarray
+    X_test_fold_k: np.ndarray
+    y_train_fold: np.ndarray
+    y_val_fold: np.ndarray
+    train_idx: np.ndarray
+    val_idx: np.ndarray
+    train_ids: np.ndarray
+    val_ids: np.ndarray
+    test_ids: np.ndarray
+    train_meta: pd.DataFrame
+    val_meta: pd.DataFrame
+    test_meta: pd.DataFrame
+
+    @property
+    def X_train(self) -> np.ndarray:
+        return self.X_train_fold
+
+    @property
+    def X_val(self) -> np.ndarray:
+        return self.X_val_fold
+
+    @property
+    def X_test(self) -> np.ndarray:
+        return self.X_test_fold_k
+
+    @property
+    def y_train(self) -> np.ndarray:
+        return self.y_train_fold
+
+    @property
+    def y_val(self) -> np.ndarray:
+        return self.y_val_fold
+
+
+def resolve_features_cache_dir(cache_dir: str | Path) -> Path:
+    """Normalizes `cache_dir` to `<root>/features`."""
+    p = Path(cache_dir)
+    if p.name == "features":
+        return p
+    return p / "features"
+
+
+def _build_meta_frame(
+    df: pd.DataFrame,
+    group_ids: Optional[np.ndarray] = None,
+) -> pd.DataFrame:
+    """Builds compact metadata DataFrame aligned 1:1 with feature matrix rows."""
+    n = len(df)
+    fm = get_frontmatter_mask(df)
+    am = get_authors_missing_mask(df)
+    tg = get_target_domain_mask(df)
+    gids = group_ids if group_ids is not None else get_group_ids(df)
+
+    meta_dict: Dict[str, Any] = {
+        "id": pd.to_numeric(df["id"], errors="raise").to_numpy(dtype=np.int64),
+        "venue": df["venue"].astype(str).to_numpy() if "venue" in df.columns else np.array(["unknown"] * n),
+        "year": pd.to_numeric(df["year"], errors="coerce").fillna(2020).to_numpy(dtype=np.int64)
+        if "year" in df.columns
+        else np.full(n, 2020, dtype=np.int64),
+        "is_target_domain": tg.astype(bool),
+        "is_frontmatter": fm.astype(bool),
+        "authors_missing": am.astype(bool),
+        "paper_role": df["paper_role"].astype(str).to_numpy()
+        if "paper_role" in df.columns
+        else np.array(["THEORY_ALGO"] * n),
+        "group_id": np.asarray(gids, dtype=np.int64),
+    }
+    if "title" in df.columns:
+        meta_dict["title"] = df["title"].astype(str).to_numpy()
+    if "Label" in df.columns:
+        meta_dict["Label"] = pd.to_numeric(df["Label"], errors="coerce").fillna(1).to_numpy(dtype=np.int64)
+    return pd.DataFrame(meta_dict)
+
+
+def _align_folds_to_train(
+    train_df: pd.DataFrame,
+    folds_df: pd.DataFrame,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Aligns fold assignments and group IDs strictly by paper `id` lookup."""
+    train_ids = pd.to_numeric(train_df["id"], errors="raise").to_numpy(dtype=np.int64)
+    f_ids = pd.to_numeric(folds_df["id"], errors="raise").to_numpy(dtype=np.int64)
+    f_vals = pd.to_numeric(folds_df["fold"], errors="raise").to_numpy(dtype=np.int64)
+
+    fold_map = dict(zip(f_ids.tolist(), f_vals.tolist()))
+    missing = [int(pid) for pid in train_ids.tolist() if int(pid) not in fold_map]
+    if missing:
+        raise KeyError(f"`folds_df` missing {len(missing)} train IDs (sample: {missing[:5]})")
+
+    fold_arr = np.array([fold_map[int(pid)] for pid in train_ids.tolist()], dtype=np.int64)
+    group_ids = get_group_ids(train_df, folds_df=folds_df)
+    return fold_arr, group_ids
+
+
+def _append_group_block(
+    all_names: List[str],
+    all_groups: Dict[str, List[int]],
+    block_names: Sequence[str],
+    sub_group_map: Optional[Dict[str, List[int]]] = None,
+    default_group: Optional[str] = None,
+) -> None:
+    """Appends block feature names and offsets subgroup index lists cleanly."""
+    offset = len(all_names)
+    all_names.extend(block_names)
+    if sub_group_map:
+        for grp_name, idxs in sub_group_map.items():
+            all_groups.setdefault(grp_name, []).extend(offset + int(i) for i in idxs)
+    elif default_group is not None:
+        all_groups.setdefault(default_group, []).extend(offset + i for i in range(len(block_names)))
+
+
+def _categorize_graph_and_pattern_groups(
+    all_names: List[str],
+    all_groups: Dict[str, List[int]],
+    graph_names: Sequence[str],
+    pattern_names: Sequence[str],
+) -> None:
+    """Registers disjoint semantic group indices for graph/metadata and pattern/cluster columns."""
+    g_offset = len(all_names)
+    all_names.extend(graph_names)
+    for local_i, col in enumerate(graph_names):
+        g_idx = g_offset + local_i
+        if col.startswith(("author_", "coauthor_", "ppr_")):
+            all_groups.setdefault("author_graph", []).append(g_idx)
+        elif col.startswith(("dblp_", "venue_", "subvenue_")):
+            all_groups.setdefault("dblp_venue", []).append(g_idx)
+        else:
+            all_groups.setdefault("metadata_citation", []).append(g_idx)
+
+    p_offset = len(all_names)
+    all_names.extend(pattern_names)
+    for local_i, col in enumerate(pattern_names):
+        g_idx = p_offset + local_i
+        if col.startswith("cluster_"):
+            all_groups.setdefault("vmf_bipartite", []).append(g_idx)
+        else:
+            all_groups.setdefault("emerging_patterns", []).append(g_idx)
+
+
+def _compute_pipeline_fingerprint(
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    fold_arr: np.ndarray,
+    group_ids: np.ndarray,
+    model_keys: Sequence[str],
+    include_reranker: bool,
+    seed: int,
+    train_embs: Dict[str, np.ndarray],
+    test_embs: Dict[str, np.ndarray],
+    rerank_cache_path: Path,
+) -> str:
+    """Computes tamper/mutation-sensitive SHA256 fingerprint for feature matrix caching."""
+    h = hashlib.sha256()
+    h.update(f"keys={list(model_keys)}|rerank={include_reranker}|seed={seed}".encode("utf-8"))
+
+    # Hash essential train/test row & label content so ANY mutation invalidates cache
+    for prefix, df in (("tr", train_df), ("te", test_df)):
+        cols = [
+            c
+            for c in (
+                "id",
+                "title",
+                "venue",
+                "year",
+                "authors",
+                "doi",
+                "paper_role",
+                "is_frontmatter",
+                "is_target_domain",
+                "abstract_or_tldr",
+                "cites_within_0y",
+                "cites_within_1y",
+                "cites_within_2y",
+                "Label",
+            )
+            if c in df.columns
+        ]
+        sub = df[cols].copy()
+        for c in cols:
+            h.update(f"{prefix}:{c}:".encode("utf-8"))
+            h.update("|".join(str(x) for x in sub[c].tolist()).encode("utf-8", errors="replace"))
+
+    h.update(np.asarray(fold_arr, dtype=np.int64).tobytes())
+    h.update(np.asarray(group_ids, dtype=np.int64).tobytes())
+
+    for mk in sorted(model_keys):
+        tr_e = train_embs[mk]
+        te_e = test_embs[mk]
+        h.update(f"{mk}:{tr_e.shape}:{te_e.shape}".encode("utf-8"))
+        # Hash lightweight deterministic sketch + full norm sum to detect modified in-memory arrays
+        h.update(np.asarray(tr_e[: min(8, len(tr_e))], dtype=np.float32).tobytes())
+        h.update(np.asarray(te_e[: min(8, len(te_e))], dtype=np.float32).tobytes())
+        h.update(f"{float(np.sum(tr_e)):.6f}:{float(np.sum(te_e)):.6f}".encode("utf-8"))
+
+    if include_reranker and rerank_cache_path.exists():
+        st = rerank_cache_path.stat()
+        h.update(f"ce:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
+
+    return h.hexdigest()
 
 
 class FeaturePipeline:
-    """Coordinates multi-modal Method-4 feature extraction with strict zero-leakage out-of-fold guarantees."""
+    """Orchestrates strictly leak-free 8-fold feature construction and caching."""
 
-    def __init__(self) -> None:
-        self.tfidf_miner = SparseOrthoTFIDF()
-        self.supcon_embedder = OrdinalSupConEmbedder()
-        self.vmf_miner = VonMisesFisherClustering(n_clusters=16)
-        self.itemset_miner = ClosedItemsetMiner()
-        self.ralp_miner = HeteroGraphRALP()
-        self.session_miner = SessionSequenceMiner()
-        self.citation_miner = CitationGraphMiner()
-        self.author_miner = AuthorBayesianMiner(bayes_c=3.0)
-
-        # Method-4 Tier 1 & Tier 2 Modules + DBLP Contiguous Sub-Volume Block Miner
-        self.profile_cross_encoder = ProfileCrossEncoder(k_pos=5, k_neg=5, tau=0.07)
-        self.hgt_net = HGTScholarlyNet(n_concept_clusters=20)
-        self.spectral_huim = SpectralCoClusteringAndHUIM(
-            k_pos_vmf=12, k_neg_vmf=8, n_spectral_dims=16, n_bipartite_clusters=24
-        )
-        self.dblp_block_miner = DBLPSubblockMiner(bayes_c=3.0)
-        self.is_unsupervised_fitted = False
+    def __init__(
+        self,
+        cache_dir: str | Path = "artifacts",
+        model_keys: Optional[Sequence[str]] = None,
+        include_reranker: bool = True,
+        svd_dim: int = 64,
+        n_vmf_clusters: int = 24,
+        seed: int = 42,
+        device: Optional[str] = None,
+    ) -> None:
+        self.cache_dir = Path(cache_dir)
+        self.features_dir = resolve_features_cache_dir(self.cache_dir)
+        self.model_keys = list(model_keys) if model_keys is not None else list(DEFAULT_MODEL_KEYS)
+        self.include_reranker = bool(include_reranker)
+        self.svd_dim = int(svd_dim)
+        self.n_vmf_clusters = int(n_vmf_clusters)
+        self.seed = int(seed)
+        self.device = device
 
     @staticmethod
-    def compute_within_vy_citation_stats(df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Computes Within-(Venue, Year) Citation Quantile & Z-Score to eliminate publication-age bias."""
-        from scipy import stats as sp_stats
-        N = len(df)
-        cits_s = df["citation_count"] if "citation_count" in df.columns else pd.Series(0.0, index=df.index)
-        inf_s = df["influential_citation_count"] if "influential_citation_count" in df.columns else pd.Series(0.0, index=df.index)
-        raw_cits = np.maximum(0.0, pd.to_numeric(cits_s, errors="coerce").fillna(0.0).values)
-        raw_inf = np.maximum(0.0, pd.to_numeric(inf_s, errors="coerce").fillna(0.0).values)
-        log_cits = np.log1p(raw_cits)
+    def _maybe_attach_enrichment(
+        df: pd.DataFrame,
+        enrichment_cache_path: Optional[str | Path],
+    ) -> pd.DataFrame:
+        if enrichment_cache_path is None or "abstract_or_tldr" in df.columns:
+            return df
+        from src.data.scholarly_enrichment import ScholarlyEnrichment
 
-        venues = df["venue"].astype(str).str.lower().values if "venue" in df.columns else np.full(N, "kr")
-        years = pd.to_numeric(df.get("year", 2020), errors="coerce").fillna(2020).values.astype(int)
+        enricher = ScholarlyEnrichment(parquet_path=str(enrichment_cache_path))
+        return enricher.enrich(df, allow_network=False)
 
-        cit_pct = np.full(N, 0.5, dtype=np.float32)
-        inf_pct = np.full(N, 0.5, dtype=np.float32)
-        cit_z = np.zeros(N, dtype=np.float32)
+    def _try_load_cached_folds(
+        self,
+        expected_fp: str,
+        unique_folds: Sequence[int],
+        train_df: pd.DataFrame,
+        test_df: pd.DataFrame,
+        fold_arr: np.ndarray,
+        group_ids: np.ndarray,
+    ) -> Optional[List[FoldDataset]]:
+        meta_path = self.features_dir / "features_meta.json"
+        if not meta_path.exists():
+            return None
+        try:
+            with open(meta_path, "r", encoding="utf-8") as fh:
+                meta = json.load(fh)
+        except Exception:
+            return None
 
-        vy_keys = [f"{v}_{y}" for v, y in zip(venues, years)]
-        unique_vy = set(vy_keys)
-        vy_arr = np.array(vy_keys)
+        if meta.get("fingerprint") != expected_fp:
+            return None
+        if meta.get("folds") != [int(k) for k in unique_folds]:
+            return None
 
-        for vy in unique_vy:
-            mask = (vy_arr == vy)
-            n_g = int(np.sum(mask))
-            if n_g <= 1:
-                continue
-            c_sub = raw_cits[mask]
-            i_sub = raw_inf[mask]
-            lc_sub = log_cits[mask]
+        feature_names = list(meta["feature_names"])
+        feature_groups = {str(g): [int(i) for i in idxs] for g, idxs in meta["feature_groups"].items()}
 
-            if np.max(c_sub) > np.min(c_sub):
-                ranks_c = sp_stats.rankdata(c_sub, method="average")
-                cit_pct[mask] = ((ranks_c - 0.5) / float(n_g)).astype(np.float32)
-                std_lc = float(np.std(lc_sub))
-                if std_lc > 1e-6:
-                    cit_z[mask] = np.clip((lc_sub - float(np.mean(lc_sub))) / std_lc, -2.5, 2.5).astype(np.float32)
+        train_meta_full = _build_meta_frame(train_df, group_ids=group_ids)
+        test_meta = _build_meta_frame(test_df)
+        train_ids_all = train_meta_full["id"].to_numpy(dtype=np.int64)
+        test_ids = test_meta["id"].to_numpy(dtype=np.int64)
+        y_col = "Label" if "Label" in train_df.columns else "label"
+        labels_all = pd.to_numeric(train_df[y_col], errors="raise").to_numpy(dtype=np.int64)
 
-            if np.max(i_sub) > np.min(i_sub):
-                ranks_i = sp_stats.rankdata(i_sub, method="average")
-                inf_pct[mask] = ((ranks_i - 0.5) / float(n_g)).astype(np.float32)
+        out: List[FoldDataset] = []
+        for k in unique_folds:
+            npz_path = self.features_dir / f"fold_{int(k)}.npz"
+            if not npz_path.exists():
+                return None
+            with np.load(npz_path, allow_pickle=False) as zf:
+                tr_idx = np.where(fold_arr != k)[0].astype(np.int64)
+                va_idx = np.where(fold_arr == k)[0].astype(np.int64)
+                x_tr = sanitize_matrix(zf["X_train_fold"])
+                x_va = sanitize_matrix(zf["X_val_fold"])
+                x_te = sanitize_matrix(zf["X_test_fold_k"])
 
-        return cit_pct, inf_pct, cit_z
+            if x_tr.shape != (len(tr_idx), len(feature_names)):
+                return None
+            if x_va.shape != (len(va_idx), len(feature_names)):
+                return None
+            if x_te.shape != (len(test_df), len(feature_names)):
+                return None
 
-    def _extract_tabular_basics(self, df: pd.DataFrame) -> np.ndarray:
-        """Extracts basic numerical and categorical metadata signals plus real scholarly features."""
-        N = len(df)
-        years = df["year"].values.astype(np.float32) if "year" in df.columns else np.full(N, 2020.0, dtype=np.float32)
-        ages = np.maximum(1.0, 2026.0 - years)
+            out.append(
+                FoldDataset(
+                    fold=int(k),
+                    feature_names=feature_names,
+                    feature_groups=feature_groups,
+                    X_train_fold=x_tr,
+                    X_val_fold=x_va,
+                    X_test_fold_k=x_te,
+                    y_train_fold=labels_all[tr_idx],
+                    y_val_fold=labels_all[va_idx],
+                    train_idx=tr_idx,
+                    val_idx=va_idx,
+                    train_ids=train_ids_all[tr_idx],
+                    val_ids=train_ids_all[va_idx],
+                    test_ids=test_ids,
+                    train_meta=train_meta_full.iloc[tr_idx].reset_index(drop=True),
+                    val_meta=train_meta_full.iloc[va_idx].reset_index(drop=True),
+                    test_meta=test_meta.copy(),
+                )
+            )
+        return out
 
-        title_char_len = df["title"].str.len().values.astype(np.float32)
-        title_word_cnt = df["title"].str.split().str.len().values.astype(np.float32)
+    def _save_cached_folds(
+        self,
+        fingerprint: str,
+        datasets: Sequence[FoldDataset],
+    ) -> None:
+        if not datasets:
+            return
+        self.features_dir.mkdir(parents=True, exist_ok=True)
+        for fd in datasets:
+            npz_path = self.features_dir / f"fold_{int(fd.fold)}.npz"
+            tmp_npz = self.features_dir / f"fold_{int(fd.fold)}.tmp.npz"
+            np.savez(
+                tmp_npz,
+                X_train_fold=fd.X_train_fold,
+                X_val_fold=fd.X_val_fold,
+                X_test_fold_k=fd.X_test_fold_k,
+            )
+            os.replace(tmp_npz, npz_path)
 
-        def _count_authors(a: Any) -> float:
-            s = safe_str(a)
-            if not s:
-                return 0.0
-            parts = [p.strip() for p in s.split(",") if p.strip() and p.strip().lower() not in ("nan", "none", "null")]
-            return float(len(parts))
+        meta = {
+            "fingerprint": fingerprint,
+            "folds": [int(fd.fold) for fd in datasets],
+            "n_features": int(len(datasets[0].feature_names)),
+            "feature_names": datasets[0].feature_names,
+            "feature_groups": datasets[0].feature_groups,
+        }
+        meta_path = self.features_dir / "features_meta.json"
+        tmp_meta = self.features_dir / "features_meta.json.tmp"
+        with open(tmp_meta, "w", encoding="utf-8") as fh:
+            json.dump(meta, fh, indent=2)
+        os.replace(tmp_meta, meta_path)
 
-        author_cnt = df["authors"].apply(_count_authors).values.astype(np.float32)
+    @staticmethod
+    def bag_test_features(folds: Sequence[FoldDataset]) -> np.ndarray:
+        """Averages `X_test_fold_k` across all folds cleanly into one bagged Test matrix."""
+        if not folds:
+            return np.zeros((0, 0), dtype=np.float32)
+        mats = [fd.X_test_fold_k for fd in folds]
+        return sanitize_matrix(np.mean(np.stack(mats, axis=0), axis=0))
 
-        is_target = df["is_target_domain"].values.astype(np.float32) if "is_target_domain" in df.columns else np.ones(N, dtype=np.float32)
-        is_verified_doi = df["is_verified_publisher_doi"].values.astype(np.float32) if "is_verified_publisher_doi" in df.columns else np.zeros(N, dtype=np.float32)
-        is_kr_hw = df["is_kr_unverified_hardware_crypto"].values.astype(np.float32) if "is_kr_unverified_hardware_crypto" in df.columns else np.zeros(N, dtype=np.float32)
-        is_frontmatter = df["is_frontmatter_collision"].values.astype(np.float32) if "is_frontmatter_collision" in df.columns else np.zeros(N, dtype=np.float32)
-
-        # One-hot venues
-        venue_series = df["venue"].str.lower()
-        is_cav = (venue_series == "cav").values.astype(np.float32)
-        is_lics = (venue_series == "lics").values.astype(np.float32)
-        is_kr = (venue_series == "kr").values.astype(np.float32)
-        is_lpnmr = (venue_series == "lpnmr").values.astype(np.float32)
-
-        # One-hot roles
-        role_series = df.get("paper_role", pd.Series(["THEORY_ALGO"] * N))
-        is_core_tool = (role_series == "CORE_TOPIC_TOOL").values.astype(np.float32)
-        is_noncore_tool = (role_series == "NONCORE_DOMAIN_TOOL").values.astype(np.float32)
-        is_survey = (role_series == "SURVEY_SUMMARY").values.astype(np.float32)
-        is_theory = (role_series == "THEORY_ALGO").values.astype(np.float32)
-
-        # Real scholarly signals normalized strictly within (venue, year) to eliminate age bias
-        raw_abs = df.get("abstract_or_tldr", pd.Series([""] * N)).apply(safe_str)
-        has_real_abs = (raw_abs.str.len() > 20).values.astype(np.float32)
-        abs_len = np.log1p(raw_abs.str.len().values).astype(np.float32)
-
-        cit_within_vy_pct, inf_cit_within_vy_pct, cit_within_vy_z = self.compute_within_vy_citation_stats(df)
-
-        ref_s = df["reference_count"] if "reference_count" in df.columns else pd.Series(0.0, index=df.index)
-        raw_refs = pd.to_numeric(ref_s, errors="coerce").fillna(0.0).values
-        refs = np.log1p(np.maximum(0.0, raw_refs)).astype(np.float32)
-
-        features = np.column_stack([
-            years,
-            ages,
-            title_char_len,
-            title_word_cnt,
-            author_cnt,
-            is_target,
-            is_verified_doi,
-            is_kr_hw,
-            is_frontmatter,
-            is_cav,
-            is_lics,
-            is_kr,
-            is_lpnmr,
-            is_core_tool,
-            is_noncore_tool,
-            is_survey,
-            is_theory,
-            has_real_abs,
-            abs_len,
-            cit_within_vy_pct,
-            inf_cit_within_vy_pct,
-            refs,
-            cit_within_vy_z,
-        ])
-        return features.astype(np.float32)
-
-    def fit_unsupervised(self, all_papers_df: pd.DataFrame) -> Tuple[sparse.csr_matrix, np.ndarray]:
-        """Fits unsupervised representations across all available papers (Train + Test from data/processed/)."""
-        logger.info(f"Fitting Method-4 unsupervised pipeline on {len(all_papers_df)} total papers...")
-
-        # 1. 54K+ sparse multi-modal TF-IDF and whitened 128-dim SVD + Pretrained Semantic Embeddings
-        X_sp, X_svd_raw, polarity = self.tfidf_miner.fit_transform(all_papers_df)
-        Z_pretrained = self.supcon_embedder.build_or_load_true_semantic_embeddings(all_papers_df, X_svd_raw)
-        X_svd = self.supcon_embedder.fuse_orthogonal_semantics(X_svd_raw, Z_pretrained)
-
-        # 2. Build transductive RALP & 5-Node HGT-Scholarly-Net & Bipartite Spectral Co-Clustering & DBLP Subblocks
-        self.ralp_miner.build_transductive_graph(all_papers_df)
-        self.hgt_net.build_transductive_graph(all_papers_df, X_svd_all=X_svd)
-        self.spectral_huim.fit_unsupervised_bipartite(all_papers_df)
-        self.dblp_block_miner.build_transductive_subblocks(all_papers_df)
-
-        self.is_unsupervised_fitted = True
-        logger.info(f"Unsupervised representations ready: Sparse {X_sp.shape}, Fused Semantic SVD {X_svd.shape}")
-        return X_sp, X_svd
-
-    def fit_fold_supervised(
+    def build_all_folds(
         self,
         train_df: pd.DataFrame,
-        X_sp_train: sparse.csr_matrix,
-        X_svd_train: np.ndarray,
-        sample_weights: np.ndarray | None = None,
-    ) -> None:
-        """Fits fold-supervised miners strictly using only the training split."""
-        y_train = train_df["Label"].values.astype(float)
+        test_df: pd.DataFrame,
+        folds_df: pd.DataFrame,
+        cpu_replay: bool = False,
+        use_feature_cache: bool = True,
+        force_recompute_features: bool = False,
+        enrichment_cache_path: Optional[str | Path] = None,
+        precomputed_embeddings: Optional[Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray]]] = None,
+    ) -> List[FoldDataset]:
+        """Builds strictly leak-free per-fold train/val/test feature datasets across all folds."""
+        tr_df = self._maybe_attach_enrichment(train_df.reset_index(drop=True), enrichment_cache_path)
+        te_df = self._maybe_attach_enrichment(test_df.reset_index(drop=True), enrichment_cache_path)
 
-        # 1. Multi-alpha stackers on 54K+ sparse TF-IDF
-        self.tfidf_miner.fit_fold_stackers(X_sp_train, y_train, sample_weights)
+        fold_arr, group_ids = _align_folds_to_train(tr_df, folds_df)
+        unique_folds = sorted(np.unique(fold_arr).tolist())
+        y_col = "Label" if "Label" in tr_df.columns else "label"
+        labels_all = pd.to_numeric(tr_df[y_col], errors="raise").to_numpy(dtype=np.int64)
 
-        # 1B. Ordinal Supervised Contrastive spherical projection adapter (strictly on fold training split)
-        self.supcon_embedder.fit_transform(X_svd_train, labels=y_train, epochs=8, lr=1.5e-3)
+        # 1. Load or extract per-row frozen embeddings (no cross-row statistics)
+        if precomputed_embeddings is not None:
+            train_embs, test_embs = precomputed_embeddings
+            active_keys = sorted(train_embs.keys())
+        else:
+            embedder = NeuralEmbedder(
+                cache_dir=self.cache_dir,
+                model_keys=self.model_keys,
+                device=self.device,
+            )
+            train_embs, test_embs = embedder.extract_all(tr_df, te_df, cpu_replay=cpu_replay)
+            active_keys = list(self.model_keys)
 
-        # 2. Set training labels on transductive RALP graph & run propagation
-        self.ralp_miner.set_fold_training_labels(train_df)
-        self.current_prop_results = self.ralp_miner.run_transductive_propagation()
+        reranker = CrossEncoderReranker(cache_dir=self.cache_dir, device=self.device)
+        fp = _compute_pipeline_fingerprint(
+            train_df=tr_df,
+            test_df=te_df,
+            fold_arr=fold_arr,
+            group_ids=group_ids,
+            model_keys=active_keys,
+            include_reranker=self.include_reranker,
+            seed=self.seed,
+            train_embs=train_embs,
+            test_embs=test_embs,
+            rerank_cache_path=reranker.pair_cache_path,
+        )
 
-        # 3. Proceedings session sequence miner
-        self.session_miner.fit(train_df)
+        if use_feature_cache and not force_recompute_features:
+            cached = self._try_load_cached_folds(
+                expected_fp=fp,
+                unique_folds=unique_folds,
+                train_df=tr_df,
+                test_df=te_df,
+                fold_arr=fold_arr,
+                group_ids=group_ids,
+            )
+            if cached is not None:
+                return cached
 
-        # 4. Closed itemset miner
-        self.itemset_miner.fit(train_df)
+        train_fused, _ = compute_fused_embedding(train_embs)
+        test_fused, _ = compute_fused_embedding(test_embs)
 
-        # 5. Von Mises-Fisher spherical clustering
-        self.vmf_miner.fit(X_svd_train, y=y_train)
+        # 2. Cross-encoder per-fold anchor selection & deduplicated scoring / replay
+        ce_per_fold: Dict[int, Tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+        if self.include_reranker:
+            ce_per_fold = reranker.compute_all_folds(
+                train_df=tr_df,
+                test_df=te_df,
+                folds_df=folds_df,
+                train_fused_emb=train_fused,
+                test_fused_emb=test_fused,
+                cpu_replay=cpu_replay,
+            )
 
-        # 6. Citation graph miner
-        self.citation_miner.fit(train_df)
+        train_meta_full = _build_meta_frame(tr_df, group_ids=group_ids)
+        test_meta = _build_meta_frame(te_df)
+        train_ids_all = train_meta_full["id"].to_numpy(dtype=np.int64)
+        test_ids = test_meta["id"].to_numpy(dtype=np.int64)
 
-        # 7. Author-topic and coauthor-pair Bayesian miner (strictly out-of-fold)
-        self.author_miner.fit(train_df)
+        canonical_names: Optional[List[str]] = None
+        canonical_groups: Optional[Dict[str, List[int]]] = None
+        datasets: List[FoldDataset] = []
 
-        # 8. Method-4 Tier 1A: Profile-Anchored Prototype Cross-Encoder
-        self.profile_cross_encoder.fit(train_df, X_sp_train, X_svd_train)
+        # 3. Fit all stateful feature miners strictly inside Train_Fold_k = (fold != k)
+        for k in unique_folds:
+            tr_idx = np.where(fold_arr != k)[0].astype(np.int64)
+            va_idx = np.where(fold_arr == k)[0].astype(np.int64)
 
-        # 9. Method-4 Tier 1B: 5-Node HGT-Scholarly-Net OOF label passing
-        self.hgt_net.fit_fold_labels(train_df)
+            tr_sub_df = tr_df.iloc[tr_idx].reset_index(drop=True)
+            va_sub_df = tr_df.iloc[va_idx].reset_index(drop=True)
+            tr_gids = group_ids[tr_idx]
 
-        # 10. Method-4 Tier 2: Polarity vMF-EM, Bipartite Co-Clustering & HUIM / Emerging Patterns
-        self.spectral_huim.fit_fold(train_df, X_svd_train)
+            tr_sub_embs = {mk: train_embs[mk][tr_idx] for mk in active_keys}
+            va_sub_embs = {mk: train_embs[mk][va_idx] for mk in active_keys}
+            tr_sub_fused = train_fused[tr_idx]
+            va_sub_fused = train_fused[va_idx]
 
-        # 11. Method-4 Breakthrough 1: DBLP Alphabetical Reset & Contiguous Sub-Volume Block Miner (OOF)
-        self.dblp_block_miner.fit(train_df)
+            # 3A. Prototypes, MaxSim, k-NN density, OOF embedding/TF-IDF probes, SVD(64)
+            proto_miner = PrototypeAndTextMiner(svd_dim=self.svd_dim, seed=self.seed + int(k))
+            proto_miner.fit(tr_sub_df, train_embeddings=tr_sub_embs, group_ids=tr_gids)
+            x_tr_proto = proto_miner.transform_train_oof()
+            x_va_proto = proto_miner.transform(va_sub_df, va_sub_embs)
+            x_te_proto = proto_miner.transform(te_df, test_embs)
+            proto_names, proto_subgroups = proto_miner.feature_names_and_groups()
 
-    def extract_fold_features(
-        self,
-        query_df: pd.DataFrame,
-        X_sp_query: sparse.csr_matrix,
-        X_svd_query: np.ndarray,
-    ) -> Tuple[np.ndarray, sparse.csr_matrix]:
-        """Extracts dense feature representations for query fold using fitted fold miners."""
-        # 1. Tabular basics (including real scholarly metadata signals)
-        f_basics = self._extract_tabular_basics(query_df)
+            # 3B. Graph, Co-Author Propagation, DBLP Block, EB Rates, Metadata & Year Citations
+            graph_miner = GraphAuthorMiner()
+            graph_miner.fit(tr_sub_df, group_ids=tr_gids)
+            x_tr_graph = graph_miner.transform_train_oof()
+            x_va_graph = graph_miner.transform(va_sub_df)
+            x_te_graph = graph_miner.transform(te_df)
+            graph_names = graph_miner.feature_names
 
-        # 2. SVD components (128-dim orthogonally fused semantic representation) & 64-dim Ordinal-SupCon spherical embedding
-        f_svd = X_svd_query
-        f_supcon = self.supcon_embedder.transform(X_svd_query)
+            # 3C. Pillar 1 (vMF + Bipartite Spectral) & Pillar 2 (EFIM Emerging Patterns)
+            pat_miner = PatternClusterMiner(n_vmf_clusters=self.n_vmf_clusters, seed=self.seed + int(k))
+            pat_miner.fit(tr_sub_df, train_emb=tr_sub_fused, group_ids=tr_gids)
+            x_tr_pat = pat_miner.transform_train_oof()
+            x_va_pat = pat_miner.transform(va_sub_df, va_sub_fused)
+            x_te_pat = pat_miner.transform(te_df, test_fused)
+            pat_names = pat_miner.feature_names()
 
-        # 3. Multi-alpha stackers from 54K+ sparse TF-IDF
-        f_stackers = self.tfidf_miner.predict_fold_stackers(X_sp_query)
+            # 3D. Assemble fold feature schema & verify exact fold invariance
+            fold_names: List[str] = []
+            fold_groups: Dict[str, List[int]] = {}
+            _append_group_block(fold_names, fold_groups, proto_names, sub_group_map=proto_subgroups)
 
-        # 4. Transductive RALP graph features
-        f_ralp = self.ralp_miner.extract_features(query_df, self.current_prop_results)
+            tr_blocks = [x_tr_proto]
+            va_blocks = [x_va_proto]
+            te_blocks = [x_te_proto]
 
-        # 5. Proceedings session sequence features
-        f_session = self.session_miner.extract_features(query_df)
+            if self.include_reranker:
+                x_tr_ce, x_va_ce, x_te_ce = ce_per_fold[int(k)]
+                _append_group_block(fold_names, fold_groups, reranker.feature_names, default_group="cross_encoder")
+                tr_blocks.append(x_tr_ce)
+                va_blocks.append(x_va_ce)
+                te_blocks.append(x_te_ce)
 
-        # 6. Closed itemset features
-        f_itemsets = self.itemset_miner.extract_features(query_df)
+            _categorize_graph_and_pattern_groups(fold_names, fold_groups, graph_names, pat_names)
+            tr_blocks.extend([x_tr_graph, x_tr_pat])
+            va_blocks.extend([x_va_graph, x_va_pat])
+            te_blocks.extend([x_te_graph, x_te_pat])
 
-        # 7. vMF spherical clustering features
-        f_vmf = self.vmf_miner.extract_features(X_svd_query)
+            x_tr_full = sanitize_matrix(np.hstack(tr_blocks))
+            x_va_full = sanitize_matrix(np.hstack(va_blocks))
+            x_te_full = sanitize_matrix(np.hstack(te_blocks))
 
-        # 8. Citation graph features
-        f_citation = self.citation_miner.extract_features(query_df)
+            if canonical_names is None:
+                canonical_names = fold_names
+                canonical_groups = fold_groups
+            elif fold_names != canonical_names:
+                raise RuntimeError(
+                    f"Feature schema mismatch on fold {k}: {len(fold_names)} != {len(canonical_names)}"
+                )
 
-        # 9. Author Bayesian signals
-        f_author = self.author_miner.extract_features(query_df)
+            assert (
+                x_tr_full.shape[1] == x_va_full.shape[1] == x_te_full.shape[1] == len(canonical_names)
+            ), f"Dimension mismatch on fold {k}"
 
-        # 10. Method-4 Tier 1A: Profile-Anchored Cross-Encoder (16 dims)
-        f_profile = self.profile_cross_encoder.extract_features(query_df, X_sp_query, X_svd_query)
+            datasets.append(
+                FoldDataset(
+                    fold=int(k),
+                    feature_names=list(canonical_names),
+                    feature_groups={g: list(idxs) for g, idxs in canonical_groups.items()},
+                    X_train_fold=x_tr_full,
+                    X_val_fold=x_va_full,
+                    X_test_fold_k=x_te_full,
+                    y_train_fold=labels_all[tr_idx],
+                    y_val_fold=labels_all[va_idx],
+                    train_idx=tr_idx,
+                    val_idx=va_idx,
+                    train_ids=train_ids_all[tr_idx],
+                    val_ids=train_ids_all[va_idx],
+                    test_ids=test_ids,
+                    train_meta=train_meta_full.iloc[tr_idx].reset_index(drop=True),
+                    val_meta=train_meta_full.iloc[va_idx].reset_index(drop=True),
+                    test_meta=test_meta.copy(),
+                )
+            )
 
-        # 11. Method-4 Tier 1B: 5-Node HGT-Scholarly-Net (14 dims)
-        f_hgt = self.hgt_net.extract_features(query_df)
+        if use_feature_cache:
+            self._save_cached_folds(fp, datasets)
 
-        # 12. Method-4 Tier 2: Polarity vMF-EM + Bipartite Spectral Co-Clustering + HUIM (28 dims)
-        f_spec_huim = self.spectral_huim.extract_features(query_df, X_svd_query)
+        return datasets
 
-        # 13. Method-4 Breakthrough 1: DBLP Contiguous Sub-Volume Block & Twin-Author Miner (12 dims)
-        f_dblp_block = self.dblp_block_miner.extract_features(query_df)
 
-        # 14. Keyword polarity
-        f_polarity = query_df["title"].apply(SparseOrthoTFIDF.compute_keyword_polarity).values[:, None]
-
-        dense_features = np.column_stack([
-            f_basics,
-            f_svd,
-            f_supcon,
-            f_stackers,
-            f_ralp,
-            f_session,
-            f_itemsets,
-            f_vmf,
-            f_citation,
-            f_author,
-            f_profile,
-            f_hgt,
-            f_spec_huim,
-            f_dblp_block,
-            f_polarity,
-        ]).astype(np.float32)
-
-        return np.nan_to_num(dense_features, nan=0.0, posinf=0.0, neginf=0.0), X_sp_query
-
-    def fit_transform(
-        self,
-        df_train: pd.DataFrame,
-        all_papers_df: pd.DataFrame | None = None,
-        sample_weights: np.ndarray | None = None,
-    ) -> Tuple[np.ndarray, sparse.csr_matrix]:
-        """Convenience method fitting pipeline on training data and returning dense + sparse matrices."""
-        if all_papers_df is None:
-            all_papers_df = df_train
-        X_sp_all, X_svd_all = self.fit_unsupervised(all_papers_df)
-        N_train = len(df_train)
-        X_sp_train = X_sp_all[:N_train]
-        X_svd_train = X_svd_all[:N_train]
-        self.fit_fold_supervised(df_train, X_sp_train, X_svd_train, sample_weights=sample_weights)
-        return self.extract_fold_features(df_train, X_sp_train, X_svd_train)
-
-    def transform(self, df_query: pd.DataFrame) -> Tuple[np.ndarray, sparse.csr_matrix]:
-        """Extracts features for query data (e.g. Test) using fitted pipeline."""
-        X_sp_query, X_svd_raw, _ = self.tfidf_miner.transform(df_query)
-        Z_pre_q = self.supcon_embedder.load_pretrained_embeddings(df_query, fallback_dense=X_svd_raw)
-        X_svd_query = self.supcon_embedder.fuse_orthogonal_semantics(X_svd_raw, Z_pre_q)
-        return self.extract_fold_features(df_query, X_sp_query, X_svd_query)
+def build_all_folds(
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    folds_df: pd.DataFrame,
+    cache_dir: str | Path = "artifacts",
+    cpu_replay: bool = False,
+    use_feature_cache: bool = True,
+    force_recompute_features: bool = False,
+    include_reranker: bool = True,
+    seed: int = 42,
+    model_keys: Optional[Sequence[str]] = None,
+    enrichment_cache_path: Optional[str | Path] = None,
+    precomputed_embeddings: Optional[Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray]]] = None,
+) -> List[FoldDataset]:
+    """Top-level public entrypoint building all zero-leakage `FoldDataset` objects."""
+    pipeline = FeaturePipeline(
+        cache_dir=cache_dir,
+        model_keys=model_keys,
+        include_reranker=include_reranker,
+        seed=seed,
+    )
+    return pipeline.build_all_folds(
+        train_df=train_df,
+        test_df=test_df,
+        folds_df=folds_df,
+        cpu_replay=cpu_replay,
+        use_feature_cache=use_feature_cache,
+        force_recompute_features=force_recompute_features,
+        enrichment_cache_path=enrichment_cache_path,
+        precomputed_embeddings=precomputed_embeddings,
+    )
