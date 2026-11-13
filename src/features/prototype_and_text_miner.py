@@ -122,11 +122,14 @@ class PrototypeAndTextMiner:
         self.group_to_rows: Dict[int, List[int]] = collections.defaultdict(list)
         self.max_train_year: int = 2025
 
-        # Stored normalized train embeddings
+        # Stored normalized train embeddings and internal-fold structures
         self.train_embs: Dict[str, np.ndarray] = {}
         self.train_fused: np.ndarray = np.zeros((0, 0), dtype=np.float32)
+        self._inner_folds: List[Tuple[np.ndarray, np.ndarray]] = []
+        self._inner_proto_folds: List[Dict[str, Any]] = []
+        self._inner_pool_idx: List[Dict[str, Any]] = []
 
-        # Prototype raw unnormalized sums per space -> {proto_name: (sum_vec, member_set)}
+        # Prototype raw unnormalized sums per space (full fallback if degenerate n < 4)
         self._proto_sums: Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]] = {}
         self._venue_pos_sums: Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]] = {}
         self._venue_neg_sums: Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]] = {}
@@ -142,8 +145,10 @@ class PrototypeAndTextMiner:
         # Internal OOF probes
         self._emb_probe_train_oof: np.ndarray = np.zeros((0, 0), dtype=np.float32)
         self._tfidf_probe_train_oof: np.ndarray = np.zeros((0, 0), dtype=np.float32)
+        self._joint_probe_train_oof: np.ndarray = np.zeros((0, 0), dtype=np.float32)
         self._emb_probe_models: List[Dict[str, Any]] = []
         self._tfidf_probe_models: List[Dict[str, Any]] = []
+        self._joint_probe_models: List[Dict[str, Any]] = []
 
         self.is_fitted: bool = False
 
@@ -211,6 +216,16 @@ class PrototypeAndTextMiner:
             "tfidf_probe_logit_elite_c05", "tfidf_probe_logit_elite_c2",
         ):
             add("tfidf_probes", col)
+        # 5B. Joint Multi-Embedding + TF-IDF Internal OOF Probes
+        for col in (
+            "joint_emb_tfidf_ridge_a20",
+            "joint_emb_tfidf_logit_pos_c05",
+            "joint_emb_tfidf_logit_pos_c15",
+            "joint_emb_tfidf_logit_elite_c10",
+            "joint_emb_tfidf_target_ridge_a20",
+            "joint_emb_tfidf_target_logit_pos",
+        ):
+            add("joint_probes", col)
         for d in range(self.svd_dim):
             add("tfidf_svd", f"tfidf_svd_{d}")
 
@@ -294,8 +309,14 @@ class PrototypeAndTextMiner:
         self,
         space_key: str,
         Z: np.ndarray,
+        allow_mask: Optional[np.ndarray] = None,
+        target_proto_sums: Optional[Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]]] = None,
+        target_v_pos: Optional[Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]]] = None,
+        target_v_neg: Optional[Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]]] = None,
     ) -> None:
         non_fm = ~self.train_fm_mask
+        if allow_mask is not None:
+            non_fm = non_fm & allow_mask
         pos_mask = (self.train_labels >= 2.0) & non_fm
         target_pos_mask = pos_mask & self.train_target_mask
         hist_pos_mask = pos_mask & (~self.train_target_mask)
@@ -315,7 +336,11 @@ class PrototypeAndTextMiner:
 
         rec_w = np.exp(-self.recency_decay * np.maximum(0, self.max_train_year - self.train_years)).astype(np.float64)
 
-        self._proto_sums[space_key] = {
+        p_dest = target_proto_sums if target_proto_sums is not None else self._proto_sums
+        vp_dest = target_v_pos if target_v_pos is not None else self._venue_pos_sums
+        vn_dest = target_v_neg if target_v_neg is not None else self._venue_neg_sums
+
+        p_dest[space_key] = {
             "global_pos": build_sum(pos_mask),
             "target_pos": build_sum(target_pos_mask),
             "hist_pos": build_sum(hist_pos_mask),
@@ -332,8 +357,8 @@ class PrototypeAndTextMiner:
             v_str = str(v)
             v_pos[v_str] = build_sum(pos_mask & (self.train_venues == v))
             v_neg[v_str] = build_sum(neg_mask & (self.train_venues == v))
-        self._venue_pos_sums[space_key] = v_pos
-        self._venue_neg_sums[space_key] = v_neg
+        vp_dest[space_key] = v_pos
+        vn_dest[space_key] = v_neg
 
     def fit(
         self,
@@ -383,27 +408,62 @@ class PrototypeAndTextMiner:
         for mk in self.model_keys:
             self._build_prototypes_for_space(mk, self.train_embs[mk])
 
-        # 3. Internal 5-fold OOF linear probes strictly inside Train_Fold_k
+        # 3. Internal 5-fold OOF prototypes, neighbor pools, and linear probes strictly inside Train_Fold_k
         y_ge2 = (self.train_labels >= 2.0).astype(int)
         y_ge3 = (self.train_labels >= 3.0).astype(int)
         y_ge4 = (self.train_labels >= 4.0).astype(int)
         y_eq5 = (self.train_labels >= 5.0).astype(int)
         inner_folds = make_internal_folds(y_ge2, self.train_group_ids, n_splits=5, seed=self.seed)
+        self._inner_folds = inner_folds
+        self._inner_proto_folds.clear()
+        self._inner_pool_idx.clear()
+
+        non_fm_all = ~self.train_fm_mask
+        unique_venues = [str(v) for v in np.unique(self.train_venues)]
+        for in_tr, _ in inner_folds:
+            tr_mask = np.zeros(n, dtype=bool)
+            tr_mask[in_tr] = True
+            p_sums_m: Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]] = {}
+            vp_sums_m: Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]] = {}
+            vn_sums_m: Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]] = {}
+            self._build_prototypes_for_space("__fused__", self.train_fused, tr_mask, p_sums_m, vp_sums_m, vn_sums_m)
+            for mk in self.model_keys:
+                self._build_prototypes_for_space(mk, self.train_embs[mk], tr_mask, p_sums_m, vp_sums_m, vn_sums_m)
+            self._inner_proto_folds.append({
+                "proto_sums": p_sums_m,
+                "venue_pos_sums": vp_sums_m,
+                "venue_neg_sums": vn_sums_m,
+            })
+
+            clean_m = tr_mask & non_fm_all
+            v_map_m = {v: np.where(clean_m & (self.train_venues == v))[0] for v in unique_venues}
+            self._inner_pool_idx.append({
+                "non_fm": np.where(clean_m)[0],
+                "pos": np.where((self.train_labels >= 2.0) & clean_m)[0],
+                "elite": np.where((self.train_labels >= 4.0) & clean_m)[0],
+                "neg": np.where((self.train_labels == 1.0) & clean_m)[0],
+                "venue_non_fm": v_map_m,
+            })
 
         n_emb_cols = len(self.model_keys) * 3 + 7
         self._emb_probe_train_oof = np.zeros((n, n_emb_cols), dtype=np.float32)
         self._tfidf_probe_train_oof = np.zeros((n, 6), dtype=np.float32)
+        self._joint_probe_train_oof = np.zeros((n, 6), dtype=np.float32)
         self._emb_probe_models.clear()
         self._tfidf_probe_models.clear()
+        self._joint_probe_models.clear()
 
-        # Precompute joint normalized concatenation for joint embedding probes
+        # Precompute joint normalized concatenation and joint [embeddings + 1.5*TF-IDF] CSR matrix
         X_joint_emb = np.hstack([self.train_embs[mk] for mk in self.model_keys]).astype(np.float32)
+        X_joint_all = sparse.hstack([sparse.csr_matrix(X_joint_emb), X_sp_train * 1.5], format="csr")
         w_arr = np.asarray(sample_weights, dtype=np.float32) if sample_weights is not None else np.ones(n, dtype=np.float32)
-        # Exclude frontmatter from linear probe loss or downweight cleanly
         w_clean = np.where(self.train_fm_mask, 0.25 * w_arr, w_arr)
+        t_mult = np.where(self.train_target_mask, 2.0, 0.5).astype(np.float32) if np.any(self.train_target_mask) else np.ones(n, dtype=np.float32)
+        w_clean_target = w_clean * t_mult
 
         for in_tr, in_va in inner_folds:
             sw_tr = w_clean[in_tr]
+            sw_tgt = w_clean_target[in_tr]
             emb_fold_models: Dict[str, Any] = {}
             col_ptr = 0
             for mk in self.model_keys:
@@ -454,6 +514,24 @@ class PrototypeAndTextMiner:
             self._tfidf_probe_train_oof[in_va, 5] = tc4_b.predict_proba_pos(X_sp_train[in_va])
             self._tfidf_probe_models.append({
                 "r3": tr3, "r15": tr15, "c2a": tc2_a, "c2b": tc2_b, "c4a": tc4_a, "c4b": tc4_b
+            })
+
+            # Joint Multi-Embedding + TF-IDF internal OOF probes
+            ja_r20 = Ridge(alpha=20.0, random_state=self.seed).fit(X_joint_all[in_tr], self.train_grades[in_tr], sample_weight=sw_tr)
+            ja_c2a = _SafeBinaryLogistic(C=0.5, seed=self.seed).fit(X_joint_all[in_tr], y_ge2[in_tr], sample_weight=sw_tr)
+            ja_c2b = _SafeBinaryLogistic(C=1.5, seed=self.seed).fit(X_joint_all[in_tr], y_ge2[in_tr], sample_weight=sw_tr)
+            ja_c4 = _SafeBinaryLogistic(C=1.0, seed=self.seed).fit(X_joint_all[in_tr], y_ge4[in_tr], sample_weight=sw_tr)
+            ja_rtgt = Ridge(alpha=20.0, random_state=self.seed).fit(X_joint_all[in_tr], self.train_grades[in_tr], sample_weight=sw_tgt)
+            ja_ctgt = _SafeBinaryLogistic(C=1.0, seed=self.seed).fit(X_joint_all[in_tr], y_ge2[in_tr], sample_weight=sw_tgt)
+
+            self._joint_probe_train_oof[in_va, 0] = np.clip(ja_r20.predict(X_joint_all[in_va]), 0.0, 1.0)
+            self._joint_probe_train_oof[in_va, 1] = ja_c2a.predict_proba_pos(X_joint_all[in_va])
+            self._joint_probe_train_oof[in_va, 2] = ja_c2b.predict_proba_pos(X_joint_all[in_va])
+            self._joint_probe_train_oof[in_va, 3] = ja_c4.predict_proba_pos(X_joint_all[in_va])
+            self._joint_probe_train_oof[in_va, 4] = np.clip(ja_rtgt.predict(X_joint_all[in_va]), 0.0, 1.0)
+            self._joint_probe_train_oof[in_va, 5] = ja_ctgt.predict_proba_pos(X_joint_all[in_va])
+            self._joint_probe_models.append({
+                "r20": ja_r20, "c2a": ja_c2a, "c2b": ja_c2b, "c4": ja_c4, "rtgt": ja_rtgt, "ctgt": ja_ctgt
             })
 
         self.is_fitted = True
@@ -714,99 +792,243 @@ class PrototypeAndTextMiner:
         # Build fused embedding
         fused_q, _ = compute_fused_embedding({mk: embs_q[mk] for mk in self.model_keys})
 
-        # 1. Prototypes on Fused
-        pf_sums = self._proto_sums["__fused__"]
-        f_gpos = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_sums["global_pos"], query_train_rows)
-        f_tpos = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_sums["target_pos"], query_train_rows)
-        f_hpos = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_sums["hist_pos"], query_train_rows)
-        f_eli = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_sums["elite"], query_train_rows)
-        f_sup = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_sums["super_elite"], query_train_rows)
-        f_neg = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_sums["hard_neg"], query_train_rows)
-        f_vpos = self._compute_shrunk_venue_proto_sim(
-            fused_q, self.train_fused, q_venues, self._venue_pos_sums["__fused__"], pf_sums["global_pos"], query_train_rows
-        )
-        f_vneg = self._compute_shrunk_venue_proto_sim(
-            fused_q, self.train_fused, q_venues, self._venue_neg_sums["__fused__"], pf_sums["hard_neg"], query_train_rows
-        )
-        f_rpos = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_sums["recency_pos"], query_train_rows, rec_w)
-        f_reli = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_sums["recency_elite"], query_train_rows, rec_w)
-
-        proto_fused_block = np.column_stack([
-            f_gpos, f_tpos, f_hpos, f_eli, f_sup, f_neg, f_vpos, f_vneg, f_rpos, f_reli,
-            f_gpos - f_neg, f_tpos - f_neg, f_tpos - f_hpos,
-            f_eli - f_neg, f_sup - f_neg, f_vpos - f_vneg, f_rpos - f_neg,
-        ]).astype(np.float32)
-
-        # Per-model prototypes
-        proto_model_cols: List[np.ndarray] = []
-        for mk in self.model_keys:
-            pm = self._proto_sums[mk]
-            Zm_tr = self.train_embs[mk]
-            Zm_q = embs_q[mk]
-            mp = self._compute_proto_sim_vectorized(Zm_q, Zm_tr, *pm["global_pos"], query_train_rows)
-            me = self._compute_proto_sim_vectorized(Zm_q, Zm_tr, *pm["elite"], query_train_rows)
-            mn = self._compute_proto_sim_vectorized(Zm_q, Zm_tr, *pm["hard_neg"], query_train_rows)
-            mvp = self._compute_shrunk_venue_proto_sim(
-                Zm_q, Zm_tr, q_venues, self._venue_pos_sums[mk], pm["global_pos"], query_train_rows
+        def _eval_proto_for_bundle(
+            q_fused: np.ndarray,
+            q_embs: Dict[str, np.ndarray],
+            venues_sub: np.ndarray,
+            proto_sums: Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]],
+            v_pos_sums: Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]],
+            v_neg_sums: Dict[str, Dict[str, Tuple[np.ndarray, Set[int]]]],
+        ) -> Tuple[np.ndarray, np.ndarray]:
+            pf_s = proto_sums["__fused__"]
+            f_gpos = self._compute_proto_sim_vectorized(q_fused, self.train_fused, *pf_s["global_pos"], None)
+            f_tpos = self._compute_proto_sim_vectorized(q_fused, self.train_fused, *pf_s["target_pos"], None)
+            f_hpos = self._compute_proto_sim_vectorized(q_fused, self.train_fused, *pf_s["hist_pos"], None)
+            f_eli = self._compute_proto_sim_vectorized(q_fused, self.train_fused, *pf_s["elite"], None)
+            f_sup = self._compute_proto_sim_vectorized(q_fused, self.train_fused, *pf_s["super_elite"], None)
+            f_neg = self._compute_proto_sim_vectorized(q_fused, self.train_fused, *pf_s["hard_neg"], None)
+            f_vpos = self._compute_shrunk_venue_proto_sim(
+                q_fused, self.train_fused, venues_sub, v_pos_sums["__fused__"], pf_s["global_pos"], None
             )
-            proto_model_cols.extend([mp, me, mn, mvp, mp - mn, me - mn])
-        proto_model_block = np.column_stack(proto_model_cols).astype(np.float32)
+            f_vneg = self._compute_shrunk_venue_proto_sim(
+                q_fused, self.train_fused, venues_sub, v_neg_sums["__fused__"], pf_s["hard_neg"], None
+            )
+            f_rpos = self._compute_proto_sim_vectorized(q_fused, self.train_fused, *pf_s["recency_pos"], None, rec_w)
+            f_reli = self._compute_proto_sim_vectorized(q_fused, self.train_fused, *pf_s["recency_elite"], None, rec_w)
+            pf_blk = np.column_stack([
+                f_gpos, f_tpos, f_hpos, f_eli, f_sup, f_neg, f_vpos, f_vneg, f_rpos, f_reli,
+                f_gpos - f_neg, f_tpos - f_neg, f_tpos - f_hpos,
+                f_eli - f_neg, f_sup - f_neg, f_vpos - f_vneg, f_rpos - f_neg,
+            ]).astype(np.float32)
 
-        # 2. Top-K MaxSim & 3. k-NN on fused
+            pm_cols: List[np.ndarray] = []
+            for mk in self.model_keys:
+                pm = proto_sums[mk]
+                Zm_tr = self.train_embs[mk]
+                Zm_q = q_embs[mk]
+                mp = self._compute_proto_sim_vectorized(Zm_q, Zm_tr, *pm["global_pos"], None)
+                me = self._compute_proto_sim_vectorized(Zm_q, Zm_tr, *pm["elite"], None)
+                mn = self._compute_proto_sim_vectorized(Zm_q, Zm_tr, *pm["hard_neg"], None)
+                mvp = self._compute_shrunk_venue_proto_sim(
+                    Zm_q, Zm_tr, venues_sub, v_pos_sums[mk], pm["global_pos"], None
+                )
+                pm_cols.extend([mp, me, mn, mvp, mp - mn, me - mn])
+            pm_blk = np.column_stack(pm_cols).astype(np.float32)
+            return pf_blk, pm_blk
+
+        # 1. Prototypes (Nested 5-fold internal OOF for Train_Fold_k; bagged over inner folds for Val/Test)
+        use_inner = len(self._inner_proto_folds) >= 2 and (is_train_ref or not any(int(pid) in self.train_pid_to_row for pid in q_ids))
+        if use_inner and is_train_ref:
+            proto_fused_block = np.zeros((n_q, 17), dtype=np.float32)
+            proto_model_block = np.zeros((n_q, 6 * len(self.model_keys)), dtype=np.float32)
+            for (_, in_va), bundle in zip(self._inner_folds, self._inner_proto_folds):
+                pf_sub, pm_sub = _eval_proto_for_bundle(
+                    fused_q[in_va],
+                    {mk: embs_q[mk][in_va] for mk in self.model_keys},
+                    q_venues[in_va],
+                    bundle["proto_sums"],
+                    bundle["venue_pos_sums"],
+                    bundle["venue_neg_sums"],
+                )
+                proto_fused_block[in_va] = pf_sub
+                proto_model_block[in_va] = pm_sub
+        elif use_inner:
+            pf_acc = np.zeros((n_q, 17), dtype=np.float64)
+            pm_acc = np.zeros((n_q, 6 * len(self.model_keys)), dtype=np.float64)
+            for bundle in self._inner_proto_folds:
+                pf_sub, pm_sub = _eval_proto_for_bundle(
+                    fused_q,
+                    embs_q,
+                    q_venues,
+                    bundle["proto_sums"],
+                    bundle["venue_pos_sums"],
+                    bundle["venue_neg_sums"],
+                )
+                pf_acc += pf_sub
+                pm_acc += pm_sub
+            inv_k = 1.0 / float(len(self._inner_proto_folds))
+            proto_fused_block = (pf_acc * inv_k).astype(np.float32)
+            proto_model_block = (pm_acc * inv_k).astype(np.float32)
+        else:
+            pf_s = self._proto_sums["__fused__"]
+            f_gpos = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_s["global_pos"], query_train_rows)
+            f_tpos = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_s["target_pos"], query_train_rows)
+            f_hpos = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_s["hist_pos"], query_train_rows)
+            f_eli = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_s["elite"], query_train_rows)
+            f_sup = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_s["super_elite"], query_train_rows)
+            f_neg = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_s["hard_neg"], query_train_rows)
+            f_vpos = self._compute_shrunk_venue_proto_sim(
+                fused_q, self.train_fused, q_venues, self._venue_pos_sums["__fused__"], pf_s["global_pos"], query_train_rows
+            )
+            f_vneg = self._compute_shrunk_venue_proto_sim(
+                fused_q, self.train_fused, q_venues, self._venue_neg_sums["__fused__"], pf_s["hard_neg"], query_train_rows
+            )
+            f_rpos = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_s["recency_pos"], query_train_rows, rec_w)
+            f_reli = self._compute_proto_sim_vectorized(fused_q, self.train_fused, *pf_s["recency_elite"], query_train_rows, rec_w)
+            proto_fused_block = np.column_stack([
+                f_gpos, f_tpos, f_hpos, f_eli, f_sup, f_neg, f_vpos, f_vneg, f_rpos, f_reli,
+                f_gpos - f_neg, f_tpos - f_neg, f_tpos - f_hpos,
+                f_eli - f_neg, f_sup - f_neg, f_vpos - f_vneg, f_rpos - f_neg,
+            ]).astype(np.float32)
+            pm_cols = []
+            for mk in self.model_keys:
+                pm = self._proto_sums[mk]
+                Zm_tr = self.train_embs[mk]
+                Zm_q = embs_q[mk]
+                mp = self._compute_proto_sim_vectorized(Zm_q, Zm_tr, *pm["global_pos"], query_train_rows)
+                me = self._compute_proto_sim_vectorized(Zm_q, Zm_tr, *pm["elite"], query_train_rows)
+                mn = self._compute_proto_sim_vectorized(Zm_q, Zm_tr, *pm["hard_neg"], query_train_rows)
+                mvp = self._compute_shrunk_venue_proto_sim(
+                    Zm_q, Zm_tr, q_venues, self._venue_pos_sums[mk], pm["global_pos"], query_train_rows
+                )
+                pm_cols.extend([mp, me, mn, mvp, mp - mn, me - mn])
+            proto_model_block = np.column_stack(pm_cols).astype(np.float32)
+
+        # 2. Top-K MaxSim & 3. k-NN on fused & per-model (Nested 5-fold internal OOF on Train_Fold_k)
         sim_fused = (fused_q @ self.train_fused.T).astype(np.float32)
-        if query_train_rows is not None:
+        sim_models = {mk: (embs_q[mk] @ self.train_embs[mk].T).astype(np.float32) for mk in self.model_keys}
+        if not use_inner and query_train_rows is not None:
             for i, excl in enumerate(query_train_rows):
                 if excl:
                     sim_fused[i, excl] = -1e9
+                    for mk in self.model_keys:
+                        sim_models[mk][i, excl] = -1e9
 
-        topk_fused_cols: List[np.ndarray] = []
-        for k_top in (1, 3, 5, 10):
-            tp = self._topk_mean(sim_fused[:, pos_idx], k_top)
-            te = self._topk_mean(sim_fused[:, elite_idx], k_top)
-            tn = self._topk_mean(sim_fused[:, neg_idx], k_top)
-            topk_fused_cols.extend([tp, te, tn, tp - tn, te - tn])
-        topk_fused_block = np.column_stack(topk_fused_cols).astype(np.float32)
+        def _eval_knn_topk(
+            sf_sub: np.ndarray,
+            sm_map_sub: Dict[str, np.ndarray],
+            venues_sub: np.ndarray,
+            nfm_c: np.ndarray,
+            p_c: np.ndarray,
+            e_c: np.ndarray,
+            n_c: np.ndarray,
+            v_nfm_map: Optional[Dict[str, np.ndarray]],
+        ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+            n_sub = sf_sub.shape[0]
+            tk_f_cols: List[np.ndarray] = []
+            for k_top in (1, 3, 5, 10):
+                tp = self._topk_mean(sf_sub[:, p_c], k_top)
+                te = self._topk_mean(sf_sub[:, e_c], k_top)
+                tn = self._topk_mean(sf_sub[:, n_c], k_top)
+                tk_f_cols.extend([tp, te, tn, tp - tn, te - tn])
+            tk_f_blk = np.column_stack(tk_f_cols).astype(np.float32)
+            knn_f_blk = self._compute_knn_block(sf_sub, (5, 15, 30), nfm_c)
 
-        knn_fused_block = self._compute_knn_block(sim_fused, (5, 15, 30), non_fm_idx)
+            sv_blk = np.zeros((n_sub, 2), dtype=np.float32)
+            for v in np.unique(venues_sub):
+                v_str = str(v)
+                qm = venues_sub == v
+                if v_nfm_map is not None:
+                    v_nfm = v_nfm_map.get(v_str, np.zeros(0, dtype=np.int64))
+                else:
+                    v_nfm = np.where(non_fm & (self.train_venues == v))[0]
+                if len(v_nfm) > 0:
+                    res_v = self._compute_knn_block(sf_sub[qm], (15,), v_nfm)
+                    sv_blk[qm, 0] = res_v[:, 2]
+                    sv_blk[qm, 1] = res_v[:, 3]
+                else:
+                    sv_blk[qm, 0] = knn_f_blk[qm, 6 + 2]
+                    sv_blk[qm, 1] = knn_f_blk[qm, 6 + 3]
 
-        # Same-venue K=15 kernel grade & pos
-        sv_knn = np.zeros((n_q, 2), dtype=np.float32)
-        for v in np.unique(q_venues):
-            qm = q_venues == v
-            v_non_fm = np.where(non_fm & (self.train_venues == v))[0]
-            if len(v_non_fm) > 0:
-                res_v = self._compute_knn_block(sim_fused[qm], (15,), v_non_fm)
-                sv_knn[qm, 0] = res_v[:, 2]
-                sv_knn[qm, 1] = res_v[:, 3]
-            else:
-                sv_knn[qm, 0] = knn_fused_block[qm, 6 + 2]
-                sv_knn[qm, 1] = knn_fused_block[qm, 6 + 3]
+            tk_m_cols: List[np.ndarray] = []
+            kn_m_cols: List[np.ndarray] = []
+            for mk in self.model_keys:
+                sm_s = sm_map_sub[mk]
+                t1p = self._topk_mean(sm_s[:, p_c], 1)
+                t1n = self._topk_mean(sm_s[:, n_c], 1)
+                t5p = self._topk_mean(sm_s[:, p_c], 5)
+                t5n = self._topk_mean(sm_s[:, n_c], 5)
+                tk_m_cols.extend([t1p, t1n, t1p - t1n, t5p, t5n, t5p - t5n])
+                km_res = self._compute_knn_block(sm_s, (15,), nfm_c)
+                kn_m_cols.extend([km_res[:, 2], km_res[:, 3]])
+            return (
+                tk_f_blk,
+                np.column_stack(tk_m_cols).astype(np.float32),
+                knn_f_blk,
+                sv_blk,
+                np.column_stack(kn_m_cols).astype(np.float32),
+            )
 
-        # Per-model Top-1/Top-5 & kNN-15
-        topk_model_cols: List[np.ndarray] = []
-        knn_model_cols: List[np.ndarray] = []
-        for mk in self.model_keys:
-            sm = (embs_q[mk] @ self.train_embs[mk].T).astype(np.float32)
-            if query_train_rows is not None:
-                for i, excl in enumerate(query_train_rows):
-                    if excl:
-                        sm[i, excl] = -1e9
-            t1p = self._topk_mean(sm[:, pos_idx], 1)
-            t1n = self._topk_mean(sm[:, neg_idx], 1)
-            t5p = self._topk_mean(sm[:, pos_idx], 5)
-            t5n = self._topk_mean(sm[:, neg_idx], 5)
-            topk_model_cols.extend([t1p, t1n, t1p - t1n, t5p, t5n, t5p - t5n])
+        if use_inner and is_train_ref:
+            topk_fused_block = np.zeros((n_q, 20), dtype=np.float32)
+            topk_model_block = np.zeros((n_q, 6 * len(self.model_keys)), dtype=np.float32)
+            knn_fused_block = np.zeros((n_q, 18), dtype=np.float32)
+            sv_knn = np.zeros((n_q, 2), dtype=np.float32)
+            knn_model_block = np.zeros((n_q, 2 * len(self.model_keys)), dtype=np.float32)
+            for (_, in_va), pool_m in zip(self._inner_folds, self._inner_pool_idx):
+                tk_f, tk_m, kn_f, sv_b, kn_m = _eval_knn_topk(
+                    sim_fused[in_va],
+                    {mk: sim_models[mk][in_va] for mk in self.model_keys},
+                    q_venues[in_va],
+                    pool_m["non_fm"],
+                    pool_m["pos"],
+                    pool_m["elite"],
+                    pool_m["neg"],
+                    pool_m["venue_non_fm"],
+                )
+                topk_fused_block[in_va] = tk_f
+                topk_model_block[in_va] = tk_m
+                knn_fused_block[in_va] = kn_f
+                sv_knn[in_va] = sv_b
+                knn_model_block[in_va] = kn_m
+        elif use_inner:
+            tf_acc = np.zeros((n_q, 20), dtype=np.float64)
+            tm_acc = np.zeros((n_q, 6 * len(self.model_keys)), dtype=np.float64)
+            kf_acc = np.zeros((n_q, 18), dtype=np.float64)
+            sv_acc = np.zeros((n_q, 2), dtype=np.float64)
+            km_acc = np.zeros((n_q, 2 * len(self.model_keys)), dtype=np.float64)
+            for pool_m in self._inner_pool_idx:
+                tk_f, tk_m, kn_f, sv_b, kn_m = _eval_knn_topk(
+                    sim_fused,
+                    sim_models,
+                    q_venues,
+                    pool_m["non_fm"],
+                    pool_m["pos"],
+                    pool_m["elite"],
+                    pool_m["neg"],
+                    pool_m["venue_non_fm"],
+                )
+                tf_acc += tk_f
+                tm_acc += tk_m
+                kf_acc += kn_f
+                sv_acc += sv_b
+                km_acc += kn_m
+            inv_k = 1.0 / float(len(self._inner_pool_idx))
+            topk_fused_block = (tf_acc * inv_k).astype(np.float32)
+            topk_model_block = (tm_acc * inv_k).astype(np.float32)
+            knn_fused_block = (kf_acc * inv_k).astype(np.float32)
+            sv_knn = (sv_acc * inv_k).astype(np.float32)
+            knn_model_block = (km_acc * inv_k).astype(np.float32)
+        else:
+            topk_fused_block, topk_model_block, knn_fused_block, sv_knn, knn_model_block = _eval_knn_topk(
+                sim_fused, sim_models, q_venues, non_fm_idx, pos_idx, elite_idx, neg_idx, None
+            )
 
-            km_res = self._compute_knn_block(sm, (15,), non_fm_idx)
-            knn_model_cols.extend([km_res[:, 2], km_res[:, 3]])
-
-        topk_model_block = np.column_stack(topk_model_cols).astype(np.float32)
-        knn_model_block = np.column_stack(knn_model_cols).astype(np.float32)
-
-        # 4. Embedding & 5. TF-IDF OOF Probes
+        # 4. Embedding, TF-IDF & Joint Multi-Modal OOF Probes
         if is_train_ref:
             emb_probe_block = self._emb_probe_train_oof
             tfidf_probe_block = self._tfidf_probe_train_oof
+            joint_probe_block = self._joint_probe_train_oof
         else:
             X_joint_q = np.hstack([embs_q[mk] for mk in self.model_keys]).astype(np.float32)
             n_emb_cols = len(self.model_keys) * 3 + 7
@@ -844,6 +1066,17 @@ class PrototypeAndTextMiner:
                 tf_acc[:, 5] += tm["c4b"].predict_proba_pos(X_sp_query)
             tfidf_probe_block = tf_acc / max(1.0, float(len(self._tfidf_probe_models)))
 
+            X_joint_all_q = sparse.hstack([sparse.csr_matrix(X_joint_q), X_sp_query * 1.5], format="csr")
+            jp_acc = np.zeros((n_q, 6), dtype=np.float32)
+            for jm in self._joint_probe_models:
+                jp_acc[:, 0] += np.clip(jm["r20"].predict(X_joint_all_q), 0.0, 1.0)
+                jp_acc[:, 1] += jm["c2a"].predict_proba_pos(X_joint_all_q)
+                jp_acc[:, 2] += jm["c2b"].predict_proba_pos(X_joint_all_q)
+                jp_acc[:, 3] += jm["c4"].predict_proba_pos(X_joint_all_q)
+                jp_acc[:, 4] += np.clip(jm["rtgt"].predict(X_joint_all_q), 0.0, 1.0)
+                jp_acc[:, 5] += jm["ctgt"].predict_proba_pos(X_joint_all_q)
+            joint_probe_block = jp_acc / max(1.0, float(len(self._joint_probe_models)))
+
         # 6. Domain Concepts
         concepts_block = self._extract_domain_concepts(df)
 
@@ -857,6 +1090,7 @@ class PrototypeAndTextMiner:
             knn_model_block,
             emb_probe_block,
             tfidf_probe_block,
+            joint_probe_block,
             tfidf_svd_query,
             concepts_block,
         ]).astype(np.float32)

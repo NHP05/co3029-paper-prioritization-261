@@ -326,3 +326,43 @@ def test_meta_stacker_and_calibrator_strictly_target_1781_only() -> None:
     cum = oof_1["cum_probs"]
     assert np.all((cum >= -1e-12) & (cum <= 1.0 + 1e-12))
     assert np.all(np.diff(cum, axis=1) <= 1e-12)
+
+
+def test_no_within_venue_loo_inverse_target_leakage(tmp_path: Path) -> None:
+    """Verify nested 5-fold internal OOF eliminates LOO `S - y_i` residual target leakage."""
+    train_df, test_df, folds_df, tr_embs, te_embs = _make_synthetic_dataset(seed=29, n_train=96, n_test=12)
+    # Force all rows in Train_Fold_0 into one constant venue with unique authors so any
+    # systematic separation between y==1 and y>=2 on venue_eb_* would prove LOO S - y_i leakage.
+    train_df = train_df.copy()
+    train_df["venue"] = "kr"
+    train_df["authors"] = [f"Solo Author{i}" for i in range(len(train_df))]
+    # Flip half of non-fold-0 rows cleanly between y=1 and y=5
+    tr0_mask = (folds_df["fold"] != 0).to_numpy()
+    tr0_idx = np.where(tr0_mask)[0]
+    for pos_i, r_idx in enumerate(tr0_idx):
+        train_df.iloc[r_idx, train_df.columns.get_loc("Label")] = 5 if (pos_i % 2 == 0) else 1
+    folds_df["Label"] = train_df["Label"]
+
+    folds = build_all_folds(
+        train_df=train_df,
+        test_df=test_df,
+        folds_df=folds_df,
+        cache_dir=tmp_path / "loo_check",
+        use_feature_cache=False,
+        include_reranker=False,
+        model_keys=["sciembed_149m"],
+        precomputed_embeddings=(tr_embs, te_embs),
+    )
+
+    ds0 = folds[0]
+    y_tr = ds0.y_train_fold
+    pos_m = y_tr >= 2
+    neg_m = y_tr == 1
+    assert np.any(pos_m) and np.any(neg_m)
+    col_idx = ds0.feature_names.index("venue_eb_pos")
+    v_eb = ds0.X_train_fold[:, col_idx]
+    # Under nested 5-fold internal OOF, venue_eb_pos depends only on external folds, never y_i:
+    # distinct values <= 5 and mean(pos) vs mean(neg) must not invert into deterministic separation.
+    assert len(np.unique(np.round(v_eb, 6))) <= 5
+    # Verify both pos and neg share identical internal-fold values (neither class is strictly shifted)
+    assert set(np.round(v_eb[pos_m], 6)) == set(np.round(v_eb[neg_m], 6))

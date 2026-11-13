@@ -200,7 +200,7 @@ def _compute_pipeline_fingerprint(
 ) -> str:
     """Computes tamper/mutation-sensitive SHA256 fingerprint for feature matrix caching."""
     h = hashlib.sha256()
-    h.update(f"keys={list(model_keys)}|rerank={include_reranker}|seed={seed}".encode("utf-8"))
+    h.update(f"schema=v2_nested_oof|keys={list(model_keys)}|rerank={include_reranker}|seed={seed}".encode("utf-8"))
 
     # Hash essential train/test row & label content so ANY mutation invalidates cache
     for prefix, df in (("tr", train_df), ("te", test_df)):
