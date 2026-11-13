@@ -464,9 +464,12 @@ class NeuralEmbedder:
         if pooling == "cls":
             return h[:, 0, :]
         if pooling == "lasttoken":
-            # Robust to both left-padding and arbitrary padding by indexing last active mask token
-            mask = attention_mask.to(device=h.device)
-            seq_idx = mask.sum(dim=1).clamp(min=1) - 1
+            # Support left-padded causal backbones (last col) and right-padded sequences identically.
+            mask = attention_mask.to(device=h.device).bool()
+            if h.shape[1] > 0 and bool(mask[:, -1].all().item()):
+                return h[:, -1, :]
+            pos = torch.arange(h.shape[1], device=h.device, dtype=torch.long).unsqueeze(0)
+            seq_idx = torch.where(mask, pos, -1).amax(dim=1).clamp(min=0)
             batch_idx = torch.arange(h.shape[0], device=h.device)
             return h[batch_idx, seq_idx]
         # Masked mean pooling
