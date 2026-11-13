@@ -16,6 +16,7 @@ from src.features._utils import (
     get_frontmatter_mask,
     get_group_ids,
     get_target_domain_mask,
+    make_internal_folds,
     norm_author_first_last,
     parse_authors,
     safe_str,
@@ -37,9 +38,10 @@ class GraphAuthorMiner:
     """Extracts strictly inside-fold co-author graph, DBLP sub-block, venue, and citation features.
 
     Every supervised statistic and within-(venue, year) normalization is fitted solely
-    on `Train_Fold_k` (excluding frontmatter from label priors). When transforming
-    training rows, exact Leave-One-Out and Leave-Group-Out exclusion is enforced so
-    neither self-labels nor twin-group labels ever leak into `X_train_fold`.
+    on `Train_Fold_k` (excluding frontmatter from label priors). Supervised target-encoded
+    features for `Train_Fold_k` use strict label-blind Nested 5-Fold Internal LGO-Safe OOF
+    (fit on `in_tr` != m, transform `in_va` == m) so self/twin labels `y_i` NEVER leak via
+    LOO `S - y_i` subtraction, while validation/test average the 5 internal miners for parity.
     """
 
     def __init__(
@@ -48,11 +50,15 @@ class GraphAuthorMiner:
         prop_alpha: float = 0.5,
         bayes_c: float = 3.0,
         venue_year_shrink: float = 8.0,
+        _is_inner: bool = False,
     ) -> None:
         self.time_decay = float(time_decay)
         self.prop_alpha = float(prop_alpha)
         self.bayes_c = float(bayes_c)
         self.venue_year_shrink = float(venue_year_shrink)
+        self._is_inner = bool(_is_inner)
+        self._inner_miners: List[Tuple[np.ndarray, "GraphAuthorMiner"]] = []
+        self._n_sup_cols: int = self._feature_names().index("meta_year")
 
         # Global priors (non-frontmatter Train_Fold_k)
         self.global_pos_rate: float = 0.60
@@ -235,6 +241,7 @@ class GraphAuthorMiner:
         self.v_cit2_vals.clear()
         self.v_cit1_vals.clear()
         self.v_ref_vals.clear()
+        self._inner_miners.clear()
 
     def _build_dblp_blocks(self, clean_records: List[Dict[str, Any]]) -> None:
         """Discovers contiguous DBLP sub-blocks purely from non-frontmatter Train_Fold_k records."""
@@ -458,6 +465,24 @@ class GraphAuthorMiner:
             self.global_cit2_vals = np.sort(np.asarray(all_cit2, dtype=np.float32))
             self.global_cit1_vals = np.sort(np.asarray(all_cit1, dtype=np.float32))
             self.global_ref_vals = np.sort(np.asarray(all_ref, dtype=np.float32))
+
+        if (not self._is_inner) and len(train_df) >= 8 and self._train_group_ids is not None:
+            pos_bin = (labels >= 2.0).astype(np.int64)
+            inner_folds = make_internal_folds(pos_bin, self._train_group_ids, n_splits=5, seed=42)
+            if len(inner_folds) >= 2:
+                for in_tr, in_va in inner_folds:
+                    sub = GraphAuthorMiner(
+                        time_decay=self.time_decay,
+                        prop_alpha=self.prop_alpha,
+                        bayes_c=self.bayes_c,
+                        venue_year_shrink=self.venue_year_shrink,
+                        _is_inner=True,
+                    )
+                    sub.fit(
+                        train_df.iloc[in_tr].reset_index(drop=True),
+                        group_ids=self._train_group_ids[in_tr],
+                    )
+                    self._inner_miners.append((in_va, sub))
 
         self.is_fitted = True
         return self
@@ -788,25 +813,72 @@ class GraphAuthorMiner:
         return z, float(np.clip(pct, 0.0, 1.0))
 
     def transform_train_oof(self) -> np.ndarray:
-        """Transforms the fitted `train_df` with guaranteed LOO + same-group exclusion."""
+        """Transforms the fitted `train_df` with Nested 5-Fold Internal LGO-Safe OOF."""
         if not self.is_fitted or self._train_df_ref is None:
             raise RuntimeError("GraphAuthorMiner must be fitted before transform_train_oof.")
-        return self._transform_impl(self._train_df_ref, group_ids=self._train_group_ids, force_loo=True)
+        if not self._inner_miners:
+            return self._transform_impl(self._train_df_ref, group_ids=self._train_group_ids, force_loo=True)
+
+        out = self._transform_impl(
+            self._train_df_ref,
+            group_ids=None,
+            force_loo=False,
+            compute_sup=False,
+            compute_unsup=True,
+        )
+        n_sup = self._n_sup_cols
+        for in_va, sub in self._inner_miners:
+            sub_df = self._train_df_ref.iloc[in_va].reset_index(drop=True)
+            sub_mat = sub._transform_impl(
+                sub_df,
+                group_ids=None,
+                force_loo=False,
+                compute_sup=True,
+                compute_unsup=False,
+            )
+            out[in_va, :n_sup] = sub_mat[:, :n_sup]
+        return sanitize_matrix(out)
 
     def transform(self, query_df: pd.DataFrame) -> np.ndarray:
-        """Transforms query DataFrame (`Val_Fold_k` or `Test`); auto-applies LOO if IDs overlap train."""
+        """Transforms query DataFrame (`Val_Fold_k` or `Test`) matching inner-fold support scale."""
         if not self.is_fitted:
             raise RuntimeError("GraphAuthorMiner must be fitted before transform.")
-        return self._transform_impl(query_df, group_ids=None, force_loo=False)
+        if not self._inner_miners:
+            return self._transform_impl(query_df, group_ids=None, force_loo=False)
+
+        out = self._transform_impl(
+            query_df,
+            group_ids=None,
+            force_loo=False,
+            compute_sup=False,
+            compute_unsup=True,
+        )
+        n_sup = self._n_sup_cols
+        if len(query_df) > 0:
+            sup_acc = np.zeros((len(query_df), n_sup), dtype=np.float64)
+            for _, sub in self._inner_miners:
+                sub_mat = sub._transform_impl(
+                    query_df,
+                    group_ids=None,
+                    force_loo=False,
+                    compute_sup=True,
+                    compute_unsup=False,
+                )
+                sup_acc += sub_mat[:, :n_sup].astype(np.float64)
+            out[:, :n_sup] = (sup_acc / float(len(self._inner_miners))).astype(np.float32)
+        return sanitize_matrix(out)
 
     def _transform_impl(
         self,
         df: pd.DataFrame,
         group_ids: Optional[np.ndarray],
         force_loo: bool,
+        compute_sup: bool = True,
+        compute_unsup: bool = True,
     ) -> np.ndarray:
         n = len(df)
         fnames = self._feature_names()
+        n_sup = self._n_sup_cols
         out = np.zeros((n, len(fnames)), dtype=np.float32)
         if n == 0:
             return out
@@ -820,250 +892,237 @@ class GraphAuthorMiner:
             pid = int(row.get("id", i))
             gid = int(gids[i])
 
-            exclude_pids: Set[int] = set()
-            if force_loo or pid in self.train_records:
-                exclude_pids.add(pid)
-                exclude_pids.update(self.group_to_pids.get(gid, set()))
-                if pid in self.train_records:
-                    rec_gid = self.train_records[pid]["group_id"]
-                    exclude_pids.update(self.group_to_pids.get(rec_gid, set()))
-
             venue = safe_str(row.get("venue", "")).lower() or "unknown"
             year = int(pd.to_numeric(row.get("year", 2020), errors="coerce") or 2020)
-            subvenue = safe_str(row.get("subvenue_type", f"{venue}_{year}")).lower()
-            title = safe_str(row.get("title", ""))
-            doi = safe_str(row.get("doi", ""))
-            role = safe_str(row.get("paper_role", "THEORY_ALGO")).upper() or "THEORY_ALGO"
-            if fm_mask[i]:
-                role = "FRONTMATTER"
-            book_vol = safe_str(row.get("book_volume_id", f"{venue}_{year}"))
-            chap_num = int(pd.to_numeric(row.get("chapter_num", 0), errors="coerce") or 0)
             eff_auth_raw = get_effective_authors_raw(row)
             authors = parse_authors(eff_auth_raw)
-            fa_norm, _ = extract_first_author_surname(eff_auth_raw)
-
-            g_pos, g_grd, g_eli, g_sup = self._lgo_global_priors(exclude_pids)
-            priors3 = (g_pos, g_grd, g_eli)
-
-            # --- 1. Author EB stats (First, Last, Any) & Co-author pair ---
-            if authors:
-                first_recs = self._get_author_recs(authors[0])
-                last_recs = self._get_author_recs(authors[-1])
-                f_pos, f_grd, f_eli, f_skp, f_cnt = self._compute_author_eb(first_recs, year, exclude_pids, priors=priors3)
-                l_pos, l_grd, l_eli, l_skp, l_cnt = self._compute_author_eb(last_recs, year, exclude_pids, priors=priors3)
-
-                any_pos, any_grd, any_eli = [], [], []
-                any_cnt_sum = 0.0
-                known_cnt = 0
-                high_skip = 1.0 if (f_skp >= 0.75 or l_skp >= 0.75) else 0.0
-                for a in authors:
-                    a_recs = self._get_author_recs(a)
-                    ap, ag, ae, askp, acnt = self._compute_author_eb(a_recs, year, exclude_pids, priors=priors3)
-                    any_pos.append(ap)
-                    any_grd.append(ag)
-                    any_eli.append(ae)
-                    any_cnt_sum += acnt
-                    if acnt > 0:
-                        known_cnt += 1
-                    if askp >= 0.75:
-                        high_skip = 1.0
-
-                any_mean_pos = float(np.mean(any_pos))
-                any_mean_grd = float(np.mean(any_grd))
-                any_max_pos = float(np.max(any_pos))
-                any_max_grd = float(np.max(any_grd))
-                any_max_eli = float(np.max(any_eli))
-                any_known_frac = float(known_cnt / len(authors))
-
-                # Co-author pairs
-                pair_grades, pair_pos = [], []
-                pair_total_cnt = 0
-                u_auth = sorted(set(authors))
-                for ai in range(len(u_auth)):
-                    for aj in range(ai + 1, len(u_auth)):
-                        precs = self.pair_papers.get((u_auth[ai], u_auth[aj]), [])
-                        if precs:
-                            pp, pg, _, _, pcnt = self._compute_author_eb(precs, year, exclude_pids, priors=priors3)
-                            if pcnt > 0:
-                                pair_grades.append(pg)
-                                pair_pos.append(pp)
-                                pair_total_cnt += int(pcnt)
-                cp_grd = float(np.mean(pair_grades)) if pair_grades else any_mean_grd
-                cp_pos = float(np.mean(pair_pos)) if pair_pos else any_mean_pos
-                cp_cnt_log = float(np.log1p(pair_total_cnt))
-            else:
-                f_pos = l_pos = any_mean_pos = any_max_pos = cp_pos = g_pos
-                f_grd = l_grd = any_mean_grd = any_max_grd = cp_grd = g_grd
-                f_eli = l_eli = any_max_eli = g_eli
-                f_cnt = l_cnt = any_cnt_sum = 0.0
-                any_known_frac = 0.0
-                high_skip = 0.0
-                cp_cnt_log = 0.0
-
-            # 1-hop & 2-hop propagation (alpha=0.5)
-            g1, p1, e1, g2, p2, e2, deg_log = self._compute_1_2_hop_prop(authors, year, exclude_pids, priors=priors3)
-            delta_2_0 = g2 - any_mean_grd
-
-            # --- 2. Venue / (Venue, Year) / Subvenue EB ---
-            v_pos, v_grd, v_eli, v_sup, _ = self._eb_from_records(
-                self.venue_records.get(venue, []),
-                g_pos,
-                g_grd,
-                g_eli,
-                g_sup,
-                self.venue_year_shrink,
-                exclude_pids,
-            )
-            vy_pos, vy_grd, vy_eli, _, _ = self._eb_from_records(
-                self.vy_records.get((venue, year), []),
-                v_pos,
-                v_grd,
-                v_eli,
-                g_sup,
-                self.venue_year_shrink,
-                exclude_pids,
-            )
-            sv_pos, sv_grd, _, _, _ = self._eb_from_records(
-                self.subvenue_records.get(subvenue, []),
-                v_pos,
-                v_grd,
-                v_eli,
-                g_sup,
-                self.bayes_c + 2.0,
-                exclude_pids,
-            )
-
-            # --- 3. DBLP Author-Block stats ---
-            blk_recs = self._match_dblp_block(pid, venue, year, book_vol, chap_num)
-            blk_pos, blk_grd, blk_eli, _, blk_cnt = self._eb_from_records(
-                blk_recs, vy_pos, vy_grd, vy_eli, g_sup, self.bayes_c, exclude_pids
-            )
-
-            # Same first author in same (venue, year)
-            fa_recs = self.fa_vy_records.get((venue, year, fa_norm), []) if fa_norm else []
-            fa_valid = [r for r in fa_recs if r["id"] not in exclude_pids]
-            if fa_valid:
-                fa_pos, fa_grd, _, _, fa_cnt = self._eb_from_records(
-                    fa_valid, blk_pos, blk_grd, blk_eli, g_sup, 1.0, set()
-                )
-                n_fa = len(fa_valid)
-                if all(r["skip"] > 0.5 for r in fa_valid):
-                    fa_twin_flag = -1.0
-                elif all(r["label"] >= 3.0 for r in fa_valid):
-                    fa_twin_flag = 1.0
-                elif all(r["pos"] > 0.5 for r in fa_valid):
-                    fa_twin_flag = 0.5
-                else:
-                    fa_twin_flag = 0.0
-            else:
-                fa_pos, fa_grd, fa_twin_flag, fa_cnt = blk_pos, blk_grd, 0.0, 0
-
-            # In-block ID proximity kernels
-            blk_valid = [r for r in blk_recs if r["id"] not in exclude_pids]
-            if blk_valid:
-                dists = np.array([abs(r["id"] - pid) for r in blk_valid], dtype=np.float64)
-                grades_b = np.array([r["grade"] for r in blk_valid], dtype=np.float64)
-                pos_b = np.array([r["pos"] for r in blk_valid], dtype=np.float64)
-                w2 = np.exp(-dists / 2.0)
-                w6 = np.exp(-dists / 6.0)
-                kern2_grd = float((np.sum(w2 * grades_b) + 1.0 * blk_grd) / (np.sum(w2) + 1.0))
-                kern6_grd = float((np.sum(w6 * grades_b) + 1.5 * blk_grd) / (np.sum(w6) + 1.5))
-                kern2_pos = float((np.sum(w2 * pos_b) + 1.0 * blk_pos) / (np.sum(w2) + 1.0))
-            else:
-                kern2_grd = kern6_grd = blk_grd
-                kern2_pos = blk_pos
-
-            vol_recs = self.vol_records.get(book_vol, []) if (chap_num > 0 and book_vol) else []
-            vol_pos, vol_grd, _, _, _ = self._eb_from_records(
-                vol_recs, blk_pos, blk_grd, blk_eli, g_sup, self.bayes_c, exclude_pids
-            )
-
-            # --- 4. Metadata & Year-bounded Citations ---
+            doi = safe_str(row.get("doi", ""))
             doi_reg = classify_doi_regime(doi)
-            abs_str = safe_str(row.get("abstract_or_tldr", ""))
-            has_abs = 1.0 if len(abs_str) > 20 else 0.0
-            abs_len_log = float(np.log1p(len(abs_str)))
-            ref_raw = max(0.0, float(pd.to_numeric(row.get("reference_count", 0.0), errors="coerce") or 0.0))
-            page_raw = max(0.0, float(pd.to_numeric(row.get("page_count", 0.0), errors="coerce") or 0.0))
-            ref_log = float(np.log1p(ref_raw))
-            page_log = float(np.log1p(page_raw))
 
-            has_c0 = "cites_within_0y" in df.columns and not pd.isna(row.get("cites_within_0y"))
-            has_c1 = "cites_within_1y" in df.columns and not pd.isna(row.get("cites_within_1y"))
-            has_c2 = "cites_within_2y" in df.columns and not pd.isna(row.get("cites_within_2y"))
+            if compute_sup:
+                exclude_pids: Set[int] = set()
+                if force_loo or pid in self.train_records:
+                    exclude_pids.add(pid)
+                    exclude_pids.update(self.group_to_pids.get(gid, set()))
+                    if pid in self.train_records:
+                        rec_gid = self.train_records[pid]["group_id"]
+                        exclude_pids.update(self.group_to_pids.get(rec_gid, set()))
 
-            c0_val = max(0.0, float(pd.to_numeric(row.get("cites_within_0y", 0.0), errors="coerce") or 0.0)) if has_c0 else 0.0
-            c1_val = max(0.0, float(pd.to_numeric(row.get("cites_within_1y", 0.0), errors="coerce") or 0.0)) if has_c1 else 0.0
-            c2_val = max(0.0, float(pd.to_numeric(row.get("cites_within_2y", 0.0), errors="coerce") or 0.0)) if has_c2 else 0.0
-            c0_log, c1_log, c2_log = float(np.log1p(c0_val)), float(np.log1p(c1_val)), float(np.log1p(c2_val))
+                subvenue = safe_str(row.get("subvenue_type", f"{venue}_{year}")).lower()
+                book_vol = safe_str(row.get("book_volume_id", f"{venue}_{year}"))
+                chap_num = int(pd.to_numeric(row.get("chapter_num", 0), errors="coerce") or 0)
+                fa_norm, _ = extract_first_author_surname(eff_auth_raw)
 
-            if "cites_1y_censored" in df.columns:
-                c1_cens = float(pd.to_numeric(row.get("cites_1y_censored", 0.0), errors="coerce") or 0.0)
-            else:
-                c1_cens = 1.0 if year >= 2025 else 0.0
-            if "cites_2y_censored" in df.columns:
-                c2_cens = float(pd.to_numeric(row.get("cites_2y_censored", 0.0), errors="coerce") or 0.0)
-            else:
-                c2_cens = 1.0 if year >= 2024 else 0.0
-            if "cites_missing" in df.columns:
-                c_miss = float(pd.to_numeric(row.get("cites_missing", 0.0), errors="coerce") or 0.0)
-            elif "citations_missing" in df.columns:
-                c_miss = float(pd.to_numeric(row.get("citations_missing", 0.0), errors="coerce") or 0.0)
-            else:
-                c_miss = 0.0 if (has_c0 or has_c1 or has_c2) else 1.0
+                g_pos, g_grd, g_eli, g_sup = self._lgo_global_priors(exclude_pids)
+                priors3 = (g_pos, g_grd, g_eli)
 
-            c2_z, c2_pct = self._cohort_z_pct(c2_log, venue, year, self.vy_cit2_vals, self.v_cit2_vals, self.global_cit2_vals)
-            c1_z, c1_pct = self._cohort_z_pct(c1_log, venue, year, self.vy_cit1_vals, self.v_cit1_vals, self.global_cit1_vals)
-            rf_z, rf_pct = self._cohort_z_pct(ref_log, venue, year, self.vy_ref_vals, self.v_ref_vals, self.global_ref_vals)
+                # --- 1. Author EB stats (First, Last, Any) & Co-author pair ---
+                if authors:
+                    first_recs = self._get_author_recs(authors[0])
+                    last_recs = self._get_author_recs(authors[-1])
+                    f_pos, f_grd, f_eli, f_skp, f_cnt = self._compute_author_eb(first_recs, year, exclude_pids, priors=priors3)
+                    l_pos, l_grd, l_eli, l_skp, l_cnt = self._compute_author_eb(last_recs, year, exclude_pids, priors=priors3)
 
-            is_ver_doi = float(pd.to_numeric(row.get("is_verified_publisher_doi", 0.0), errors="coerce") or (1.0 if doi_reg == "publisher" else 0.0))
-            is_imp_doi = float(pd.to_numeric(row.get("is_placeholder_doi", 0.0), errors="coerce") or 0.0)
+                    any_pos, any_grd, any_eli = [], [], []
+                    any_cnt_sum = 0.0
+                    known_cnt = 0
+                    high_skip = 1.0 if (f_skp >= 0.75 or l_skp >= 0.75) else 0.0
+                    for a in authors:
+                        a_recs = self._get_author_recs(a)
+                        ap, ag, ae, askp, acnt = self._compute_author_eb(a_recs, year, exclude_pids, priors=priors3)
+                        any_pos.append(ap)
+                        any_grd.append(ag)
+                        any_eli.append(ae)
+                        any_cnt_sum += acnt
+                        if acnt > 0:
+                            known_cnt += 1
+                        if askp >= 0.75:
+                            high_skip = 1.0
 
-            vec: List[float] = [
-                f_pos, f_grd, f_eli, float(np.log1p(f_cnt)),
-                l_pos, l_grd, l_eli, float(np.log1p(l_cnt)),
-                any_mean_pos, any_mean_grd, any_max_pos, any_max_grd, any_max_eli,
-                float(np.log1p(any_cnt_sum)), any_known_frac, high_skip,
-                cp_grd, cp_pos, cp_cnt_log,
-                g1, p1, e1, g2, p2, e2, delta_2_0, deg_log,
-                blk_pos, blk_grd, blk_eli, float(np.log1p(blk_cnt)),
-                fa_pos, fa_grd, fa_twin_flag, float(np.log1p(fa_cnt)),
-                kern2_grd, kern6_grd, kern2_pos,
-                vol_grd, vol_pos,
-                v_pos, v_grd, v_eli, v_sup,
-                vy_pos, vy_grd, vy_eli,
-                sv_pos, sv_grd,
-                float(year),
-                float(max(0, 2025 - year)),
-                float(np.log1p(len(title))),
-                float(len(title.split())),
-                1.0 if ":" in title else 0.0,
-                1.0 if "?" in title else 0.0,
-                float(len(authors)),
-                1.0 if amiss_mask[i] else 0.0,
-                1.0 if fm_mask[i] else 0.0,
-                1.0 if target_mask[i] else 0.0,
-                is_ver_doi,
-                is_imp_doi,
-                1.0 if doi_reg == "publisher" else 0.0,
-                1.0 if doi_reg == "ceur" else 0.0,
-                1.0 if doi_reg == "s2_other" else 0.0,
-                has_abs,
-                abs_len_log,
-                ref_log,
-                page_log,
-                1.0 if chap_num > 0 else 0.0,
-                float(np.log1p(max(0, chap_num))),
-            ]
-            for v_name in _VENUES:
-                vec.append(1.0 if venue == v_name else 0.0)
-            for r_name in _ROLES:
-                vec.append(1.0 if role == r_name else 0.0)
-            vec.extend([
-                c0_log, c1_log, c2_log, c2_log - c0_log,
-                c1_cens, c2_cens, c_miss,
-                c2_z, c2_pct, c1_z, c1_pct, rf_z, rf_pct,
-            ])
-            out[i] = vec
+                    any_mean_pos = float(np.mean(any_pos))
+                    any_mean_grd = float(np.mean(any_grd))
+                    any_max_pos = float(np.max(any_pos))
+                    any_max_grd = float(np.max(any_grd))
+                    any_max_eli = float(np.max(any_eli))
+                    any_known_frac = float(known_cnt / len(authors))
+
+                    pair_grades, pair_pos = [], []
+                    pair_total_cnt = 0
+                    u_auth = sorted(set(authors))
+                    for ai in range(len(u_auth)):
+                        for aj in range(ai + 1, len(u_auth)):
+                            precs = self.pair_papers.get((u_auth[ai], u_auth[aj]), [])
+                            if precs:
+                                pp, pg, _, _, pcnt = self._compute_author_eb(precs, year, exclude_pids, priors=priors3)
+                                if pcnt > 0:
+                                    pair_grades.append(pg)
+                                    pair_pos.append(pp)
+                                    pair_total_cnt += int(pcnt)
+                    cp_grd = float(np.mean(pair_grades)) if pair_grades else any_mean_grd
+                    cp_pos = float(np.mean(pair_pos)) if pair_pos else any_mean_pos
+                    cp_cnt_log = float(np.log1p(pair_total_cnt))
+                else:
+                    f_pos = l_pos = any_mean_pos = any_max_pos = cp_pos = g_pos
+                    f_grd = l_grd = any_mean_grd = any_max_grd = cp_grd = g_grd
+                    f_eli = l_eli = any_max_eli = g_eli
+                    f_cnt = l_cnt = any_cnt_sum = 0.0
+                    any_known_frac = 0.0
+                    high_skip = 0.0
+                    cp_cnt_log = 0.0
+
+                # 1-hop & 2-hop propagation (alpha=0.5)
+                g1, p1, e1, g2, p2, e2, deg_log = self._compute_1_2_hop_prop(authors, year, exclude_pids, priors=priors3)
+                delta_2_0 = g2 - any_mean_grd
+
+                # --- 2. Venue / (Venue, Year) / Subvenue EB ---
+                v_pos, v_grd, v_eli, v_sup, _ = self._eb_from_records(
+                    self.venue_records.get(venue, []),
+                    g_pos, g_grd, g_eli, g_sup, self.venue_year_shrink, exclude_pids,
+                )
+                vy_pos, vy_grd, vy_eli, _, _ = self._eb_from_records(
+                    self.vy_records.get((venue, year), []),
+                    v_pos, v_grd, v_eli, g_sup, self.venue_year_shrink, exclude_pids,
+                )
+                sv_pos, sv_grd, _, _, _ = self._eb_from_records(
+                    self.subvenue_records.get(subvenue, []),
+                    v_pos, v_grd, v_eli, g_sup, self.bayes_c + 2.0, exclude_pids,
+                )
+
+                # --- 3. DBLP Author-Block stats ---
+                blk_recs = self._match_dblp_block(pid, venue, year, book_vol, chap_num)
+                blk_pos, blk_grd, blk_eli, _, blk_cnt = self._eb_from_records(
+                    blk_recs, vy_pos, vy_grd, vy_eli, g_sup, self.bayes_c, exclude_pids
+                )
+
+                fa_recs = self.fa_vy_records.get((venue, year, fa_norm), []) if fa_norm else []
+                fa_valid = [r for r in fa_recs if r["id"] not in exclude_pids]
+                if fa_valid:
+                    fa_pos, fa_grd, _, _, fa_cnt = self._eb_from_records(
+                        fa_valid, blk_pos, blk_grd, blk_eli, g_sup, 1.0, set()
+                    )
+                    if all(r["skip"] > 0.5 for r in fa_valid):
+                        fa_twin_flag = -1.0
+                    elif all(r["label"] >= 3.0 for r in fa_valid):
+                        fa_twin_flag = 1.0
+                    elif all(r["pos"] > 0.5 for r in fa_valid):
+                        fa_twin_flag = 0.5
+                    else:
+                        fa_twin_flag = 0.0
+                else:
+                    fa_pos, fa_grd, fa_twin_flag, fa_cnt = blk_pos, blk_grd, 0.0, 0
+
+                blk_valid = [r for r in blk_recs if r["id"] not in exclude_pids]
+                if blk_valid:
+                    dists = np.array([abs(r["id"] - pid) for r in blk_valid], dtype=np.float64)
+                    grades_b = np.array([r["grade"] for r in blk_valid], dtype=np.float64)
+                    pos_b = np.array([r["pos"] for r in blk_valid], dtype=np.float64)
+                    w2 = np.exp(-dists / 2.0)
+                    w6 = np.exp(-dists / 6.0)
+                    kern2_grd = float((np.sum(w2 * grades_b) + 1.0 * blk_grd) / (np.sum(w2) + 1.0))
+                    kern6_grd = float((np.sum(w6 * grades_b) + 1.5 * blk_grd) / (np.sum(w6) + 1.5))
+                    kern2_pos = float((np.sum(w2 * pos_b) + 1.0 * blk_pos) / (np.sum(w2) + 1.0))
+                else:
+                    kern2_grd = kern6_grd = blk_grd
+                    kern2_pos = blk_pos
+
+                vol_recs = self.vol_records.get(book_vol, []) if (chap_num > 0 and book_vol) else []
+                vol_pos, vol_grd, _, _, _ = self._eb_from_records(
+                    vol_recs, blk_pos, blk_grd, blk_eli, g_sup, self.bayes_c, exclude_pids
+                )
+
+                out[i, :n_sup] = [
+                    f_pos, f_grd, f_eli, float(np.log1p(f_cnt)),
+                    l_pos, l_grd, l_eli, float(np.log1p(l_cnt)),
+                    any_mean_pos, any_mean_grd, any_max_pos, any_max_grd, any_max_eli,
+                    float(np.log1p(any_cnt_sum)), any_known_frac, high_skip,
+                    cp_grd, cp_pos, cp_cnt_log,
+                    g1, p1, e1, g2, p2, e2, delta_2_0, deg_log,
+                    blk_pos, blk_grd, blk_eli, float(np.log1p(blk_cnt)),
+                    fa_pos, fa_grd, fa_twin_flag, float(np.log1p(fa_cnt)),
+                    kern2_grd, kern6_grd, kern2_pos,
+                    vol_grd, vol_pos,
+                    v_pos, v_grd, v_eli, v_sup,
+                    vy_pos, vy_grd, vy_eli,
+                    sv_pos, sv_grd,
+                ]
+
+            if compute_unsup:
+                title = safe_str(row.get("title", ""))
+                role = safe_str(row.get("paper_role", "THEORY_ALGO")).upper() or "THEORY_ALGO"
+                if fm_mask[i]:
+                    role = "FRONTMATTER"
+                chap_num = int(pd.to_numeric(row.get("chapter_num", 0), errors="coerce") or 0)
+                abs_str = safe_str(row.get("abstract_or_tldr", ""))
+                has_abs = 1.0 if len(abs_str) > 20 else 0.0
+                abs_len_log = float(np.log1p(len(abs_str)))
+                ref_raw = max(0.0, float(pd.to_numeric(row.get("reference_count", 0.0), errors="coerce") or 0.0))
+                page_raw = max(0.0, float(pd.to_numeric(row.get("page_count", 0.0), errors="coerce") or 0.0))
+                ref_log = float(np.log1p(ref_raw))
+                page_log = float(np.log1p(page_raw))
+
+                has_c0 = "cites_within_0y" in df.columns and not pd.isna(row.get("cites_within_0y"))
+                has_c1 = "cites_within_1y" in df.columns and not pd.isna(row.get("cites_within_1y"))
+                has_c2 = "cites_within_2y" in df.columns and not pd.isna(row.get("cites_within_2y"))
+
+                c0_val = max(0.0, float(pd.to_numeric(row.get("cites_within_0y", 0.0), errors="coerce") or 0.0)) if has_c0 else 0.0
+                c1_val = max(0.0, float(pd.to_numeric(row.get("cites_within_1y", 0.0), errors="coerce") or 0.0)) if has_c1 else 0.0
+                c2_val = max(0.0, float(pd.to_numeric(row.get("cites_within_2y", 0.0), errors="coerce") or 0.0)) if has_c2 else 0.0
+                c0_log, c1_log, c2_log = float(np.log1p(c0_val)), float(np.log1p(c1_val)), float(np.log1p(c2_val))
+
+                if "cites_1y_censored" in df.columns:
+                    c1_cens = float(pd.to_numeric(row.get("cites_1y_censored", 0.0), errors="coerce") or 0.0)
+                else:
+                    c1_cens = 1.0 if year >= 2025 else 0.0
+                if "cites_2y_censored" in df.columns:
+                    c2_cens = float(pd.to_numeric(row.get("cites_2y_censored", 0.0), errors="coerce") or 0.0)
+                else:
+                    c2_cens = 1.0 if year >= 2024 else 0.0
+                if "cites_missing" in df.columns:
+                    c_miss = float(pd.to_numeric(row.get("cites_missing", 0.0), errors="coerce") or 0.0)
+                elif "citations_missing" in df.columns:
+                    c_miss = float(pd.to_numeric(row.get("citations_missing", 0.0), errors="coerce") or 0.0)
+                else:
+                    c_miss = 0.0 if (has_c0 or has_c1 or has_c2) else 1.0
+
+                c2_z, c2_pct = self._cohort_z_pct(c2_log, venue, year, self.vy_cit2_vals, self.v_cit2_vals, self.global_cit2_vals)
+                c1_z, c1_pct = self._cohort_z_pct(c1_log, venue, year, self.vy_cit1_vals, self.v_cit1_vals, self.global_cit1_vals)
+                rf_z, rf_pct = self._cohort_z_pct(ref_log, venue, year, self.vy_ref_vals, self.v_ref_vals, self.global_ref_vals)
+
+                is_ver_doi = float(pd.to_numeric(row.get("is_verified_publisher_doi", 0.0), errors="coerce") or (1.0 if doi_reg == "publisher" else 0.0))
+                is_imp_doi = float(pd.to_numeric(row.get("is_placeholder_doi", 0.0), errors="coerce") or 0.0)
+
+                unsup_vec: List[float] = [
+                    float(year),
+                    float(max(0, 2025 - year)),
+                    float(np.log1p(len(title))),
+                    float(len(title.split())),
+                    1.0 if ":" in title else 0.0,
+                    1.0 if "?" in title else 0.0,
+                    float(len(authors)),
+                    1.0 if amiss_mask[i] else 0.0,
+                    1.0 if fm_mask[i] else 0.0,
+                    1.0 if target_mask[i] else 0.0,
+                    is_ver_doi,
+                    is_imp_doi,
+                    1.0 if doi_reg == "publisher" else 0.0,
+                    1.0 if doi_reg == "ceur" else 0.0,
+                    1.0 if doi_reg == "s2_other" else 0.0,
+                    has_abs,
+                    abs_len_log,
+                    ref_log,
+                    page_log,
+                    1.0 if chap_num > 0 else 0.0,
+                    float(np.log1p(max(0, chap_num))),
+                ]
+                for v_name in _VENUES:
+                    unsup_vec.append(1.0 if venue == v_name else 0.0)
+                for r_name in _ROLES:
+                    unsup_vec.append(1.0 if role == r_name else 0.0)
+                unsup_vec.extend([
+                    c0_log, c1_log, c2_log, c2_log - c0_log,
+                    c1_cens, c2_cens, c_miss,
+                    c2_z, c2_pct, c1_z, c1_pct, rf_z, rf_pct,
+                ])
+                out[i, n_sup:] = unsup_vec
 
         return sanitize_matrix(out)
