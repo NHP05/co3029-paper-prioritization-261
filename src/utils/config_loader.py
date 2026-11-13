@@ -1,4 +1,4 @@
-"""Configuration loader with validation."""
+"""Configuration loader with validation and caching."""
 
 from __future__ import annotations
 import os
@@ -10,6 +10,18 @@ class ConfigLoader:
     """Manages centralized configuration loading from YAML files."""
 
     _cached_configs: Dict[str, Dict[str, Any]] = {}
+
+    @classmethod
+    def clear_cache(cls) -> None:
+        """Clears cached configuration dictionaries."""
+        cls._cached_configs.clear()
+
+    @classmethod
+    def _resolve_path(cls, config_path: str) -> str:
+        if os.path.isabs(config_path):
+            return config_path
+        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        return os.path.join(base_dir, config_path)
 
     @classmethod
     def load(cls, config_path: str) -> Dict[str, Any]:
@@ -24,12 +36,7 @@ class ConfigLoader:
         if config_path in cls._cached_configs:
             return cls._cached_configs[config_path]
 
-        if not os.path.isabs(config_path):
-            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-            abs_path = os.path.join(base_dir, config_path)
-        else:
-            abs_path = config_path
-
+        abs_path = cls._resolve_path(config_path)
         if not os.path.exists(abs_path):
             raise FileNotFoundError(f"Configuration file not found at: {abs_path}")
 
@@ -38,6 +45,14 @@ class ConfigLoader:
 
         cls._cached_configs[config_path] = cfg or {}
         return cls._cached_configs[config_path]
+
+    @classmethod
+    def get_default_config(cls) -> Dict[str, Any]:
+        """Returns configs/default.yaml if available, falling back to configs/base_config.yaml."""
+        default_abs = cls._resolve_path("configs/default.yaml")
+        if os.path.exists(default_abs):
+            return cls.load("configs/default.yaml")
+        return cls.get_base_config()
 
     @classmethod
     def get_base_config(cls) -> Dict[str, Any]:
