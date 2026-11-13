@@ -3,16 +3,15 @@ paths:
   raw_train: "data/raw/train.csv"
   raw_test: "data/raw/Test.csv"
   sample_submission: "data/raw/Submission.csv"
-  clean_train: "data/processed/train_clean.csv"
-  clean_test: "data/processed/test_clean.csv"
-  scholarly_cache: "data/external/scholarly_metadata_cache.csv"
-  features_dir: "data/features"
+  clean_train: "data/processed/train_clean.parquet"
+  clean_test: "data/processed/test_clean.parquet"
+  scholarly_cache: "data/processed/scholarly_metadata_cache.parquet"
+  folds_path: "artifacts/folds_8.parquet"
+  embeddings_dir: "artifacts/embeddings"
+  features_dir: "artifacts/features"
   reports_tables: "reports/tables"
   reports_figures: "reports/figures"
-  historical_benchmarks: "submissions/historical_benchmarks"
   final_submission: "submissions/submission.csv"
-  legacy_oof: "docs/legacy_reference/oof_predictions_full.csv"
-  legacy_anchor_submission: "submissions/historical_benchmarks/submission_old.csv"
 
 hardware:
   primary:
@@ -34,4 +33,4 @@ validation:
   n_folds: 8
   stratify_col: "venue_label"
   target_id_threshold: 713
-  mc298_eval_splits: 500
+  mc298_eval_splits: 1000

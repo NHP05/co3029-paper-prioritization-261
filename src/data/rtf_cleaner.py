@@ -1,6 +1,7 @@
-"""Cocoa RTF decoder and cleaner for test collection."""
+"""Cocoa RTF decoder and cleaner for raw train and test collections (read-only on data/raw)."""
 
 from __future__ import annotations
+
 import html
 import io
 import re
@@ -19,39 +20,31 @@ class RTFCleaner:
         r"""Decodes raw RTF bytes by parsing hex sequences \'xx, \uc0\uXXXX Unicode, and HTML entities."""
         text = raw_bytes.decode("latin1", errors="ignore")
 
-        # Check if file has RTF header
         if "{\\rtf" not in text:
-            # Not RTF, decode standard utf-8
             raw_str = raw_bytes.decode("utf-8", errors="replace")
             return html.unescape(raw_str)
 
-        # Find header line start (id,title,venue...)
         match = re.search(r"id,title,venue,year,authors,doi", text, flags=re.IGNORECASE)
         if match:
             text = text[match.start():]
 
-        # Strip line break backslashes
         text = re.sub(r"\\\r?\n", "\n", text)
-        # Strip trailing RTF closing braces
         text = re.sub(r"\}\s*$", "", text.strip())
 
-        # 1. Replace hex sequences \'xx with utf-8 / cp1252 / latin1
         def hex_replacer(m: re.Match[str]) -> str:
             hex_str = m.group(0)
             bytes_list = bytearray()
             for h in re.findall(r"\\\'([0-9a-fA-F]{2})", hex_str):
                 bytes_list.append(int(h, 16))
-            try:
-                return bytes_list.decode("utf-8")
-            except Exception:
+            for enc in ("utf-8", "cp1252"):
                 try:
-                    return bytes_list.decode("cp1252")
+                    return bytes_list.decode(enc)
                 except Exception:
-                    return bytes_list.decode("latin1", errors="ignore")
+                    continue
+            return bytes_list.decode("latin1", errors="ignore")
 
         cleaned_text = re.sub(r"(?:\\\'[0-9a-fA-F]{2})+", hex_replacer, text)
 
-        # 2. Decode 16-bit RTF Unicode escape sequences \uc0 and \uXXXX
         def u_replacer(m: re.Match[str]) -> str:
             code = int(m.group(1))
             if code < 0:
@@ -63,74 +56,77 @@ class RTFCleaner:
 
         cleaned_text = re.sub(r"\\uc0\s*", "", cleaned_text)
         cleaned_text = re.sub(r"\\u(-?\d+)\s?", u_replacer, cleaned_text)
-
-        # 3. Remove stray RTF control words like \cell, \row, \par
         cleaned_text = re.sub(r"\\[a-zA-Z]+\b\s*", "", cleaned_text)
-
-        # 4. Unescape all HTML entities (&apos;, &quot;, &amp;, etc.)
         cleaned_text = html.unescape(cleaned_text)
-
         return cleaned_text
 
+    @staticmethod
+    def _clean_text_fields(df: pd.DataFrame) -> pd.DataFrame:
+        """Cleans HTML entities, missing values, and comma-separated authors without mutating source files."""
+        df = df.copy()
+        df["id"] = pd.to_numeric(df["id"], errors="raise").astype("int64")
+        if "year" in df.columns:
+            df["year"] = pd.to_numeric(df["year"], errors="coerce").fillna(0).astype("int64")
+        if "venue" in df.columns:
+            df["venue"] = df["venue"].apply(lambda x: str(x).strip().lower() if pd.notna(x) else "")
+
+        # Compute raw author missingness BEFORE string normalization
+        if "authors" in df.columns:
+            raw_auth = df["authors"]
+            missing_mask = raw_auth.isna() | raw_auth.astype(str).str.strip().str.lower().isin(["", "nan", "none", "null"])
+        else:
+            missing_mask = pd.Series(True, index=df.index)
+
+        for col in ("title", "authors", "doi"):
+            if col in df.columns:
+                df[col] = df[col].apply(
+                    lambda x: html.unescape(str(x)).strip()
+                    if pd.notna(x) and str(x).strip().lower() not in ("nan", "none", "null")
+                    else ""
+                )
+
+        if "authors" in df.columns:
+            df["authors"] = df["authors"].apply(
+                lambda s: ", ".join(
+                    seg.strip()
+                    for seg in str(s).split(",")
+                    if seg.strip() and seg.strip().lower() not in ("nan", "none", "null")
+                )
+            )
+            missing_mask = missing_mask | (df["authors"].str.len() == 0)
+
+        df["authors_missing"] = missing_mask.astype(bool)
+        df = df.sort_values("id", kind="mergesort").reset_index(drop=True)
+        return df
+
     @classmethod
-    def clean_test_csv(cls, raw_path: str) -> pd.DataFrame:
-        """Reads raw Test.csv, strips RTF wrapping, and returns clean DataFrame.
-
-        Args:
-            raw_path: Path to raw Test.csv.
-
-        Returns:
-            Clean pd.DataFrame with exactly 596 rows.
-        """
+    def clean_test_csv(cls, raw_path: str = "data/raw/Test.csv") -> pd.DataFrame:
+        """Reads raw Test.csv (read-only), strips RTF wrapping, and returns clean DataFrame sorted by id."""
         logger.info(f"Reading test data from: {raw_path}")
         with open(raw_path, "rb") as f:
             raw_bytes = f.read()
 
         decoded_str = cls.decode_rtf_bytes(raw_bytes)
-
-        # Parse CSV with pandas
         df = pd.read_csv(io.StringIO(decoded_str), encoding="utf-8")
 
-        # Standardize columns
         expected_cols = ["id", "title", "venue", "year", "authors", "doi"]
         missing = [c for c in expected_cols if c not in df.columns]
         if missing:
             raise ValueError(f"Decoded Test CSV is missing expected columns: {missing}")
 
-        df = df[expected_cols].copy()
-        df["id"] = df["id"].astype(int)
-
-        # Clean string columns: unescape HTML and strip leading commas in authors
-        for col in ["title", "authors", "doi"]:
-            if col in df.columns:
-                df[col] = df[col].apply(lambda x: html.unescape(str(x)) if pd.notna(x) else "")
-        df["authors"] = df["authors"].str.replace(r"^[,\s]+", "", regex=True)
-
+        df = cls._clean_text_fields(df[expected_cols])
         logger.info(f"Decoded Test data successfully: shape={df.shape}")
         if len(df) != 596:
             logger.warning(f"Expected 596 test rows, found {len(df)}")
-
         return df
 
     @classmethod
     def clean_train_csv(cls, raw_path: str = "data/raw/train.csv") -> pd.DataFrame:
-        """Reads raw train.csv, cleans HTML entities and leading commas in authors.
-
-        Args:
-            raw_path: Path to raw train.csv.
-
-        Returns:
-            Clean pd.DataFrame with 2494 rows.
-        """
+        """Reads raw train.csv (read-only), cleans HTML entities and authors, sorted by id."""
         logger.info(f"Reading train data from: {raw_path}")
         df = pd.read_csv(raw_path, encoding="utf-8")
-
-        for col in ["title", "authors", "doi"]:
-            if col in df.columns:
-                df[col] = df[col].apply(lambda x: html.unescape(str(x)) if pd.notna(x) else "")
-        if "authors" in df.columns:
-            df["authors"] = df["authors"].str.replace(r"^[,\s]+", "", regex=True)
-
+        df = cls._clean_text_fields(df)
+        if "Label" in df.columns:
+            df["Label"] = pd.to_numeric(df["Label"], errors="raise").astype("int64")
         logger.info(f"Cleaned train data successfully: shape={df.shape}")
         return df
-

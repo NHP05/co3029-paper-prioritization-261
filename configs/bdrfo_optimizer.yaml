@@ -1,29 +1,15 @@
 solver:
-  max_iterations: 30
-  tolerance: 1e-6
+  max_iterations: 25
+  tolerance: 1e-7
   min_tie_break_delta: 0.0001
-  priority_range: [1.0, 10.0]
+  priority_range: [0.50, 0.99]
+  excluded_priority: 0.0
+  use_scale_aligned_298: true
   remove_static_venue_penalty: true
 
-soft_venue_box_constraints:
-  cav:
-    min_zero_rate: 0.410
-    max_zero_rate: 0.465
-  lics:
-    min_zero_rate: 0.440
-    max_zero_rate: 0.490
-  kr:
-    min_zero_rate: 0.200
-    max_zero_rate: 0.275
-  lpnmr:
-    min_zero_rate: 0.135
-    max_zero_rate: 0.195
-  global_active:
-    min_active: 356
-    max_active: 372
-
-supremacy_ensemble:
+mbr_optimizer:
   enabled: true
-  min_anchor_weight: 0.15
-  max_anchor_weight: 0.50
+  n_scenarios: 500
+  sample_size: 298
+  unconstrained_subset_size: true
   optimize_objective: "harmonic_oof"
