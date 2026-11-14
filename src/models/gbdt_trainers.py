@@ -195,6 +195,7 @@ class LightGBMBundleTrainer:
         reg_alpha: float = 1.0,
         reg_lambda: float = 5.0,
         include_xendcg: bool = True,
+        max_features: Optional[int] = 60,
         random_state: int = 42,
         cpu_only: bool = False,
     ) -> None:
@@ -207,6 +208,7 @@ class LightGBMBundleTrainer:
         self.reg_alpha = float(reg_alpha)
         self.reg_lambda = float(reg_lambda)
         self.include_xendcg = bool(include_xendcg)
+        self.max_features = None if max_features is None else int(max_features)
         self.random_state = int(random_state)
         self.cpu_only = bool(cpu_only)
 
@@ -273,6 +275,7 @@ class LightGBMBundleTrainer:
         specs = [
             ("lgbm_binary", "binary", (2,)),
             ("lgbm_multiclass", "multiclass", (2, 3, 4, 5)),
+            ("lgbm_reg_gain", "regression", (2, 3, 4, 5)),
             ("lgbm_lambdarank", "ranker", (2, 3, 4, 5)),
         ]
         if self.include_xendcg:
@@ -284,13 +287,20 @@ class LightGBMBundleTrainer:
             ranker_objectives.append(("lgbm_rank_xendcg", "rank_xendcg"))
 
         for f_idx, fd in enumerate(fold_datasets):
+            fm_tr = extract_meta_bool(fd.train_meta, "is_frontmatter", "is_frontmatter_collision")
+            keep = ~fm_tr if int(np.sum(~fm_tr)) >= 20 else np.ones(len(fm_tr), dtype=bool)
+            y_tr = np.asarray(fd.y_train_fold, dtype=np.int64)[keep]
             X_tr, X_va, X_te = prepare_fold_matrices(
-                fd.X_train_fold, fd.X_val_fold, fd.X_test_fold_k, scale=False
+                fd.X_train_fold[keep],
+                fd.X_val_fold,
+                fd.X_test_fold_k,
+                y_train=y_tr,
+                scale=False,
+                max_features=self.max_features,
             )
-            y_tr = np.asarray(fd.y_train_fold, dtype=np.int64)
             v_idx = np.asarray(fd.val_idx, dtype=np.int64)
-            is_target_tr = extract_meta_bool(fd.train_meta, "is_target_domain")
-            venues_tr = extract_meta_str(fd.train_meta, "venue")
+            is_target_tr = extract_meta_bool(fd.train_meta, "is_target_domain")[keep]
+            venues_tr = extract_meta_str(fd.train_meta, "venue")[keep]
             sw_tr = _compute_domain_sample_weights(is_target_tr, w_hist)
             base_params = self._base_params(fd.fold, len(y_tr))
 
@@ -338,17 +348,51 @@ class LightGBMBundleTrainer:
             buffers["lgbm_multiclass"]["oof_raw_score"][v_idx] = expected_gain_from_cum4(val_mc_cum)
             buffers["lgbm_multiclass"]["test_raw_score_per_fold"][f_idx] = expected_gain_from_cum4(test_mc_cum)
 
+            # 2b. Continuous-gain Regression (normalized gain (y - 1) / 4)
+            y_gain = (np.clip(y_tr, 1, 5) - 1.0) / 4.0
+            reg_model = lgb.LGBMRegressor(
+                n_estimators=min(self.n_estimators, 240),
+                learning_rate=0.025,
+                num_leaves=15,
+                min_child_samples=30,
+                subsample=0.8,
+                subsample_freq=1,
+                colsample_bytree=0.5,
+                reg_alpha=2.0,
+                reg_lambda=8.0,
+                n_jobs=-1,
+                random_state=self.random_state + int(fd.fold),
+                verbosity=-1,
+            )
+            reg_model.fit(X_tr, y_gain, sample_weight=sw_tr)
+            val_c, test_c, val_raw, test_raw = _run_ranker_fold_projection(
+                reg_model.predict(X_tr),
+                reg_model.predict(X_va),
+                reg_model.predict(X_te),
+                y_tr,
+                sw_tr,
+            )
+            buffers["lgbm_reg_gain"]["oof_cum"][v_idx] = val_c
+            buffers["lgbm_reg_gain"]["test_cum_per_fold"][f_idx] = test_c
+            buffers["lgbm_reg_gain"]["oof_raw_score"][v_idx] = val_raw
+            buffers["lgbm_reg_gain"]["test_raw_score_per_fold"][f_idx] = test_raw
+
             # 3. Ranking (lambdarank / rank_xendcg)
             sort_ord, _, grp_counts, sorted_sw, _ = _build_sorted_ltr_groups(
                 is_target_tr, venues_tr, sw_tr
             )
             X_ltr = X_tr[sort_ord]
             y_ltr = np.clip(y_tr[sort_ord] - 1, 0, 4)
-            n_rank_est = min(self.n_estimators, 450)
+            n_rank_est = min(self.n_estimators, 120)
             for key, obj_name in ranker_objectives:
                 rank_params = {
                     **base_params,
                     "n_estimators": n_rank_est,
+                    "num_leaves": 15,
+                    "min_child_samples": max(5, min(30, max(5, len(y_tr) // 10))),
+                    "colsample_bytree": 0.5,
+                    "reg_alpha": 2.0,
+                    "reg_lambda": 8.0,
                     "objective": obj_name,
                 }
                 if obj_name == "lambdarank":
@@ -385,6 +429,7 @@ class CatBoostBundleTrainer:
         learning_rate: float = 0.035,
         depth: int = 6,
         l2_leaf_reg: float = 5.0,
+        max_features: Optional[int] = 60,
         random_state: int = 42,
         cpu_only: bool = False,
     ) -> None:
@@ -392,6 +437,7 @@ class CatBoostBundleTrainer:
         self.learning_rate = float(learning_rate)
         self.depth = int(depth)
         self.l2_leaf_reg = float(l2_leaf_reg)
+        self.max_features = None if max_features is None else int(max_features)
         self.random_state = int(random_state)
         self.cpu_only = bool(cpu_only)
 
@@ -452,7 +498,7 @@ class CatBoostBundleTrainer:
         fold_datasets: Sequence[Any],
         w_hist: float = 0.5,
     ) -> Dict[str, FoldModelResult]:
-        from catboost import CatBoostRanker, Pool
+        from catboost import CatBoostRanker, CatBoostRegressor, Pool
 
         n_train, _, _, _, _, _ = build_base_trainer_fold_arrays(fold_datasets)
         n_folds = len(fold_datasets)
@@ -460,18 +506,26 @@ class CatBoostBundleTrainer:
         specs = [
             ("catboost_logloss", "binary", (2,)),
             ("catboost_multiclass", "multiclass", (2, 3, 4, 5)),
+            ("catboost_reg_gain", "regression", (2, 3, 4, 5)),
             ("catboost_yetirank", "ranker", (2, 3, 4, 5)),
         ]
         buffers = _init_bundle_containers(specs, n_train, n_folds, n_test)
 
         for f_idx, fd in enumerate(fold_datasets):
+            fm_tr = extract_meta_bool(fd.train_meta, "is_frontmatter", "is_frontmatter_collision")
+            keep = ~fm_tr if int(np.sum(~fm_tr)) >= 20 else np.ones(len(fm_tr), dtype=bool)
+            y_tr = np.asarray(fd.y_train_fold, dtype=np.int64)[keep]
             X_tr, X_va, X_te = prepare_fold_matrices(
-                fd.X_train_fold, fd.X_val_fold, fd.X_test_fold_k, scale=False
+                fd.X_train_fold[keep],
+                fd.X_val_fold,
+                fd.X_test_fold_k,
+                y_train=y_tr,
+                scale=False,
+                max_features=self.max_features,
             )
-            y_tr = np.asarray(fd.y_train_fold, dtype=np.int64)
             v_idx = np.asarray(fd.val_idx, dtype=np.int64)
-            is_target_tr = extract_meta_bool(fd.train_meta, "is_target_domain")
-            venues_tr = extract_meta_str(fd.train_meta, "venue")
+            is_target_tr = extract_meta_bool(fd.train_meta, "is_target_domain")[keep]
+            venues_tr = extract_meta_str(fd.train_meta, "venue")[keep]
             sw_tr = _compute_domain_sample_weights(is_target_tr, w_hist)
 
             common_kw = {
@@ -519,6 +573,32 @@ class CatBoostBundleTrainer:
             buffers["catboost_multiclass"]["test_cum_per_fold"][f_idx] = test_mc_cum
             buffers["catboost_multiclass"]["oof_raw_score"][v_idx] = expected_gain_from_cum4(val_mc_cum)
             buffers["catboost_multiclass"]["test_raw_score_per_fold"][f_idx] = expected_gain_from_cum4(test_mc_cum)
+
+            # 2b. Continuous-gain RMSE Regression
+            y_gain = (np.clip(y_tr, 1, 5) - 1.0) / 4.0
+            cb_reg = CatBoostRegressor(
+                iterations=min(self.iterations, 450),
+                learning_rate=0.03,
+                depth=5,
+                l2_leaf_reg=8.0,
+                loss_function="RMSE",
+                task_type="CPU",
+                random_seed=self.random_state + int(fd.fold),
+                verbose=0,
+                allow_writing_files=False,
+            )
+            cb_reg.fit(Pool(X_tr, y_gain, weight=sw_tr))
+            val_c, test_c, val_raw, test_raw = _run_ranker_fold_projection(
+                cb_reg.predict(X_tr),
+                cb_reg.predict(X_va),
+                cb_reg.predict(X_te),
+                y_tr,
+                sw_tr,
+            )
+            buffers["catboost_reg_gain"]["oof_cum"][v_idx] = val_c
+            buffers["catboost_reg_gain"]["test_cum_per_fold"][f_idx] = test_c
+            buffers["catboost_reg_gain"]["oof_raw_score"][v_idx] = val_raw
+            buffers["catboost_reg_gain"]["test_raw_score_per_fold"][f_idx] = test_raw
 
             # 3. YetiRank with per-sample group_weight on CPU
             sort_ord, sorted_qids, _, sorted_sw, _ = _build_sorted_ltr_groups(
@@ -572,6 +652,7 @@ class XGBoostBundleTrainer:
         colsample_bytree: float = 0.65,
         reg_alpha: float = 1.0,
         reg_lambda: float = 5.0,
+        max_features: Optional[int] = 60,
         random_state: int = 42,
         cpu_only: bool = False,
     ) -> None:
@@ -583,6 +664,7 @@ class XGBoostBundleTrainer:
         self.colsample_bytree = float(colsample_bytree)
         self.reg_alpha = float(reg_alpha)
         self.reg_lambda = float(reg_lambda)
+        self.max_features = None if max_features is None else int(max_features)
         self.random_state = int(random_state)
         self.cpu_only = bool(cpu_only)
 
@@ -665,19 +747,27 @@ class XGBoostBundleTrainer:
         specs = [
             ("xgb_binary", "binary", (2,)),
             ("xgb_multiclass", "multiclass", (2, 3, 4, 5)),
+            ("xgb_reg_gain", "regression", (2, 3, 4, 5)),
             ("xgb_rank", "ranker", (2, 3, 4, 5)),
         ]
         buffers = _init_bundle_containers(specs, n_train, n_folds, n_test)
         device = self._device()
 
         for f_idx, fd in enumerate(fold_datasets):
+            fm_tr = extract_meta_bool(fd.train_meta, "is_frontmatter", "is_frontmatter_collision")
+            keep = ~fm_tr if int(np.sum(~fm_tr)) >= 20 else np.ones(len(fm_tr), dtype=bool)
+            y_tr = np.asarray(fd.y_train_fold, dtype=np.int64)[keep]
             X_tr, X_va, X_te = prepare_fold_matrices(
-                fd.X_train_fold, fd.X_val_fold, fd.X_test_fold_k, scale=False
+                fd.X_train_fold[keep],
+                fd.X_val_fold,
+                fd.X_test_fold_k,
+                y_train=y_tr,
+                scale=False,
+                max_features=self.max_features,
             )
-            y_tr = np.asarray(fd.y_train_fold, dtype=np.int64)
             v_idx = np.asarray(fd.val_idx, dtype=np.int64)
-            is_target_tr = extract_meta_bool(fd.train_meta, "is_target_domain")
-            venues_tr = extract_meta_str(fd.train_meta, "venue")
+            is_target_tr = extract_meta_bool(fd.train_meta, "is_target_domain")[keep]
+            venues_tr = extract_meta_str(fd.train_meta, "venue")[keep]
             sw_tr = _compute_domain_sample_weights(is_target_tr, w_hist)
             base_params = self._base_params(fd.fold, device)
 
@@ -735,12 +825,43 @@ class XGBoostBundleTrainer:
             buffers["xgb_multiclass"]["oof_raw_score"][v_idx] = expected_gain_from_cum4(val_mc_cum)
             buffers["xgb_multiclass"]["test_raw_score_per_fold"][f_idx] = expected_gain_from_cum4(test_mc_cum)
 
+            # 2b. Continuous-gain Regression (normalized gain (y - 1) / 4)
+            y_gain = (np.clip(y_tr, 1, 5) - 1.0) / 4.0
+            xgb_reg = xgb.XGBRegressor(
+                n_estimators=min(self.n_estimators, 240),
+                learning_rate=0.025,
+                max_depth=4,
+                min_child_weight=8.0,
+                subsample=0.8,
+                colsample_bytree=0.5,
+                reg_alpha=2.0,
+                reg_lambda=8.0,
+                tree_method="hist",
+                device=device,
+                n_jobs=-1,
+                random_state=self.random_state + int(fd.fold),
+                verbosity=0,
+            )
+            xgb_reg.fit(X_tr, y_gain, sample_weight=sw_tr, verbose=False)
+            xgb_reg.set_params(device="cpu")
+            val_c, test_c, val_raw, test_raw = _run_ranker_fold_projection(
+                xgb_reg.predict(X_tr),
+                xgb_reg.predict(X_va),
+                xgb_reg.predict(X_te),
+                y_tr,
+                sw_tr,
+            )
+            buffers["xgb_reg_gain"]["oof_cum"][v_idx] = val_c
+            buffers["xgb_reg_gain"]["test_cum_per_fold"][f_idx] = test_c
+            buffers["xgb_reg_gain"]["oof_raw_score"][v_idx] = val_raw
+            buffers["xgb_reg_gain"]["test_raw_score_per_fold"][f_idx] = test_raw
+
             # 3. rank:pairwise with per-group domain weights
             sort_ord, sorted_qids, _, _, group_weights = _build_sorted_ltr_groups(
                 is_target_tr, venues_tr, sw_tr
             )
             rank_model = xgb.XGBRanker(
-                n_estimators=min(self.n_estimators, 450),
+                n_estimators=min(self.n_estimators, 120),
                 objective="rank:pairwise",
                 **base_params,
             )

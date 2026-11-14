@@ -51,6 +51,8 @@ _MODEL_FUSION_WEIGHTS: Dict[str, float] = {
     "ultrabert_380m": 1.00,
 }
 
+TARGET_VENUES: Tuple[str, ...] = ("cav", "lics", "kr", "lpnmr")
+
 
 def compute_fused_embedding(embeddings: Dict[str, np.ndarray]) -> Tuple[np.ndarray, List[str]]:
     """Builds balanced full-dim L2-normalized fusion across available embedding spaces."""
@@ -216,7 +218,7 @@ class PrototypeAndTextMiner:
             "tfidf_probe_logit_elite_c05", "tfidf_probe_logit_elite_c2",
         ):
             add("tfidf_probes", col)
-        # 5B. Joint Multi-Embedding + TF-IDF Internal OOF Probes
+        # 5B. Joint Multi-Embedding + TF-IDF Internal OOF Probes & Canonical Contract Columns
         for col in (
             "joint_emb_tfidf_ridge_a20",
             "joint_emb_tfidf_logit_pos_c05",
@@ -224,6 +226,11 @@ class PrototypeAndTextMiner:
             "joint_emb_tfidf_logit_elite_c10",
             "joint_emb_tfidf_target_ridge_a20",
             "joint_emb_tfidf_target_logit_pos",
+            # Canonical PROJECT.md Interface Contract Columns (M4):
+            "probe_joint_target_w_pos",
+            "probe_joint_target_w_grade",
+            "probe_venue_interact_pos",
+            "probe_venue_interact_grade",
         ):
             add("joint_probes", col)
         for d in range(self.svd_dim):
@@ -235,6 +242,28 @@ class PrototypeAndTextMiner:
         add("domain_concepts", "concept_count_total")
 
         return names, dict(groups)
+
+    @staticmethod
+    def _build_venue_interact_matrix(
+        Z: np.ndarray,
+        venues: Sequence[Any] | np.ndarray,
+        target_venues: Sequence[str] = TARGET_VENUES,
+    ) -> np.ndarray:
+        """Constructs hierarchical [Z, I(v=cav)*Z, I(v=lics)*Z, I(v=kr)*Z, I(v=lpnmr)*Z] matrix."""
+        Z_arr = np.asarray(Z, dtype=np.float32)
+        if Z_arr.ndim == 1:
+            Z_arr = Z_arr.reshape(-1, 1) if len(venues) > 1 else Z_arr.reshape(1, -1)
+        if Z_arr.shape[0] == 0:
+            n_cols = Z_arr.shape[1] * (1 + len(target_venues))
+            return np.zeros((0, n_cols), dtype=np.float32)
+        v_clean = np.asarray([str(v).lower().strip() for v in venues], dtype=object)
+        blocks = [Z_arr]
+        for v in target_venues:
+            mask = (v_clean == v)[:, None]
+            blocks.append(np.where(mask, Z_arr, 0.0).astype(np.float32))
+        return np.hstack(blocks).astype(np.float32)
+
+    _build_venue_interaction_matrix = _build_venue_interact_matrix
 
     @staticmethod
     def _prepare_tfidf_texts(df: pd.DataFrame) -> Tuple[List[str], List[str]]:
@@ -448,14 +477,16 @@ class PrototypeAndTextMiner:
         n_emb_cols = len(self.model_keys) * 3 + 7
         self._emb_probe_train_oof = np.zeros((n, n_emb_cols), dtype=np.float32)
         self._tfidf_probe_train_oof = np.zeros((n, 6), dtype=np.float32)
-        self._joint_probe_train_oof = np.zeros((n, 6), dtype=np.float32)
+        self._joint_probe_train_oof = np.zeros((n, 10), dtype=np.float32)
         self._emb_probe_models.clear()
         self._tfidf_probe_models.clear()
         self._joint_probe_models.clear()
 
-        # Precompute joint normalized concatenation and joint [embeddings + 1.5*TF-IDF] CSR matrix
+        # Precompute joint normalized concatenation, joint [embeddings + 1.5*TF-IDF] CSR matrix,
+        # and hierarchical venue interaction representation
         X_joint_emb = np.hstack([self.train_embs[mk] for mk in self.model_keys]).astype(np.float32)
         X_joint_all = sparse.hstack([sparse.csr_matrix(X_joint_emb), X_sp_train * 1.5], format="csr")
+        X_interact_tr = self._build_venue_interact_matrix(self.train_fused, self.train_venues)
         w_arr = np.asarray(sample_weights, dtype=np.float32) if sample_weights is not None else np.ones(n, dtype=np.float32)
         w_clean = np.where(self.train_fm_mask, 0.25 * w_arr, w_arr)
         t_mult = np.where(self.train_target_mask, 2.0, 0.5).astype(np.float32) if np.any(self.train_target_mask) else np.ones(n, dtype=np.float32)
@@ -524,14 +555,36 @@ class PrototypeAndTextMiner:
             ja_rtgt = Ridge(alpha=20.0, random_state=self.seed).fit(X_joint_all[in_tr], self.train_grades[in_tr], sample_weight=sw_tgt)
             ja_ctgt = _SafeBinaryLogistic(C=1.0, seed=self.seed).fit(X_joint_all[in_tr], y_ge2[in_tr], sample_weight=sw_tgt)
 
+            # Hierarchical Venue x Embedding Interaction Probes (Ridge alpha=25.0, Logistic C=1.0)
+            v_r25 = Ridge(alpha=25.0, random_state=self.seed).fit(
+                X_interact_tr[in_tr], self.train_grades[in_tr], sample_weight=sw_tgt
+            )
+            v_c1 = _SafeBinaryLogistic(C=1.0, seed=self.seed).fit(
+                X_interact_tr[in_tr], y_ge2[in_tr], sample_weight=sw_tgt
+            )
+
+            p_rtgt_val = np.clip(ja_rtgt.predict(X_joint_all[in_va]), 0.0, 1.0)
+            p_ctgt_val = ja_ctgt.predict_proba_pos(X_joint_all[in_va])
+            v_pos_val = v_c1.predict_proba_pos(X_interact_tr[in_va])
+            v_grade_val = np.clip(v_r25.predict(X_interact_tr[in_va]), 0.0, 1.0)
+
             self._joint_probe_train_oof[in_va, 0] = np.clip(ja_r20.predict(X_joint_all[in_va]), 0.0, 1.0)
             self._joint_probe_train_oof[in_va, 1] = ja_c2a.predict_proba_pos(X_joint_all[in_va])
             self._joint_probe_train_oof[in_va, 2] = ja_c2b.predict_proba_pos(X_joint_all[in_va])
             self._joint_probe_train_oof[in_va, 3] = ja_c4.predict_proba_pos(X_joint_all[in_va])
-            self._joint_probe_train_oof[in_va, 4] = np.clip(ja_rtgt.predict(X_joint_all[in_va]), 0.0, 1.0)
-            self._joint_probe_train_oof[in_va, 5] = ja_ctgt.predict_proba_pos(X_joint_all[in_va])
+            self._joint_probe_train_oof[in_va, 4] = p_rtgt_val
+            self._joint_probe_train_oof[in_va, 5] = p_ctgt_val
+            # Canonical M4 Contract Probes (PROJECT.md lines 80-87)
+            self._joint_probe_train_oof[in_va, 6] = p_ctgt_val     # probe_joint_target_w_pos
+            self._joint_probe_train_oof[in_va, 7] = p_rtgt_val     # probe_joint_target_w_grade
+            self._joint_probe_train_oof[in_va, 8] = v_pos_val      # probe_venue_interact_pos
+            self._joint_probe_train_oof[in_va, 9] = v_grade_val    # probe_venue_interact_grade
+
             self._joint_probe_models.append({
-                "r20": ja_r20, "c2a": ja_c2a, "c2b": ja_c2b, "c4": ja_c4, "rtgt": ja_rtgt, "ctgt": ja_ctgt
+                "r20": ja_r20, "c2a": ja_c2a, "c2b": ja_c2b, "c4": ja_c4,
+                "rtgt": ja_rtgt, "ctgt": ja_ctgt,
+                "v_r25": v_r25, "v_ridge": v_r25,
+                "v_c1": v_c1, "v_logit": v_c1,
             })
 
         self.is_fitted = True
@@ -1067,14 +1120,31 @@ class PrototypeAndTextMiner:
             tfidf_probe_block = tf_acc / max(1.0, float(len(self._tfidf_probe_models)))
 
             X_joint_all_q = sparse.hstack([sparse.csr_matrix(X_joint_q), X_sp_query * 1.5], format="csr")
-            jp_acc = np.zeros((n_q, 6), dtype=np.float32)
+            X_interact_q = self._build_venue_interact_matrix(fused_q, q_venues)
+            jp_acc = np.zeros((n_q, 10), dtype=np.float32)
             for jm in self._joint_probe_models:
-                jp_acc[:, 0] += np.clip(jm["r20"].predict(X_joint_all_q), 0.0, 1.0)
-                jp_acc[:, 1] += jm["c2a"].predict_proba_pos(X_joint_all_q)
-                jp_acc[:, 2] += jm["c2b"].predict_proba_pos(X_joint_all_q)
-                jp_acc[:, 3] += jm["c4"].predict_proba_pos(X_joint_all_q)
-                jp_acc[:, 4] += np.clip(jm["rtgt"].predict(X_joint_all_q), 0.0, 1.0)
-                jp_acc[:, 5] += jm["ctgt"].predict_proba_pos(X_joint_all_q)
+                p_r20 = np.clip(jm["r20"].predict(X_joint_all_q), 0.0, 1.0)
+                p_c2a = jm["c2a"].predict_proba_pos(X_joint_all_q)
+                p_c2b = jm["c2b"].predict_proba_pos(X_joint_all_q)
+                p_c4 = jm["c4"].predict_proba_pos(X_joint_all_q)
+                p_rtgt = np.clip(jm["rtgt"].predict(X_joint_all_q), 0.0, 1.0)
+                p_ctgt = jm["ctgt"].predict_proba_pos(X_joint_all_q)
+                v_model = jm.get("v_c1", jm.get("v_logit"))
+                r_model = jm.get("v_r25", jm.get("v_ridge"))
+                p_v_pos = v_model.predict_proba_pos(X_interact_q)
+                p_v_grade = np.clip(r_model.predict(X_interact_q), 0.0, 1.0)
+
+                jp_acc[:, 0] += p_r20
+                jp_acc[:, 1] += p_c2a
+                jp_acc[:, 2] += p_c2b
+                jp_acc[:, 3] += p_c4
+                jp_acc[:, 4] += p_rtgt
+                jp_acc[:, 5] += p_ctgt
+                # Canonical M4 Contract Probes (PROJECT.md lines 80-87)
+                jp_acc[:, 6] += p_ctgt     # probe_joint_target_w_pos
+                jp_acc[:, 7] += p_rtgt     # probe_joint_target_w_grade
+                jp_acc[:, 8] += p_v_pos    # probe_venue_interact_pos
+                jp_acc[:, 9] += p_v_grade  # probe_venue_interact_grade
             joint_probe_block = jp_acc / max(1.0, float(len(self._joint_probe_models)))
 
         # 6. Domain Concepts

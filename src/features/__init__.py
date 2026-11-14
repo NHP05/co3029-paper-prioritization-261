@@ -1,6 +1,7 @@
 """Zero-leakage scholarly feature extraction modules for Method-4."""
 
 from src.features.cross_encoder_reranker import CrossEncoderReranker, FoldAnchorPlan, reranker_feature_names
+from src.features.feature_distillation import DISTILLED_60_FEATURE_NAMES, FeatureDistiller
 from src.features.feature_pipeline import FeaturePipeline, FoldDataset, build_all_folds
 from src.features.graph_author_miner import GraphAuthorMiner
 from src.features.neural_embedder import DEFAULT_MODEL_KEYS, EMBEDDER_SPECS, EmbedderSpec, NeuralEmbedder
@@ -22,4 +23,6 @@ __all__ = [
     "FeaturePipeline",
     "FoldDataset",
     "build_all_folds",
+    "FeatureDistiller",
+    "DISTILLED_60_FEATURE_NAMES",
 ]

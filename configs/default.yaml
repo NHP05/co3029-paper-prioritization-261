@@ -126,15 +126,15 @@ hf_models:
     zerank_2:
       model_id: "zeroentropy/zerank-2-reranker"
       dtype: "bfloat16"
-      max_length: 384
-      batch_size: 32
+      max_length: 768
+      batch_size: 16
       n_pos_anchors: 5
       n_neg_anchors: 5
     qwen3_reranker_4b:
       model_id: "Qwen/Qwen3-Reranker-4B"
       dtype: "bfloat16"
-      max_length: 384
-      batch_size: 32
+      max_length: 768
+      batch_size: 16
       n_pos_anchors: 5
       n_neg_anchors: 5
 
@@ -153,6 +153,11 @@ features:
   emerging_patterns_min_support: 0.005
 
 models:
+  calibration_method: "hybrid_venn_abers"
+  calibration_smooth_alpha: 0.70
+  tabpfn_max_features: 96
+  enable_kernel_multimodal: true
+  meta_l2_reg: 0.004
   domain_weighting:
     min_weight: 0.25
     max_weight: 1.00

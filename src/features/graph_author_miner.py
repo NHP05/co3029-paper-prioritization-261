@@ -11,6 +11,7 @@ import pandas as pd
 from src.features._utils import (
     classify_doi_regime,
     extract_first_author_surname,
+    extract_topic_tokens,
     get_authors_missing_mask,
     get_effective_authors_raw,
     get_frontmatter_mask,
@@ -18,7 +19,9 @@ from src.features._utils import (
     get_target_domain_mask,
     make_internal_folds,
     norm_author_first_last,
+    norm_author_initials,
     parse_authors,
+    reconcile_author_initials,
     safe_str,
     sanitize_matrix,
 )
@@ -79,7 +82,9 @@ class GraphAuthorMiner:
         # Author & Co-author inverted lists: author_key -> list of paper records
         self.author_papers: Dict[str, List[Dict[str, Any]]] = collections.defaultdict(list)
         self.author_fl_papers: Dict[str, List[Dict[str, Any]]] = collections.defaultdict(list)
+        self.author_initials_papers: Dict[str, List[Dict[str, Any]]] = collections.defaultdict(list)
         self.pair_papers: Dict[Tuple[str, str], List[Dict[str, Any]]] = collections.defaultdict(list)
+        self._topic_idf: Dict[str, float] = {}
 
         # Year-indexed cached author propagation tables (computed lazily per query year)
         self._year_prop_cache: Dict[int, Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray]]] = {}
@@ -136,6 +141,12 @@ class GraphAuthorMiner:
             "author_coauthor_pair_eb_grade",
             "author_coauthor_pair_eb_pos",
             "author_coauthor_pair_count_log",
+            "author_venue_prior_eb_pos",
+            "author_venue_prior_eb_grade",
+            "author_topic_affinity_mean",
+            "author_topic_affinity_max",
+            "author_is_first_known",
+            "author_is_last_known",
             "graph_1hop_prop_grade",
             "graph_1hop_prop_pos",
             "graph_1hop_prop_elite",
@@ -225,7 +236,9 @@ class GraphAuthorMiner:
         self.group_to_pids.clear()
         self.author_papers.clear()
         self.author_fl_papers.clear()
+        self.author_initials_papers.clear()
         self.pair_papers.clear()
+        self._topic_idf.clear()
         self._year_prop_cache.clear()
         self._author_list.clear()
         self._author_to_idx.clear()
@@ -370,6 +383,7 @@ class GraphAuthorMiner:
             doi = safe_str(row.get("doi", ""))
             book_vol = safe_str(row.get("book_volume_id", f"{venue}_{year}"))
             chap_num = int(pd.to_numeric(row.get("chapter_num", 0), errors="coerce") or 0)
+            topic_toks = extract_topic_tokens(row)
 
             rec = {
                 "id": pid,
@@ -384,6 +398,7 @@ class GraphAuthorMiner:
                 "doi_regime": classify_doi_regime(doi),
                 "book_vol": book_vol,
                 "chapter_num": chap_num,
+                "topic_tokens": topic_toks,
                 "label": y_val,
                 "grade": (y_val - 1.0) / 4.0,
                 "pos": float(y_val >= 2.0),
@@ -396,10 +411,15 @@ class GraphAuthorMiner:
 
             # Populate inverted indices
             for a in authors:
-                self.author_papers[a].append(rec)
+                rec_a = dict(rec)
+                rec_a["author_norm"] = a
+                self.author_papers[a].append(rec_a)
                 fl = norm_author_first_last(a)
-                if fl and fl != a:
-                    self.author_fl_papers[fl].append(rec)
+                if fl:
+                    self.author_fl_papers[fl].append(rec_a)
+                ini = norm_author_initials(a)
+                if ini:
+                    self.author_initials_papers[ini].append(rec_a)
 
             unique_auth = sorted(set(authors))
             for i in range(len(unique_auth)):
@@ -439,6 +459,21 @@ class GraphAuthorMiner:
             self.global_elite_rate = self._global_sum_elite / self._global_n
             self.global_super_rate = self._global_sum_super / self._global_n
             self.global_skip_rate = float(np.mean([r["skip"] for r in clean_records]))
+
+            # Fit domain concept / topic TF-IDF dictionary strictly on non-frontmatter Train_Fold_k
+            df_counts: collections.Counter[str] = collections.Counter()
+            for rec in clean_records:
+                for t in set(rec["topic_tokens"]):
+                    df_counts[t] += 1
+            n_docs = float(len(clean_records))
+            self._topic_idf = {
+                t: float(np.log((n_docs + 1.0) / (cnt + 1.0)) + 1.0)
+                for t, cnt in df_counts.items()
+            }
+            for rec in clean_records:
+                rec["topic_vec"] = self._compute_topic_vec(rec["topic_tokens"])
+                if "id" in rec and rec["id"] in self.train_records:
+                    self.train_records[rec["id"]]["topic_vec"] = rec["topic_vec"]
         else:
             self._global_n = 0
             self._global_sum_pos = self._global_sum_grade = self._global_sum_elite = self._global_sum_super = 0.0
@@ -487,14 +522,165 @@ class GraphAuthorMiner:
         self.is_fitted = True
         return self
 
+    def _compute_topic_vec(self, tokens: List[str]) -> Dict[str, float]:
+        """Computes L2-normalized sparse TF-IDF dictionary for given topic tokens."""
+        if not tokens or not self._topic_idf:
+            return {}
+        counts: collections.Counter[str] = collections.Counter(tokens)
+        n = float(len(tokens))
+        vec: Dict[str, float] = {}
+        norm_sq = 0.0
+        for t, cnt in counts.items():
+            idf = self._topic_idf.get(t, 1.0)
+            tfidf = (cnt / n) * idf
+            vec[t] = tfidf
+            norm_sq += tfidf * tfidf
+        if norm_sq > 0.0:
+            norm = float(np.sqrt(norm_sq))
+            return {t: v / norm for t, v in vec.items()}
+        return {}
+
     def _get_author_recs(self, author_norm: str) -> List[Dict[str, Any]]:
         recs = self.author_papers.get(author_norm)
         if recs:
             return recs
         fl = norm_author_first_last(author_norm)
-        if fl:
-            return self.author_fl_papers.get(fl, [])
+        if fl and fl in self.author_fl_papers:
+            fl_recs = []
+            seen_ids = set()
+            for r in self.author_fl_papers[fl]:
+                if reconcile_author_initials(author_norm, r.get("author_norm", "")):
+                    rid = r.get("id")
+                    if rid not in seen_ids:
+                        seen_ids.add(rid)
+                        fl_recs.append(r)
+            if fl_recs:
+                return fl_recs
+        ini = norm_author_initials(author_norm)
+        if ini and ini in self.author_initials_papers:
+            ini_recs = []
+            seen_ids = set()
+            for r in self.author_initials_papers[ini]:
+                if reconcile_author_initials(author_norm, r.get("author_norm", "")):
+                    rid = r.get("id")
+                    if rid not in seen_ids:
+                        seen_ids.add(rid)
+                        ini_recs.append(r)
+            if ini_recs:
+                return ini_recs
         return []
+
+    def _compute_author_topic_affinity(
+        self,
+        authors: List[str],
+        query_topic_vec: Dict[str, float],
+        query_year: int,
+        exclude_pids: Set[int],
+    ) -> Tuple[float, float, float, float]:
+        """Computes cosine similarity between author past concept profile and candidate paper concepts.
+
+        Returns (affinity_mean, affinity_max, is_first_known, is_last_known).
+        """
+        if not authors:
+            return 0.0, 0.0, 0.0, 0.0
+
+        known_affinities: List[float] = []
+        first_known = 0.0
+        last_known = 0.0
+
+        for idx, a in enumerate(authors):
+            recs = self._get_author_recs(a)
+            valid_recs = [r for r in recs if r["id"] not in exclude_pids]
+            if not valid_recs:
+                continue
+
+            if idx == 0:
+                first_known = 1.0
+            if idx == len(authors) - 1:
+                last_known = 1.0
+
+            if not query_topic_vec:
+                known_affinities.append(0.0)
+                continue
+
+            # Accumulate time-decayed author centroid topic vector
+            centroid: Dict[str, float] = collections.defaultdict(float)
+            w_sum = 0.0
+            for r in valid_recs:
+                r_vec = r.get("topic_vec") or self.train_records.get(r.get("id", -1), {}).get("topic_vec")
+                if not r_vec:
+                    continue
+                dt = abs(query_year - r["year"])
+                w = float(np.exp(-self.time_decay * dt))
+                w_sum += w
+                for t, val in r_vec.items():
+                    centroid[t] += w * val
+
+            if w_sum > 0.0 and centroid:
+                norm_sq = sum(v * v for v in centroid.values())
+                if norm_sq > 0.0:
+                    norm = float(np.sqrt(norm_sq))
+                    cos_sim = sum((v / norm) * query_topic_vec[t] for t, v in centroid.items() if t in query_topic_vec)
+                    sim_val = float(np.clip(cos_sim, 0.0, 1.0))
+                    known_affinities.append(sim_val)
+                else:
+                    known_affinities.append(0.0)
+            else:
+                known_affinities.append(0.0)
+
+        if known_affinities:
+            aff_mean = float(np.mean(known_affinities))
+            aff_max = float(np.max(known_affinities))
+        else:
+            aff_mean = 0.0
+            aff_max = 0.0
+
+        return aff_mean, aff_max, first_known, last_known
+
+    def _compute_venue_prior_eb(
+        self,
+        authors: List[str],
+        venue: str,
+        query_year: int,
+        v_pos: float,
+        v_grd: float,
+        exclude_pids: Set[int],
+    ) -> Tuple[float, float]:
+        """Computes author posterior (pos, grade) smoothed toward venue-specific prior."""
+        if not authors:
+            return v_pos, v_grd
+
+        eb_pos_list: List[float] = []
+        eb_grd_list: List[float] = []
+        c_vp = self.bayes_c
+
+        for a in authors:
+            recs = self._get_author_recs(a)
+            valid_recs = [r for r in recs if r["id"] not in exclude_pids]
+            if not valid_recs:
+                eb_pos_list.append(v_pos)
+                eb_grd_list.append(v_grd)
+                continue
+
+            pos_sum = 0.0
+            grd_sum = 0.0
+            w_sum = 0.0
+            for r in valid_recs:
+                dt = abs(query_year - r["year"])
+                w = float(np.exp(-self.time_decay * dt))
+                gamma = 1.0 if r["venue"] == venue else 0.85
+                w_eff = w * gamma
+                w_sum += w_eff
+                pos_sum += w_eff * r["pos"]
+                grd_sum += w_eff * r["grade"]
+
+            denom = w_sum + c_vp
+            eb_pos = (pos_sum + c_vp * v_pos) / denom
+            eb_grd = (grd_sum + c_vp * v_grd) / denom
+            eb_pos_list.append(eb_pos)
+            eb_grd_list.append(eb_grd)
+
+        return float(np.mean(eb_pos_list)), float(np.mean(eb_grd_list))
 
     def _lgo_global_priors(self, exclude_pids: Set[int]) -> Tuple[float, float, float, float]:
         """Returns global hierarchical priors with `exclude_pids` strictly removed."""
@@ -1030,12 +1216,31 @@ class GraphAuthorMiner:
                     vol_recs, blk_pos, blk_grd, blk_eli, g_sup, self.bayes_c, exclude_pids
                 )
 
+                # --- 4. Venue-Prior Bayesian Smoothed Target Encoding & Author-Topic Affinity ---
+                if fm_mask[i]:
+                    vp_pos = 0.0
+                    vp_grd = 0.0
+                    aff_mean = 0.0
+                    aff_max = 0.0
+                    first_known = 0.0
+                    last_known = 0.0
+                else:
+                    vp_pos, vp_grd = self._compute_venue_prior_eb(
+                        authors, venue, year, v_pos, v_grd, exclude_pids
+                    )
+                    q_toks = extract_topic_tokens(row)
+                    q_topic_vec = self._compute_topic_vec(q_toks)
+                    aff_mean, aff_max, first_known, last_known = self._compute_author_topic_affinity(
+                        authors, q_topic_vec, year, exclude_pids
+                    )
+
                 out[i, :n_sup] = [
                     f_pos, f_grd, f_eli, float(np.log1p(f_cnt)),
                     l_pos, l_grd, l_eli, float(np.log1p(l_cnt)),
                     any_mean_pos, any_mean_grd, any_max_pos, any_max_grd, any_max_eli,
                     float(np.log1p(any_cnt_sum)), any_known_frac, high_skip,
                     cp_grd, cp_pos, cp_cnt_log,
+                    vp_pos, vp_grd, aff_mean, aff_max, first_known, last_known,
                     g1, p1, e1, g2, p2, e2, delta_2_0, deg_log,
                     blk_pos, blk_grd, blk_eli, float(np.log1p(blk_cnt)),
                     fa_pos, fa_grd, fa_twin_flag, float(np.log1p(fa_cnt)),

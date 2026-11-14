@@ -85,7 +85,7 @@ def _compute_oof_decisions(
         active_mbr[t_idx] = t_mbr_mask
         priorities[t_idx] = mask_to_priorities(
             ids=ids[t_idx],
-            active_mask=t_mbr_mask,
+            active_mask=t_dink_mask,
             g_hat=g_hat[t_idx],
             raw_meta_g=raw_g[t_idx],
             is_frontmatter=is_fm[t_idx],

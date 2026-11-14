@@ -95,10 +95,15 @@ TOOL_ROLE_PATTERNS: Tuple[re.Pattern[str], ...] = (
 
 def safe_str(val: Any) -> str:
     """Safely converts value to string, returning '' if None, NaN, or 'nan'/'none'/'null'."""
-    if val is None or pd.isna(val):
+    if val is None:
         return ""
+    try:
+        if pd.isna(val):
+            return ""
+    except (TypeError, ValueError):
+        pass
     s = str(val).strip()
-    if s.lower() in ("nan", "none", "null", ""):
+    if s.lower() in ("nan", "none", "null", "unknown", "<na>", "na", "n/a", ""):
         return ""
     return s
 
@@ -137,6 +142,8 @@ class _ClassOrInstanceMethod:
 class Preprocessor:
     """Preprocesses raw paper metadata with zero hardcoding and zero leakage."""
 
+    safe_str = staticmethod(safe_str)
+
     def __init__(
         self,
         raw_dir: str = "data/raw",
@@ -156,11 +163,18 @@ class Preprocessor:
             "ø": "o", "Ø": "O",
             "æ": "ae", "Æ": "AE",
             "ß": "ss", "đ": "d", "Đ": "D",
+            "ı": "i", "İ": "I",
+            "ð": "d", "Ð": "D",
+            "þ": "th", "Þ": "Th",
+            "œ": "oe", "Œ": "Oe",
         })
         s = s_clean.translate(tr)
         s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+        s = re.sub(r"[^a-zA-Z0-9\s]", " ", s)
         res = re.sub(r"\s+", " ", s).strip().lower()
-        return "" if res in ("nan", "none", "null") else res
+        if res in ("nan", "none", "null", "unknown", "na", "<na>", "n a", ""):
+            return ""
+        return res
 
     @classmethod
     def norm_author_first_last(cls, name: str) -> str:
@@ -168,12 +182,56 @@ class Preprocessor:
         s = cls.norm_author(name)
         if not s:
             return ""
-        tokens = [t for t in re.split(r"[^a-z0-9]+", s) if t and t not in ("nan", "none", "null")]
+        tokens = [t for t in s.split() if t and t not in ("nan", "none", "null")]
         if len(tokens) >= 2:
             return f"{tokens[0]} {tokens[-1]}"
         if len(tokens) == 1:
             return tokens[0]
         return ""
+
+    @classmethod
+    def norm_author_initials(cls, name: str) -> str:
+        """Reduces author name to given name initials and full surname (e.g. 'j e hopcroft')."""
+        s = cls.norm_author(name)
+        if not s:
+            return ""
+        tokens = [t for t in s.split() if t and t not in ("nan", "none", "null")]
+        if len(tokens) >= 2:
+            initials = " ".join(t[0] for t in tokens[:-1])
+            return f"{initials} {tokens[-1]}"
+        if len(tokens) == 1:
+            return tokens[0]
+        return ""
+
+    @classmethod
+    def reconcile_author_initials(cls, name_a: str, name_b: str) -> bool:
+        """Reconciles two author names verifying compatibility across initials vs full names."""
+        na = cls.norm_author(name_a)
+        nb = cls.norm_author(name_b)
+        if not na or not nb:
+            return False
+        if na == nb:
+            return True
+        tokens_a = [t for t in na.split() if t]
+        tokens_b = [t for t in nb.split() if t]
+        if not tokens_a or not tokens_b:
+            return False
+        if tokens_a[-1] != tokens_b[-1]:
+            return False
+        given_a = tokens_a[:-1]
+        given_b = tokens_b[:-1]
+        if not given_a or not given_b:
+            return True
+        shorter, longer = (given_a, given_b) if len(given_a) <= len(given_b) else (given_b, given_a)
+        for s_tok, l_tok in zip(shorter, longer):
+            if s_tok == l_tok:
+                continue
+            if len(s_tok) == 1 and l_tok.startswith(s_tok):
+                continue
+            if len(l_tok) == 1 and s_tok.startswith(l_tok):
+                continue
+            return False
+        return True
 
     @classmethod
     def extract_normalized_authors(cls, authors_str: Any) -> List[str]:
@@ -184,6 +242,23 @@ class Preprocessor:
         parts = [a.strip() for a in s.split(",") if a.strip()]
         res = [cls.norm_author(a) for a in parts]
         return [a for a in res if a]
+
+    @classmethod
+    def extract_first_author(cls, authors_str: Any) -> str:
+        """Extracts normalized first author name, returning '' if empty or missing."""
+        auths = cls.extract_normalized_authors(authors_str)
+        return auths[0] if auths else ""
+
+    @classmethod
+    def extract_last_author(cls, authors_str: Any) -> str:
+        """Extracts normalized last author name, returning '' if empty or missing."""
+        auths = cls.extract_normalized_authors(authors_str)
+        return auths[-1] if auths else ""
+
+    @classmethod
+    def extract_all_authors(cls, authors_str: Any) -> List[str]:
+        """Extracts full list of normalized author names, returning [] if empty or missing."""
+        return cls.extract_normalized_authors(authors_str)
 
     @staticmethod
     def is_verified_doi(doi: Any) -> bool:
@@ -330,6 +405,13 @@ class Preprocessor:
         df["first_author"] = df["authors"].apply(
             lambda s: s.split(",")[0].strip() if s else ""
         )
+        df["first_author_norm"] = auth_lists.apply(lambda lst: lst[0] if lst else "")
+        df["last_author"] = df["authors"].apply(
+            lambda s: s.split(",")[-1].strip() if s else ""
+        )
+        df["last_author_norm"] = auth_lists.apply(lambda lst: lst[-1] if lst else "")
+        df["all_authors"] = df["authors"]
+        df["all_authors_norm"] = auth_lists.apply(lambda lst: ", ".join(lst))
         df["author_tokens_normalized"] = auth_lists.apply(
             lambda lst: " ".join(f"auth__{a.replace(' ', '_')}" for a in lst)
         )

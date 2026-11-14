@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
+
+from src.features.feature_distillation import FeatureDistiller
 
 from src.models.common import (
     FoldModelResult,
@@ -19,6 +22,7 @@ from src.models.gbdt_trainers import (
     LightGBMBundleTrainer,
     XGBoostBundleTrainer,
 )
+from src.models.kernel_multimodal_trainer import KernelMultiModalTrainer
 from src.models.linear_probe_trainer import LinearProbeStackerTrainer
 from src.models.meta_stacker import ConvexNonNegativeMetaStacker, MetaStackerResult
 from src.models.tabular_dl_trainers import (
@@ -101,7 +105,8 @@ class Method4UnifiedTrainer:
         self.w_hist_fixed: Optional[float] = (
             None if model_cfg.get("w_hist") is None else float(model_cfg["w_hist"])
         )
-        self.calibration_method: str = str(model_cfg.get("calibration_method", "venn_abers"))
+        self.calibration_method: str = str(model_cfg.get("calibration_method", "hybrid_venn_abers"))
+        self.calibration_smooth_alpha: float = float(model_cfg.get("calibration_smooth_alpha", 0.85))
         opt_cfg = self.config.get("optimization", {})
         mbr_cfg = opt_cfg.get("mbr", {}) if isinstance(opt_cfg.get("mbr"), dict) else {}
         self.mbr_scenarios: int = int(
@@ -114,6 +119,11 @@ class Method4UnifiedTrainer:
         self.enable_tabicl: bool = bool(model_cfg.get("enable_tabicl", True))
         self.enable_tabpfn: bool = bool(model_cfg.get("enable_tabpfn", True))
         self.enable_linear_probes: bool = bool(model_cfg.get("enable_linear_probes", True))
+        self.enable_kernel_multimodal: bool = bool(model_cfg.get("enable_kernel_multimodal", True))
+        self.enable_feature_distillation: bool = bool(model_cfg.get("enable_feature_distillation", True))
+        self.distilled_feature_dim: int = int(model_cfg.get("distilled_feature_dim", 60))
+        self.enable_base_calibration: bool = bool(model_cfg.get("enable_base_calibration", False))
+        self.meta_stacker_objective: str = str(model_cfg.get("meta_stacker_objective", "hybrid_mc298"))
 
         self.w_hist_: float = 0.5
         self.w_hist_history_: Dict[float, Dict[str, float]] = {}
@@ -206,7 +216,7 @@ class Method4UnifiedTrainer:
             trainers.append(
                 TabPFNTrainer(
                     n_estimators=int(mcfg.get("tabpfn_n_estimators", 4)),
-                    max_features=int(mcfg.get("tabpfn_max_features", 256)),
+                    max_features=int(mcfg.get("tabpfn_max_features", 96)),
                     random_state=self.random_state,
                     cpu_only=self.cpu_replay,
                 )
@@ -215,6 +225,19 @@ class Method4UnifiedTrainer:
             trainers.append(
                 LinearProbeStackerTrainer(
                     max_features=int(mcfg.get("linear_max_features", 1024)),
+                    random_state=self.random_state,
+                )
+            )
+        if self.enable_kernel_multimodal:
+            paths_cfg = self.config.get("paths", {})
+            emb_dir = paths_cfg.get("embeddings_dir", "artifacts/embeddings")
+            trainers.append(
+                KernelMultiModalTrainer(
+                    embeddings_dir=emb_dir,
+                    gamma=float(mcfg.get("kernel_rbf_gamma", 2.5)),
+                    krr_alpha=float(mcfg.get("kernel_krr_alpha", 0.5)),
+                    svc_c=float(mcfg.get("kernel_svc_c", 0.8)),
+                    max_hist_weight=float(mcfg.get("kernel_max_hist_weight", 0.35)),
                     random_state=self.random_state,
                 )
             )
@@ -229,24 +252,41 @@ class Method4UnifiedTrainer:
         if not fold_datasets:
             raise ValueError("fold_datasets cannot be empty.")
 
-        n_train, y_all, folds_all, target_all, fm_all, _ = build_base_trainer_fold_arrays(fold_datasets)
-        meta_arrays = self._collect_meta_arrays(fold_datasets, n_train)
+        # High-SNR Feature Distillation: distill down to ~45-65 domain features for tree/TabPFN/Kernel models
+        raw_fold_datasets = fold_datasets
+        if self.enable_feature_distillation:
+            distiller = FeatureDistiller(target_dim=self.distilled_feature_dim)
+            distilled_fold_datasets = distiller.distill_folds(fold_datasets)
+        else:
+            distilled_fold_datasets = fold_datasets
+
+        n_train, y_all, folds_all, target_all, fm_all, _ = build_base_trainer_fold_arrays(raw_fold_datasets)
+        meta_arrays = self._collect_meta_arrays(raw_fold_datasets, n_train)
 
         # 1. Tune Hist-713 domain-shift weight strictly via Target-1781 nested OOF
         if self.w_hist_fixed is not None:
             self.w_hist_ = self.w_hist_fixed
             self.w_hist_history_ = {}
         else:
-            adapter = DomainAdapter(w_hist=0.5)
+            adapter = DomainAdapter(w_hist=0.75)
+            eff_grid = [w for w in self.w_hist_grid if w >= 0.50] or list(self.w_hist_grid)
             self.w_hist_ = adapter.tune_w_hist(
-                fold_datasets, w_grid=self.w_hist_grid, seed=self.random_state
+                raw_fold_datasets, w_grid=eff_grid, seed=self.random_state
             )
             self.w_hist_history_ = dict(adapter.tuning_history)
 
         # 2. Fit all 8-fold base trainer bundles
         base_results: Dict[str, FoldModelResult] = {}
+        distilled_types = (
+            LightGBMBundleTrainer,
+            CatBoostBundleTrainer,
+            XGBoostBundleTrainer,
+            TabPFNTrainer,
+            KernelMultiModalTrainer,
+        )
         for trainer in self._build_trainers():
-            bundle = trainer.fit_predict_folds(fold_datasets, w_hist=self.w_hist_)
+            use_folds = distilled_fold_datasets if isinstance(trainer, distilled_types) else raw_fold_datasets
+            bundle = trainer.fit_predict_folds(use_folds, w_hist=self.w_hist_)
             base_results.update(bundle)
 
         avail_names = [k for k, v in base_results.items() if v.available]
@@ -258,22 +298,57 @@ class Method4UnifiedTrainer:
         if skipped_names:
             logger.info(f"Gracefully skipped models ({len(skipped_names)}): {skipped_names}")
 
-        # 3. Convex Non-Negative Meta-Stacker strictly on Target-1781 OOF
+        # 3. Optional Base Model Pre-Calibration & Convex Non-Negative Meta-Stacker
+        base_results_for_stacker = base_results
+        if self.enable_base_calibration:
+            base_results_for_stacker = {}
+            for name, r in base_results.items():
+                if not r.available:
+                    base_results_for_stacker[name] = r
+                    continue
+                b_cal = CrossVennAbersOrdinalCalibrator(
+                    method=self.calibration_method,
+                    smooth_alpha=self.calibration_smooth_alpha,
+                )
+                b_oof = b_cal.fit_transform_oof(
+                    raw_cum_oof=r.oof_cum,
+                    y=y_all,
+                    folds=folds_all,
+                    is_target_domain=target_all,
+                    is_frontmatter=fm_all,
+                )
+                cal_test_fold = np.zeros_like(r.test_cum_per_fold)
+                for f_pos, k in enumerate(b_cal.folds_seen):
+                    for c_idx, c in enumerate(b_cal.THRESHOLDS):
+                        cal_test_fold[f_pos, :, c_idx] = b_cal.fold_calibrators[k][c].predict_proba(
+                            r.test_cum_per_fold[f_pos, :, c_idx]
+                        )
+                base_results_for_stacker[name] = replace(
+                    r,
+                    oof_cum=b_oof["cum_probs"],
+                    test_cum_per_fold=cal_test_fold,
+                )
+
         stacker = ConvexNonNegativeMetaStacker(
             l2_uniform_reg=float(self.config.get("models", {}).get("meta_l2_reg", 0.015)),
             brier_blend=float(self.config.get("models", {}).get("meta_brier_blend", 0.10)),
+            objective=self.meta_stacker_objective,
         )
         meta_res = stacker.fit_predict_oof_and_test(
-            base_results=base_results,
+            base_results=base_results_for_stacker,
             y_all=y_all,
             folds_all=folds_all,
             is_target_domain=target_all,
             is_frontmatter=fm_all,
+            ids_all=meta_arrays["train_ids"],
         )
         self.meta_result_ = meta_res
 
         # 4. Cross-Venn-Abers Ordinal Calibration strictly on Target-1781 OOF
-        calibrator = CrossVennAbersOrdinalCalibrator(method=self.calibration_method)
+        calibrator = CrossVennAbersOrdinalCalibrator(
+            method=self.calibration_method,
+            smooth_alpha=self.calibration_smooth_alpha,
+        )
         oof_cal = calibrator.fit_transform_oof(
             raw_cum_oof=meta_res.raw_meta_oof_cum,
             y=y_all,

@@ -15,7 +15,32 @@ _LATIN_TRANS = str.maketrans({
     "ø": "o", "Ø": "O",
     "æ": "ae", "Æ": "AE",
     "ß": "ss", "đ": "d", "Đ": "D",
+    "ı": "i", "İ": "I",
+    "ð": "d", "Ð": "D",
+    "þ": "th", "Þ": "Th",
+    "œ": "oe", "Œ": "Oe",
 })
+
+_TOPIC_STOPWORDS = {
+    "the", "and", "for", "with", "that", "this", "from", "using", "via",
+    "based", "towards", "under", "into", "over", "between", "some", "non",
+    "all", "are", "new", "can", "case", "study", "part", "approach", "paper",
+    "method", "methods", "system", "systems", "model", "models", "evaluation",
+    "benchmark", "experiments", "experimental",
+}
+
+_CONCEPT_PATTERNS = (
+    ("neural_network", re.compile(r"\b(neural\s+network[s]?|deep\s+neural|deep\s+learning)\b", re.I)),
+    ("verification", re.compile(r"\b(verification|reachability|model\s+checking|safety\s+verification|invariant)\b", re.I)),
+    ("satisfiability", re.compile(r"\b(satisfiability|smt|sat|qbf)\b", re.I)),
+    ("logic_programming", re.compile(r"\b(answer\s+set|logic\s+programming|asp|datalog|prolog|grounding)\b", re.I)),
+    ("knowledge_rep", re.compile(r"\b(knowledge\s+representation|ontology|ontologies|description\s+logic|owl|semantic\s+web)\b", re.I)),
+    ("reasoning", re.compile(r"\b(reasoning|argumentation|nonmonotonic|abduction|epistemic)\b", re.I)),
+    ("automata", re.compile(r"\b(automata|formal\s+methods|synthesis|temporal\s+logic|ltl|ctl)\b", re.I)),
+    ("probabilistic", re.compile(r"\b(probabilistic|markov|stochastic|bayesian|uncertainty)\b", re.I)),
+    ("explainability", re.compile(r"\b(explainab\w+|xai|interpretab\w+)\b", re.I)),
+    ("solving", re.compile(r"\b(solver[s]?|solving|constraint\s+satisfaction|csp)\b", re.I)),
+)
 
 _PUBLISHER_DOI_PREFIXES = (
     "10.1007/",
@@ -42,20 +67,22 @@ def safe_str(val: Any) -> str:
     except (TypeError, ValueError):
         pass
     s = str(val).strip()
-    if s.lower() in ("nan", "none", "null", "unknown", "<na>"):
+    if s.lower() in ("nan", "none", "null", "unknown", "<na>", "na", "n/a", ""):
         return ""
     return s
 
 
 def norm_author(name: Any) -> str:
-    """Normalizes an author name into lowercase ASCII form."""
+    """Normalizes an author name into lowercase ASCII form with Unicode diacritics stripped."""
     s_clean = safe_str(name)
     if not s_clean:
         return ""
     s = s_clean.translate(_LATIN_TRANS)
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    # Clean punctuation while preserving internal spaces between names
+    s = re.sub(r"[^a-zA-Z0-9\s]", " ", s)
     s = re.sub(r"\s+", " ", s).strip().lower()
-    if s in ("nan", "none", "null", "unknown"):
+    if s in ("nan", "none", "null", "unknown", "na", "<na>", "n a", ""):
         return ""
     return s
 
@@ -65,10 +92,57 @@ def norm_author_first_last(name: Any) -> str:
     s = norm_author(name)
     if not s:
         return ""
-    tokens = [t for t in re.split(r"[^a-z0-9]+", s) if t and t not in ("nan", "none", "null")]
+    tokens = [t for t in s.split() if t and t not in ("nan", "none", "null")]
     if len(tokens) >= 2:
         return f"{tokens[0]} {tokens[-1]}"
     return tokens[0] if tokens else ""
+
+
+def norm_author_initials(name: Any) -> str:
+    """Reduces author name to given name initials and full surname (e.g. 'j e hopcroft')."""
+    s = norm_author(name)
+    if not s:
+        return ""
+    tokens = [t for t in s.split() if t and t not in ("nan", "none", "null")]
+    if len(tokens) >= 2:
+        initials = " ".join(t[0] for t in tokens[:-1])
+        return f"{initials} {tokens[-1]}"
+    return tokens[0] if tokens else ""
+
+
+def reconcile_author_initials(name_a: Any, name_b: Any) -> bool:
+    """Reconciles two author names verifying compatibility across initials vs full names.
+
+    Returns True if surnames match and given names / initials are compatible (e.g.
+    'John E. Hopcroft' matches 'J. Hopcroft', 'John Hopcroft', and 'J. E. Hopcroft').
+    """
+    na = norm_author(name_a)
+    nb = norm_author(name_b)
+    if not na or not nb:
+        return False
+    if na == nb:
+        return True
+    tokens_a = [t for t in na.split() if t]
+    tokens_b = [t for t in nb.split() if t]
+    if not tokens_a or not tokens_b:
+        return False
+    # Surnames must strictly match
+    if tokens_a[-1] != tokens_b[-1]:
+        return False
+    given_a = tokens_a[:-1]
+    given_b = tokens_b[:-1]
+    if not given_a or not given_b:
+        return True
+    shorter, longer = (given_a, given_b) if len(given_a) <= len(given_b) else (given_b, given_a)
+    for s_tok, l_tok in zip(shorter, longer):
+        if s_tok == l_tok:
+            continue
+        if len(s_tok) == 1 and l_tok.startswith(s_tok):
+            continue
+        if len(l_tok) == 1 and s_tok.startswith(l_tok):
+            continue
+        return False
+    return True
 
 
 def parse_authors(authors_val: Any) -> List[str]:
@@ -83,6 +157,29 @@ def parse_authors(authors_val: Any) -> List[str]:
         if norm:
             out.append(norm)
     return out
+
+
+def extract_first_author(authors_val: Any) -> str:
+    """Extracts normalized first author name, returning '' if empty or missing."""
+    authors = parse_authors(authors_val)
+    return authors[0] if authors else ""
+
+
+def extract_last_author(authors_val: Any) -> str:
+    """Extracts normalized last author name, returning '' if empty or missing."""
+    authors = parse_authors(authors_val)
+    return authors[-1] if authors else ""
+
+
+def extract_all_authors(authors_val: Any) -> List[str]:
+    """Extracts full list of normalized author names, returning [] if empty or missing."""
+    return parse_authors(authors_val)
+
+
+def normalize_authors_str(authors_val: Any) -> str:
+    """Returns comma-separated normalized author string."""
+    authors = parse_authors(authors_val)
+    return ", ".join(authors)
 
 
 def get_effective_authors_raw(row: Dict[str, Any] | pd.Series) -> str:
@@ -105,6 +202,38 @@ def extract_first_author_surname(authors_val: Any) -> Tuple[str, str]:
         return fa, ""
     surname = "".join(c for c in tokens[-1] if c.isalpha())
     return fa, surname
+
+
+def extract_topic_tokens(row: Dict[str, Any] | pd.Series) -> List[str]:
+    """Extracts domain concepts and informative title keywords for topic modeling."""
+    tokens: List[str] = []
+    # 1. Explicit concepts column if available
+    raw_concepts = safe_str(row.get("concepts", ""))
+    if raw_concepts and raw_concepts.lower() != "general_theory":
+        clean_c = re.sub(r"[^a-zA-Z0-9_\s]", " ", raw_concepts).lower()
+        for c in clean_c.split():
+            if len(c) >= 2 and c not in _TOPIC_STOPWORDS:
+                tokens.append(c)
+
+    # 2. Extract concepts from title & abstract
+    title = safe_str(row.get("title", ""))
+    abstract = safe_str(row.get("abstract_or_tldr", ""))
+    text = f"{title} {abstract}".strip()
+    if text:
+        for c_name, pat in _CONCEPT_PATTERNS:
+            if pat.search(text):
+                tokens.append(c_name)
+
+    # 3. Informative title keywords
+    if title:
+        clean_title = re.sub(r"[^a-zA-Z0-9\s]", " ", title).lower()
+        for word in clean_title.split():
+            if len(word) >= 3 and word not in _TOPIC_STOPWORDS and not word.isdigit():
+                tokens.append(word)
+
+    if not tokens:
+        tokens.append("general_theory")
+    return tokens
 
 
 def classify_doi_regime(doi_val: Any) -> str:

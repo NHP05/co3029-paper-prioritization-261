@@ -7,6 +7,7 @@ from src.models.gbdt_trainers import (
     LightGBMBundleTrainer,
     XGBoostBundleTrainer,
 )
+from src.models.kernel_multimodal_trainer import KernelMultiModalTrainer
 from src.models.linear_probe_trainer import LinearProbeStackerTrainer
 from src.models.meta_stacker import ConvexNonNegativeMetaStacker, MetaStackerResult
 from src.models.method4_unified_trainer import Method4UnifiedTrainer
@@ -31,6 +32,7 @@ __all__ = [
     "TabMOrdinalTrainer",
     "TabICLTrainer",
     "TabPFNTrainer",
+    "KernelMultiModalTrainer",
     "LinearProbeStackerTrainer",
     "ConvexNonNegativeMetaStacker",
     "MetaStackerResult",

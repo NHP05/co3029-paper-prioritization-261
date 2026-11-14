@@ -5,6 +5,7 @@ from bisect import bisect_left
 from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LogisticRegression
 
 from src.utils.logger import get_logger
 
@@ -17,6 +18,10 @@ def pava_nonincreasing_1d(values: np.ndarray) -> np.ndarray:
     n = len(arr)
     if n == 0:
         return np.empty(0, dtype=np.float64)
+
+    if not np.all(np.isfinite(arr)):
+        arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=0.0)
+    arr = np.clip(arr, 0.0, 1.0)
 
     # Maintain blocks [mean, weight] enforcing non-increasing order
     blocks: List[List[float]] = []
@@ -246,32 +251,58 @@ class InductiveVennAbers:
         return np.where(denom > 1e-12, p1 / np.maximum(denom, 1e-12), self._fallback_prior)
 
 
+def _prob_to_logit(scores: np.ndarray) -> np.ndarray:
+    """Safely converts probability-scale scores (0, 1) to stabilized log-odds."""
+    arr = np.asarray(scores, dtype=np.float64)
+    pc = np.clip(arr, 1e-6, 1.0 - 1e-6)
+    return np.log(pc / (1.0 - pc))[:, None]
+
+
 class VennAbersCalibrator:
     """Binary Inductive/Cross Venn-Abers Calibrator (zero hardcoded venue rules)."""
 
-    def __init__(self, method: str = "venn_abers") -> None:
-        if method not in ("venn_abers", "isotonic"):
+    _SUPPORTED_METHODS = ("venn_abers", "isotonic", "platt", "hybrid_venn_abers")
+
+    def __init__(self, method: str = "venn_abers", smooth_alpha: float = 0.85) -> None:
+        if method not in self._SUPPORTED_METHODS:
             raise ValueError(f"Unsupported calibration method: {method}")
         self.method = method
+        self.smooth_alpha = float(np.clip(smooth_alpha, 0.0, 1.0))
         self._ivap: Optional[InductiveVennAbers] = None
         self._iso: Optional[IsotonicRegression] = None
+        self._platt: Optional[LogisticRegression] = None
+        self._prior: float = 0.5
 
     def fit(self, scores: np.ndarray, targets: np.ndarray) -> "VennAbersCalibrator":
         s = np.asarray(scores, dtype=np.float64)
         y = np.asarray(targets, dtype=np.float64)
-        if self.method == "venn_abers":
+        self._prior = float(np.mean(y)) if len(y) > 0 else 0.5
+        if self.method in ("venn_abers", "hybrid_venn_abers"):
             self._ivap = InductiveVennAbers().fit(s, y)
-        else:
+        if self.method in ("platt", "hybrid_venn_abers"):
+            y_int = (y >= 0.5).astype(np.int64)
+            if len(np.unique(y_int)) >= 2:
+                self._platt = LogisticRegression(C=2.0, solver="lbfgs", max_iter=300)
+                self._platt.fit(_prob_to_logit(s), y_int)
+            else:
+                self._platt = None
+        if self.method == "isotonic":
             self._iso = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip").fit(s, y)
         return self
 
     def predict_bounds(self, scores: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        if self.method == "venn_abers":
+        if self.method in ("venn_abers", "hybrid_venn_abers"):
             if self._ivap is None:
                 raise ValueError("VennAbersCalibrator is not fitted.")
             return self._ivap.predict_bounds(scores)
         p = self.predict_proba(scores)
         return p, p
+
+    def predict_platt_proba(self, scores: np.ndarray) -> np.ndarray:
+        s = np.asarray(scores, dtype=np.float64)
+        if self._platt is None:
+            return np.full(len(s), self._prior, dtype=np.float64)
+        return np.clip(self._platt.predict_proba(_prob_to_logit(s))[:, 1], 1e-6, 1.0 - 1e-6)
 
     def predict_proba(self, scores: np.ndarray) -> np.ndarray:
         s = np.asarray(scores, dtype=np.float64)
@@ -279,13 +310,21 @@ class VennAbersCalibrator:
             if self._ivap is None:
                 raise ValueError("VennAbersCalibrator is not fitted.")
             return self._ivap.predict_proba(s)
+        if self.method == "platt":
+            return self.predict_platt_proba(s)
+        if self.method == "hybrid_venn_abers":
+            if self._ivap is None:
+                raise ValueError("VennAbersCalibrator is not fitted.")
+            p_va = self._ivap.predict_proba(s)
+            p_pl = self.predict_platt_proba(s)
+            return np.clip((1.0 - self.smooth_alpha) * p_va + self.smooth_alpha * p_pl, 1e-6, 1.0 - 1e-6)
         if self._iso is None:
             raise ValueError("VennAbersCalibrator is not fitted.")
         return np.clip(self._iso.predict(s), 0.0, 1.0)
 
 
 class CrossVennAbersOrdinalCalibrator:
-    """Nested Leave-One-Fold-Out Cross-Venn-Abers / Isotonic Ordinal Calibrator.
+    """Nested Leave-One-Fold-Out Cross-Venn-Abers / Hybrid / Platt / Isotonic Ordinal Calibrator.
 
     Strictly fits ONLY on Target-1781 (is_target_domain == True and ~is_frontmatter)
     out-of-fold predictions, never allowing Hist-713 rows into calibration fitting.
@@ -294,11 +333,13 @@ class CrossVennAbersOrdinalCalibrator:
     """
 
     THRESHOLDS = (2, 3, 4, 5)
+    _SUPPORTED_METHODS = ("venn_abers", "isotonic", "platt", "hybrid_venn_abers")
 
-    def __init__(self, method: str = "venn_abers") -> None:
-        if method not in ("venn_abers", "isotonic"):
+    def __init__(self, method: str = "venn_abers", smooth_alpha: float = 0.85) -> None:
+        if method not in self._SUPPORTED_METHODS:
             raise ValueError(f"Unsupported calibration method: {method}")
         self.method = method
+        self.smooth_alpha = float(np.clip(smooth_alpha, 0.0, 1.0))
         self.fold_calibrators: Dict[int, Dict[int, VennAbersCalibrator]] = {}
         self.folds_seen: List[int] = []
         self.is_fitted: bool = False
@@ -346,7 +387,9 @@ class CrossVennAbersOrdinalCalibrator:
 
             for c_idx, c in enumerate(self.THRESHOLDS):
                 z_cal = (y_arr[cal_idx] >= float(c)).astype(np.float64)
-                cal = VennAbersCalibrator(method=self.method).fit(S[cal_idx, c_idx], z_cal)
+                cal = VennAbersCalibrator(method=self.method, smooth_alpha=self.smooth_alpha).fit(
+                    S[cal_idx, c_idx], z_cal
+                )
                 fold_cals[c] = cal
 
                 if len(val_idx) > 0:
@@ -406,16 +449,31 @@ class CrossVennAbersOrdinalCalibrator:
         cal_raw = np.zeros((N, 4), dtype=np.float64)
 
         for c_idx, c in enumerate(self.THRESHOLDS):
-            if self.method == "venn_abers":
+            if self.method in ("venn_abers", "hybrid_venn_abers"):
                 log_p1 = np.zeros(N, dtype=np.float64)
                 log_one_minus_p0 = np.zeros(N, dtype=np.float64)
+                pl_acc = np.zeros(N, dtype=np.float64)
                 for f_pos, k in enumerate(self.folds_seen):
                     p0_k, p1_k = self.fold_calibrators[k][c].predict_bounds(per_fold[f_pos, :, c_idx])
                     log_p1 += np.log(np.clip(p1_k, eps, 1.0))
                     log_one_minus_p0 += np.log(np.clip(1.0 - p0_k, eps, 1.0))
+                    if self.method == "hybrid_venn_abers":
+                        pl_acc += self.fold_calibrators[k][c].predict_platt_proba(per_fold[f_pos, :, c_idx])
                 gm_p1 = np.exp(log_p1 / float(n_folds))
                 gm_1mp0 = np.exp(log_one_minus_p0 / float(n_folds))
-                cal_raw[:, c_idx] = gm_p1 / np.maximum(gm_1mp0 + gm_p1, eps)
+                p_va = gm_p1 / np.maximum(gm_1mp0 + gm_p1, eps)
+                if self.method == "hybrid_venn_abers":
+                    p_pl = pl_acc / float(n_folds)
+                    cal_raw[:, c_idx] = np.clip(
+                        (1.0 - self.smooth_alpha) * p_va + self.smooth_alpha * p_pl, 1e-6, 1.0 - 1e-6
+                    )
+                else:
+                    cal_raw[:, c_idx] = p_va
+            elif self.method == "platt":
+                acc = np.zeros(N, dtype=np.float64)
+                for f_pos, k in enumerate(self.folds_seen):
+                    acc += self.fold_calibrators[k][c].predict_platt_proba(per_fold[f_pos, :, c_idx])
+                cal_raw[:, c_idx] = acc / float(n_folds)
             else:
                 acc = np.zeros(N, dtype=np.float64)
                 for f_pos, k in enumerate(self.folds_seen):

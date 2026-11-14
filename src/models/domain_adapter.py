@@ -42,7 +42,7 @@ class DomainAdapter:
     def tune_w_hist(
         self,
         fold_datasets: Sequence[Any],
-        w_grid: Sequence[float] = (0.0, 0.25, 0.5, 0.75, 1.0),
+        w_grid: Sequence[float] = (0.0, 0.15, 0.25, 0.40, 0.60, 0.80, 1.0),
         seed: int = 42,
     ) -> float:
         """Tunes Hist-713 domain-shift weight w_hist using nested OOF Target-1781 log-loss & AUC."""
@@ -78,10 +78,13 @@ class DomainAdapter:
 
             for fd in fold_datasets:
                 is_t_tr = extract_meta_bool(fd.train_meta, "is_target_domain")
+                fm_tr = extract_meta_bool(fd.train_meta, "is_frontmatter", "is_frontmatter_collision")
                 w_tr = np.where(is_t_tr, 1.0, float(w_cand)).astype(np.float32)
 
-                # Filter zero-weight samples cleanly
-                keep = w_tr > 0.0
+                # Filter zero-weight and frontmatter samples cleanly
+                keep = (w_tr > 0.0) & (~fm_tr)
+                if not np.any(keep):
+                    keep = w_tr > 0.0
                 X_tr, X_va, _ = prepare_fold_matrices(
                     fd.X_train_fold, fd.X_val_fold, fd.X_val_fold[:1], scale=False
                 )
@@ -129,7 +132,7 @@ class DomainAdapter:
             y_e4 = (y_all[eval_mask] >= 4).astype(int)
             p_e4 = np.clip(oof_p4[eval_mask], 1e-6, 1.0 - 1e-6)
             ll4 = float(log_loss(y_e4, p_e4, labels=[0, 1]))
-            obj = 0.70 * ll2 + 0.30 * ll4
+            obj = 0.55 * ll2 + 0.25 * ll4 + 0.40 * (1.0 - auc2)
 
             self.tuning_history[float(w_cand)] = {
                 "target_obj_loss": obj,

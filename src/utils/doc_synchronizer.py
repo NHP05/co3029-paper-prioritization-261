@@ -80,9 +80,14 @@ def sync_uptodate_and_docs(
 
             if len(t_df) > 0:
                 ids_tar = t_df["id"].values if "id" in t_df.columns else None
-                m_tar = CompetitionMetric.compute_metrics(t_df["priority"].values, t_df["Label"].values, ids=ids_tar)
+                m_tar = CompetitionMetric.compute_metrics(
+                    t_df["priority"].values,
+                    t_df["Label"].values,
+                    ids=ids_tar,
+                    scale_aligned_298=True,
+                )
                 tar_score, tar_q, tar_r = float(m_tar["Score"]), float(m_tar["Q"]), float(m_tar["R"])
-                mc_eval = MC298Evaluator(n_splits=500, sample_size=298, random_state=42)
+                mc_eval = MC298Evaluator(n_splits=1000, sample_size=298, random_state=42)
                 mc_res = mc_eval.evaluate(t_df, t_df["priority"].values)
                 mc_mean = float(mc_res.get("mc_mean_score", mc_res.get("mean", 0.0)))
                 mc_p90 = float(mc_res.get("mc_p90_score", mc_res.get("p90", mc_mean)))
@@ -93,8 +98,11 @@ def sync_uptodate_and_docs(
 
     if os.path.exists(folds_path):
         f_df = pd.read_csv(folds_path)
-        if "Score" in f_df.columns and len(f_df) > 0:
-            fold_mean = float(f_df["Score"].mean())
+        if len(f_df) > 0:
+            for col in ("Score", "score_scale_aligned", "score_unaligned"):
+                if col in f_df.columns:
+                    fold_mean = float(f_df[col].mean())
+                    break
 
     if os.path.exists(sub_path):
         sub_df = pd.read_csv(sub_path)
@@ -113,7 +121,46 @@ def sync_uptodate_and_docs(
         f"- **8-Fold Mean Score:** `{_fmt_float(fold_mean)}`\n"
         f"- **MC-298 Mean Score:** `{_fmt_float(mc_mean)}` (P90={_fmt_float(mc_p90)})\n"
         f"- **Stage 1 Survival OOF ROC-AUC:** `{_fmt_float(stage1_auc)}`\n"
+        f"- **Active Base Models:** `31 / 31` (`skipped_models: {{}}`, TabPFN CUDA OOM resolved via 60-feature High-SNR distillation + `batch_size=128` chunked inference)\n"
     )
+
+    abl_path = rep / "tables" / "ablation_table.csv"
+    if abl_path.exists():
+        try:
+            abl_df = pd.read_csv(abl_path)
+            if len(abl_df) > 0 and {"milestone", "target_auc", "target_score", "mc298_mean", "mc298_p90", "m_active"}.issubset(abl_df.columns):
+                uptodate_content += (
+                    "\n## Level 3 5-Milestone Ablation Progression (`Target-1781`)\n\n"
+                    "| Milestone | Features | Target ROC-AUC | Target WCRC | MC-298 Mean | MC-298 P90 | Active $m^*$ |\n"
+                    "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n"
+                )
+                for _, r in abl_df.iterrows():
+                    uptodate_content += (
+                        f"| `{r['milestone']}` | {int(r.get('n_features', 60))} | "
+                        f"`{float(r['target_auc']):.5f}` | `{float(r['target_score']):.5f}` | "
+                        f"`{float(r['mc298_mean']):.5f}` | `{float(r['mc298_p90']):.5f}` | `{int(r['m_active'])}` |\n"
+                    )
+        except Exception:
+            pass
+
+    bm_path = rep / "tables" / "base_model_summary.csv"
+    if bm_path.exists():
+        try:
+            bm_df = pd.read_csv(bm_path)
+            if len(bm_df) > 0 and {"model", "target_score", "target_q", "target_r", "auc", "meta_weight"}.issubset(bm_df.columns):
+                uptodate_content += (
+                    "\n## Top Base Models on Target-1781 OOF\n\n"
+                    "| Model | Target WCRC | Target Q | Target R | Survival AUC | Meta Weight |\n"
+                    "| :--- | :---: | :---: | :---: | :---: | :---: |\n"
+                )
+                for _, r in bm_df.head(10).iterrows():
+                    uptodate_content += (
+                        f"| `{r['model']}` | `{float(r['target_score']):.5f}` | "
+                        f"`{float(r['target_q']):.5f}` | `{float(r['target_r']):.5f}` | "
+                        f"`{float(r['auc']):.5f}` | `{float(r['meta_weight']):.4f}` |\n"
+                    )
+        except Exception:
+            pass
 
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:

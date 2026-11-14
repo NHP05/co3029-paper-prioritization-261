@@ -57,7 +57,7 @@ class TabMOrdinalTrainer:
 
     def __init__(
         self,
-        max_features: int = 384,
+        max_features: int = 64,
         n_bins: int = 32,
         d_embedding: int = 16,
         n_blocks: int = 2,
@@ -295,7 +295,7 @@ class TabICLTrainer:
     def __init__(
         self,
         n_estimators: int = 8,
-        max_features: int = 300,
+        max_features: int = 64,
         checkpoint_version: str = "tabicl-classifier-v2-20260212.ckpt",
         allow_auto_download: Optional[bool] = None,
         random_state: int = 42,
@@ -400,13 +400,26 @@ class TabICLTrainer:
         return _finalize_bundle_results(buffers)
 
 
+def _predict_proba_batched(clf: Any, X: np.ndarray, batch_size: int = 128) -> np.ndarray:
+    """Evaluates predict_proba in small chunks to prevent GPU/RAM OOM on large feature blocks."""
+    n = len(X)
+    if n <= batch_size:
+        return np.asarray(clf.predict_proba(X), dtype=np.float64)
+    parts = [
+        np.asarray(clf.predict_proba(X[start : start + batch_size]), dtype=np.float64)
+        for start in range(0, n, batch_size)
+    ]
+    return np.vstack(parts)
+
+
 class TabPFNTrainer:
     """8-fold TabPFN-2.5 trainer with automatic ModelVersion.V2 ungated & auth fallbacks."""
 
     def __init__(
         self,
         n_estimators: int = 4,
-        max_features: int = 256,
+        max_features: int = 64,
+        predict_batch_size: int = 128,
         ignore_pretraining_limits: bool = True,
         allow_v2_fallback: bool = True,
         random_state: int = 42,
@@ -414,6 +427,7 @@ class TabPFNTrainer:
     ) -> None:
         self.n_estimators = int(n_estimators)
         self.max_features = int(max_features)
+        self.predict_batch_size = int(predict_batch_size)
         self.ignore_pretraining_limits = bool(ignore_pretraining_limits)
         self.allow_v2_fallback = bool(allow_v2_fallback)
         self.random_state = int(random_state)
@@ -459,25 +473,30 @@ class TabPFNTrainer:
 
         buffers = _init_bundle_containers(specs, n_train, n_folds, n_test)
         use_v2 = False
+        HardwareRuntime.reclaim_memory()
 
         for f_idx, fd in enumerate(fold_datasets):
             seed = self.random_state + int(fd.fold)
-            X_tr, X_va, X_te = prepare_fold_matrices(
-                fd.X_train_fold,
+            fm_tr = extract_meta_bool(fd.train_meta, "is_frontmatter", "is_frontmatter_collision")
+            keep = ~fm_tr if int(np.sum(~fm_tr)) >= 20 else np.ones(len(fm_tr), dtype=bool)
+
+            X_tr_clean, X_va, X_te = prepare_fold_matrices(
+                fd.X_train_fold[keep],
                 fd.X_val_fold,
                 fd.X_test_fold_k,
-                y_train=fd.y_train_fold,
+                y_train=np.asarray(fd.y_train_fold, dtype=np.int64)[keep],
                 scale=False,
                 max_features=self.max_features,
             )
-            y_tr = np.asarray(fd.y_train_fold, dtype=np.int64)
+            y_tr = np.asarray(fd.y_train_fold, dtype=np.int64)[keep]
             v_idx = np.asarray(fd.val_idx, dtype=np.int64)
-            is_target_tr = extract_meta_bool(fd.train_meta, "is_target_domain")
+            is_target_tr = extract_meta_bool(fd.train_meta, "is_target_domain")[keep]
             sw_tr = _compute_domain_sample_weights(is_target_tr, w_hist)
             res_idx = resample_indices_for_domain_weight(is_target_tr, w_hist=w_hist, seed=seed)
 
-            X_fit = X_tr[res_idx]
+            X_fit = X_tr_clean[res_idx]
             y_fit = y_tr[res_idx]
+            bs = self.predict_batch_size
 
             # Fit binary + multiclass with automatic v2.5 -> V2 ungated fallback once
             for attempt in range(2):
@@ -485,9 +504,9 @@ class TabPFNTrainer:
                     bin_clf = self._build_classifier(TabPFNClassifier, ModelVersion, use_v2, seed)
                     bin_clf.fit(X_fit, (y_fit >= 2).astype(np.int64))
                     val_c, test_c, val_raw, test_raw = _run_binary_fold_projection(
-                        bin_clf.predict_proba(X_tr)[:, 1],
-                        bin_clf.predict_proba(X_va)[:, 1],
-                        bin_clf.predict_proba(X_te)[:, 1],
+                        _predict_proba_batched(bin_clf, X_tr_clean, bs)[:, 1],
+                        _predict_proba_batched(bin_clf, X_va, bs)[:, 1],
+                        _predict_proba_batched(bin_clf, X_te, bs)[:, 1],
                         y_tr,
                         sw_tr,
                     )
@@ -495,17 +514,19 @@ class TabPFNTrainer:
                     buffers["tabpfn_binary"]["test_cum_per_fold"][f_idx] = test_c
                     buffers["tabpfn_binary"]["oof_raw_score"][v_idx] = val_raw
                     buffers["tabpfn_binary"]["test_raw_score_per_fold"][f_idx] = test_raw
+                    del bin_clf
+                    HardwareRuntime.reclaim_memory()
 
                     mc_clf = self._build_classifier(TabPFNClassifier, ModelVersion, use_v2, seed)
                     mc_clf.fit(X_fit, np.clip(y_fit - 1, 0, 4))
                     classes_ = getattr(mc_clf, "classes_", None)
-                    val_mc_cum = probs5_to_cum4(_align_multiclass_proba(mc_clf.predict_proba(X_va), classes_))
-                    test_mc_cum = probs5_to_cum4(_align_multiclass_proba(mc_clf.predict_proba(X_te), classes_))
+                    val_mc_cum = probs5_to_cum4(_align_multiclass_proba(_predict_proba_batched(mc_clf, X_va, bs), classes_))
+                    test_mc_cum = probs5_to_cum4(_align_multiclass_proba(_predict_proba_batched(mc_clf, X_te, bs), classes_))
                     buffers["tabpfn_multiclass"]["oof_cum"][v_idx] = val_mc_cum
                     buffers["tabpfn_multiclass"]["test_cum_per_fold"][f_idx] = test_mc_cum
                     buffers["tabpfn_multiclass"]["oof_raw_score"][v_idx] = expected_gain_from_cum4(val_mc_cum)
                     buffers["tabpfn_multiclass"]["test_raw_score_per_fold"][f_idx] = expected_gain_from_cum4(test_mc_cum)
-                    del bin_clf, mc_clf
+                    del mc_clf
                     HardwareRuntime.reclaim_memory()
                     break
                 except (TabPFNLicenseError, TabPFNHuggingFaceGatedRepoError, TabPFNError, OSError, RuntimeError) as exc:

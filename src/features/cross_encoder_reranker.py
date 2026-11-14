@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import gc
 import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -35,6 +36,9 @@ from src.features._utils import (
     safe_str,
     sanitize_matrix,
 )
+from src.utils.logger import get_logger
+
+logger = get_logger("Features.CrossEncoderReranker")
 
 ZERANK_REPO = "zeroentropy/zerank-2-reranker"
 QWEN3_RERANK_REPO = "Qwen/Qwen3-Reranker-4B"
@@ -87,8 +91,8 @@ def resolve_pair_cache_path(cache_dir: str | Path) -> Path:
     return p / "rerank_pair_cache.parquet"
 
 
-def format_rerank_paper_text(row: Dict[str, Any] | pd.Series, max_abs_chars: int = 1200) -> str:
-    """Formats concise candidate/anchor text cleanly within 1024-token budget."""
+def format_rerank_paper_text(row: Dict[str, Any] | pd.Series, max_abs_chars: int = 800) -> str:
+    """Formats concise candidate/anchor text cleanly within 768-token pair budget."""
     title = safe_str(row.get("title", ""))
     venue = safe_str(row.get("venue", "")).upper()
     year = safe_str(row.get("year", ""))
@@ -148,6 +152,87 @@ def _select_topk_anchors(
     return out_idx, out_sim
 
 
+def _select_prioritized_positive_anchors(
+    cand_emb: np.ndarray,
+    cand_ids: np.ndarray,
+    cand_groups: np.ndarray,
+    pool_emb: np.ndarray,
+    pool_global_idx: np.ndarray,
+    pool_ids: np.ndarray,
+    pool_groups: np.ndarray,
+    pool_labels: np.ndarray,
+    top_k: int = 5,
+    exclude_self_group: bool = False,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Selects Top-k positive anchors, prioritizing elite (y >= 4) before backfilling with regular (2 <= y < 4)."""
+    n_cand = len(cand_emb)
+    out_idx = np.full((n_cand, top_k), -1, dtype=np.int64)
+    out_sim = np.zeros((n_cand, top_k), dtype=np.float32)
+
+    if n_cand == 0 or len(pool_global_idx) == 0:
+        return out_idx, out_sim
+
+    elite_mask = pool_labels >= 4.0
+    reg_mask = (pool_labels >= 2.0) & (pool_labels < 4.0)
+
+    # 1. Elite anchors (y >= 4)
+    if np.any(elite_mask):
+        e_idx, e_sim = _select_topk_anchors(
+            cand_emb=cand_emb,
+            cand_ids=cand_ids,
+            cand_groups=cand_groups,
+            pool_emb=pool_emb[elite_mask],
+            pool_global_idx=pool_global_idx[elite_mask],
+            pool_ids=pool_ids[elite_mask],
+            pool_groups=pool_groups[elite_mask],
+            top_k=top_k,
+            exclude_self_group=exclude_self_group,
+        )
+    else:
+        e_idx = np.full((n_cand, top_k), -1, dtype=np.int64)
+        e_sim = np.zeros((n_cand, top_k), dtype=np.float32)
+
+    # 2. Regular positive anchors (2 <= y < 4) for backfill
+    if np.any(reg_mask):
+        r_idx, r_sim = _select_topk_anchors(
+            cand_emb=cand_emb,
+            cand_ids=cand_ids,
+            cand_groups=cand_groups,
+            pool_emb=pool_emb[reg_mask],
+            pool_global_idx=pool_global_idx[reg_mask],
+            pool_ids=pool_ids[reg_mask],
+            pool_groups=pool_groups[reg_mask],
+            top_k=top_k,
+            exclude_self_group=exclude_self_group,
+        )
+    else:
+        r_idx = np.full((n_cand, top_k), -1, dtype=np.int64)
+        r_sim = np.zeros((n_cand, top_k), dtype=np.float32)
+
+    # 3. Fill elite slots first, backfill remaining slots from regular
+    for i in range(n_cand):
+        chosen: List[int] = []
+        sims: List[float] = []
+        for j in range(top_k):
+            g = int(e_idx[i, j])
+            if g >= 0:
+                chosen.append(g)
+                sims.append(float(e_sim[i, j]))
+        if len(chosen) < top_k:
+            for j in range(top_k):
+                g = int(r_idx[i, j])
+                if g >= 0 and g not in chosen:
+                    chosen.append(g)
+                    sims.append(float(r_sim[i, j]))
+                    if len(chosen) == top_k:
+                        break
+        for j in range(len(chosen)):
+            out_idx[i, j] = chosen[j]
+            out_sim[i, j] = sims[j]
+
+    return out_idx, out_sim
+
+
 def _release_torch_memory(*objs: Any) -> None:
     for obj in objs:
         del obj
@@ -156,7 +241,10 @@ def _release_torch_memory(*objs: Any) -> None:
         import torch
 
         if torch.cuda.is_available():
+            torch.cuda.synchronize()
             torch.cuda.empty_cache()
+            if hasattr(torch.cuda, "ipc_collect"):
+                torch.cuda.ipc_collect()
     except Exception:
         pass
 
@@ -167,20 +255,26 @@ def reranker_feature_names() -> List[str]:
     for prefix in ("ce_z2", "ce_q3", "ce_fused"):
         names.extend([
             f"{prefix}_pos_mean",
+            f"{prefix}_pos_top3_mean",
             f"{prefix}_pos_max",
             f"{prefix}_neg_mean",
+            f"{prefix}_neg_top3_mean",
             f"{prefix}_neg_max",
             f"{prefix}_margin",
+            f"{prefix}_top3_margin",
             f"{prefix}_max_margin",
             f"{prefix}_sim_weighted_grade",
         ])
     for prefix in ("ce_z2_logit", "ce_q3_margin"):
         names.extend([
             f"{prefix}_pos_mean",
+            f"{prefix}_pos_top3_mean",
             f"{prefix}_pos_max",
             f"{prefix}_neg_mean",
+            f"{prefix}_neg_top3_mean",
             f"{prefix}_neg_max",
             f"{prefix}_margin",
+            f"{prefix}_top3_margin",
             f"{prefix}_max_margin",
         ])
     names.extend([
@@ -188,6 +282,22 @@ def reranker_feature_names() -> List[str]:
         "ce_anchor_neg_sim_mean",
         "ce_anchor_sim_margin",
         "ce_model_disagree_pos",
+    ])
+    # Canonical PROJECT.md Interface Contract & ORIGINAL_REQUEST aliases
+    names.extend([
+        "ce_pos_max",
+        "ce_pos_top3_mean",
+        "ce_neg_max",
+        "ce_neg_top3_mean",
+        "ce_margin",
+        "ce_sim_weighted_grade",
+        "rerank_pos_max",
+        "rerank_pos_top3_mean",
+        "rerank_neg_max",
+        "rerank_neg_top3_mean",
+        "rerank_margin",
+        "rerank_sim_weighted_grade",
+        "rerank_weighted_labels",
     ])
     return names
 
@@ -200,7 +310,7 @@ class CrossEncoderReranker:
         cache_dir: str | Path = "artifacts",
         top_pos: int = 5,
         top_neg: int = 5,
-        max_length: int = 1024,
+        max_length: int = 768,
         batch_size: int = 16,
         device: Optional[str] = None,
     ) -> None:
@@ -252,9 +362,9 @@ class CrossEncoderReranker:
                 neg_pool = valid_tr[labels[valid_tr] < 2.0]
 
             # Train_Fold_k (strict self + group_id exclusion)
-            tr_p_idx, tr_p_sim = _select_topk_anchors(
+            tr_p_idx, tr_p_sim = _select_prioritized_positive_anchors(
                 tr_emb[tr_idx], train_ids[tr_idx], group_ids[tr_idx],
-                tr_emb[pos_pool], pos_pool, train_ids[pos_pool], group_ids[pos_pool],
+                tr_emb[pos_pool], pos_pool, train_ids[pos_pool], group_ids[pos_pool], labels[pos_pool],
                 top_k=top_pos, exclude_self_group=True,
             )
             tr_n_idx, tr_n_sim = _select_topk_anchors(
@@ -264,9 +374,9 @@ class CrossEncoderReranker:
             )
 
             # Val_Fold_k (pool strictly Train_Fold_k)
-            va_p_idx, va_p_sim = _select_topk_anchors(
+            va_p_idx, va_p_sim = _select_prioritized_positive_anchors(
                 tr_emb[va_idx], train_ids[va_idx], group_ids[va_idx],
-                tr_emb[pos_pool], pos_pool, train_ids[pos_pool], group_ids[pos_pool],
+                tr_emb[pos_pool], pos_pool, train_ids[pos_pool], group_ids[pos_pool], labels[pos_pool],
                 top_k=top_pos, exclude_self_group=False,
             )
             va_n_idx, va_n_sim = _select_topk_anchors(
@@ -276,9 +386,9 @@ class CrossEncoderReranker:
             )
 
             # Test_Fold_k (pool strictly Train_Fold_k -> 7/8 parity with Val)
-            te_p_idx, te_p_sim = _select_topk_anchors(
+            te_p_idx, te_p_sim = _select_prioritized_positive_anchors(
                 te_emb, te_ids, te_groups,
-                tr_emb[pos_pool], pos_pool, train_ids[pos_pool], group_ids[pos_pool],
+                tr_emb[pos_pool], pos_pool, train_ids[pos_pool], group_ids[pos_pool], labels[pos_pool],
                 top_k=top_pos, exclude_self_group=False,
             )
             te_n_idx, te_n_sim = _select_topk_anchors(
@@ -345,6 +455,10 @@ class CrossEncoderReranker:
 
         dev = torch.device(self.device) if self.device else torch.device("cuda" if torch.cuda.is_available() else "cpu")
         if dev.type == "cuda":
+            try:
+                torch.backends.cuda.matmul.allow_tf32 = True
+            except Exception:
+                pass
             dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
         else:
             dtype = torch.float32
@@ -384,6 +498,8 @@ class CrossEncoderReranker:
         true_id: int,
         false_id: Optional[int],
         device: Any,
+        pair_keys: Optional[Sequence[Tuple[str, int, int]]] = None,
+        ckpt_path: Optional[Path] = None,
     ) -> Tuple[np.ndarray, np.ndarray]:
         """Scores left-padded prompts using exact last-token vocab logits with length sorting."""
         import torch
@@ -394,11 +510,47 @@ class CrossEncoderReranker:
         if n == 0:
             return true_logits, false_logits
 
-        order = sorted(range(n), key=lambda i: len(prompts[i]), reverse=True)
+        done_mask = np.zeros(n, dtype=bool)
+        if ckpt_path is not None and pair_keys is not None and ckpt_path.exists():
+            try:
+                ck = pd.read_parquet(ckpt_path)
+                if len(ck) == n:
+                    ck_keys = list(zip(ck["cand_split"].astype(str), ck["cand_id"].astype(int), ck["anchor_id"].astype(int)))
+                    if ck_keys == list(pair_keys):
+                        done_mask = ck["scored"].to_numpy(dtype=bool)
+                        true_logits = ck["true_logit"].to_numpy(dtype=np.float32).copy()
+                        false_logits = ck["false_logit"].to_numpy(dtype=np.float32).copy()
+                        logger.info(f"Resumed {int(done_mask.sum())}/{n} scored pairs from {ckpt_path}")
+            except Exception as exc:
+                logger.warning(f"Ignoring invalid partial checkpoint {ckpt_path}: {exc}")
+
+        pending = [i for i in range(n) if not done_mask[i]]
+        if not pending:
+            return true_logits, false_logits
+
+        order = sorted(pending, key=lambda i: len(prompts[i]), reverse=True)
+        n_pending = len(order)
         pos = 0
         cur_bs = max(1, int(self.batch_size))
+        t_start = time.time()
+        last_ckpt_pos = 0
 
-        while pos < n:
+        def _flush_ckpt() -> None:
+            if ckpt_path is None or pair_keys is None:
+                return
+            ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = ckpt_path.with_suffix(".parquet.tmp")
+            pd.DataFrame({
+                "cand_split": [k[0] for k in pair_keys],
+                "cand_id": np.array([k[1] for k in pair_keys], dtype=np.int64),
+                "anchor_id": np.array([k[2] for k in pair_keys], dtype=np.int64),
+                "scored": done_mask,
+                "true_logit": true_logits.astype(np.float32),
+                "false_logit": false_logits.astype(np.float32),
+            }).to_parquet(tmp, index=False)
+            os.replace(tmp, ckpt_path)
+
+        while pos < n_pending:
             idx_chunk = order[pos : pos + cur_bs]
             batch_prompts = [prompts[i] for i in idx_chunk]
             encoded = tokenizer(
@@ -422,18 +574,37 @@ class CrossEncoderReranker:
                         f_vec = last_logits[:, false_id].cpu().numpy().astype(np.float32)
                     else:
                         f_vec = np.zeros_like(t_vec, dtype=np.float32)
+                    del out, last_logits
             except RuntimeError as exc:
                 if "out of memory" in str(exc).lower() and cur_bs > 1:
                     del encoded
-                    if device.type == "cuda":
-                        torch.cuda.empty_cache()
+                    _release_torch_memory()
                     cur_bs = max(1, cur_bs // 2)
+                    logger.warning(f"CUDA OOM at bs={len(idx_chunk)}; stepping down to cur_bs={cur_bs}")
                     continue
                 raise
+            finally:
+                if "encoded" in locals():
+                    del encoded
 
             true_logits[idx_chunk] = t_vec
             false_logits[idx_chunk] = f_vec
+            done_mask[idx_chunk] = True
+            prev_pos = pos
             pos += len(idx_chunk)
+
+            if (prev_pos // 1024) < (pos // 1024) or pos == n_pending:
+                elapsed = max(1e-3, time.time() - t_start)
+                rate = pos / elapsed
+                eta = (n_pending - pos) / max(1e-3, rate)
+                total_done = int(done_mask.sum())
+                logger.info(
+                    f"Cross-encoder scored {total_done}/{n} pairs ({100.0 * total_done / n:.1f}%) "
+                    f"| {rate:.1f} pairs/s | ETA {eta / 60.0:.1f}m"
+                )
+            if ckpt_path is not None and (pos - last_ckpt_pos >= 8192 or pos == n_pending):
+                _flush_ckpt()
+                last_ckpt_pos = pos
 
         return true_logits, false_logits
 
@@ -476,22 +647,15 @@ class CrossEncoderReranker:
                 )
         return prompts
 
-    def _score_pairs_gpu(
+    def _score_zerank2_model(
         self,
         pair_keys: Sequence[Tuple[str, int, int]],
-        train_texts: Dict[int, str],
-        test_texts: Dict[int, str],
-    ) -> pd.DataFrame:
-        """Scores deduplicated pairs sequentially with zerank-2 and Qwen3-Reranker-4B."""
-        device, dtype = self._resolve_device_and_dtype()
-
-        text_pairs: List[Tuple[str, str]] = []
-        for split, cid, aid in pair_keys:
-            cand_txt = train_texts[cid] if split == "train" else test_texts[cid]
-            anc_txt = train_texts[aid]
-            text_pairs.append((cand_txt, anc_txt))
-
-        # 1. zeroentropy/zerank-2-reranker
+        text_pairs: Sequence[Tuple[str, str]],
+        dtype: Any,
+        device: Any,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """Isolated scope for loading, scoring, and unloading zerank-2-reranker."""
+        logger.info(f"Scoring {len(text_pairs)} pairs with {ZERANK_REPO} (bs={self.batch_size}, max_len={self.max_length})...")
         z_tok, z_model = self._load_causal_reranker(ZERANK_REPO, dtype=dtype, device=device)
         try:
             z_prompts = self._build_zerank_prompts(z_tok, text_pairs)
@@ -502,13 +666,27 @@ class CrossEncoderReranker:
                 true_id=ZERANK_TRUE_TOKEN_ID,
                 false_id=None,
                 device=device,
+                pair_keys=pair_keys,
+                ckpt_path=None,
             )
             # Matches zeroentropy/zerank-2 scaling: sigmoid(logit / 5.0)
             z_prob = (1.0 / (1.0 + np.exp(-np.clip(z_raw / 5.0, -30.0, 30.0)))).astype(np.float32)
+            return z_raw.astype(np.float32), z_prob
         finally:
-            _release_torch_memory(z_model, z_tok)
+            z_model = None
+            z_tok = None
+            _release_torch_memory()
 
-        # 2. Qwen/Qwen3-Reranker-4B
+    def _score_qwen3_model(
+        self,
+        pair_keys: Sequence[Tuple[str, int, int]],
+        text_pairs: Sequence[Tuple[str, str]],
+        dtype: Any,
+        device: Any,
+        q3_ckpt: Path,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """Isolated scope for loading, scoring, and unloading Qwen3-Reranker-4B."""
+        logger.info(f"Scoring {len(text_pairs)} pairs with {QWEN3_RERANK_REPO} (bs={self.batch_size}, max_len={self.max_length})...")
         q_tok, q_model = self._load_causal_reranker(QWEN3_RERANK_REPO, dtype=dtype, device=device)
         try:
             yes_id = q_tok.convert_tokens_to_ids("yes")
@@ -525,12 +703,75 @@ class CrossEncoderReranker:
                 true_id=yes_id,
                 false_id=no_id,
                 device=device,
+                pair_keys=pair_keys,
+                ckpt_path=q3_ckpt,
             )
             # Exact log-prob margin & 2-class softmax probability P(yes | yes, no)
             q_margin = (q_yes - q_no).astype(np.float32)
             q_prob = (1.0 / (1.0 + np.exp(-np.clip(q_margin, -30.0, 30.0)))).astype(np.float32)
+            return q_margin, q_prob
         finally:
-            _release_torch_memory(q_model, q_tok)
+            q_model = None
+            q_tok = None
+            _release_torch_memory()
+
+    def _score_pairs_gpu(
+        self,
+        pair_keys: Sequence[Tuple[str, int, int]],
+        train_texts: Dict[int, str],
+        test_texts: Dict[int, str],
+    ) -> pd.DataFrame:
+        """Scores deduplicated pairs sequentially with zerank-2 and Qwen3-Reranker-4B."""
+        device, dtype = self._resolve_device_and_dtype()
+
+        text_pairs: List[Tuple[str, str]] = []
+        for split, cid, aid in pair_keys:
+            cand_txt = train_texts[cid] if split == "train" else test_texts[cid]
+            anc_txt = train_texts[aid]
+            text_pairs.append((cand_txt, anc_txt))
+
+        z2_ckpt = self.pair_cache_path.with_suffix(".z2_tmp.parquet")
+        z_raw: Optional[np.ndarray] = None
+        z_prob: Optional[np.ndarray] = None
+        if z2_ckpt.exists():
+            try:
+                ck = pd.read_parquet(z2_ckpt)
+                if len(ck) == len(pair_keys):
+                    ck_keys = list(zip(ck["cand_split"].astype(str), ck["cand_id"].astype(int), ck["anchor_id"].astype(int)))
+                    if ck_keys == list(pair_keys):
+                        z_raw = ck["zerank2_logit"].to_numpy(dtype=np.float32)
+                        z_prob = ck["zerank2_prob"].to_numpy(dtype=np.float32)
+                        logger.info(f"Resumed zerank-2 scores ({len(z_raw)} pairs) from {z2_ckpt}")
+            except Exception as exc:
+                logger.warning(f"Ignoring invalid zerank-2 checkpoint {z2_ckpt}: {exc}")
+
+        # 1. zeroentropy/zerank-2-reranker (isolated helper guarantees 100% VRAM reclamation)
+        if z_raw is None or z_prob is None:
+            z_raw, z_prob = self._score_zerank2_model(pair_keys, text_pairs, dtype=dtype, device=device)
+            _release_torch_memory()
+
+            z2_ckpt.parent.mkdir(parents=True, exist_ok=True)
+            z2_tmp = z2_ckpt.with_suffix(".parquet.tmp")
+            pd.DataFrame({
+                "cand_split": [k[0] for k in pair_keys],
+                "cand_id": np.array([k[1] for k in pair_keys], dtype=np.int64),
+                "anchor_id": np.array([k[2] for k in pair_keys], dtype=np.int64),
+                "zerank2_logit": z_raw.astype(np.float32),
+                "zerank2_prob": z_prob.astype(np.float32),
+            }).to_parquet(z2_tmp, index=False)
+            os.replace(z2_tmp, z2_ckpt)
+            logger.info(f"Checkpointed zerank-2 pair scores -> {z2_ckpt}")
+
+        # 2. Qwen/Qwen3-Reranker-4B (isolated scope + periodic checkpoint)
+        q3_ckpt = self.pair_cache_path.with_suffix(".q3_tmp.parquet")
+        q_margin, q_prob = self._score_qwen3_model(
+            pair_keys,
+            text_pairs,
+            dtype=dtype,
+            device=device,
+            q3_ckpt=q3_ckpt,
+        )
+        _release_torch_memory()
 
         return pd.DataFrame({
             "cand_split": [k[0] for k in pair_keys],
@@ -607,6 +848,12 @@ class CrossEncoderReranker:
             tmp_pq = self.pair_cache_path.with_suffix(".parquet.tmp")
             merged.to_parquet(tmp_pq, index=False)
             os.replace(tmp_pq, self.pair_cache_path)
+            z2_ckpt = self.pair_cache_path.with_suffix(".z2_tmp.parquet")
+            if z2_ckpt.exists():
+                z2_ckpt.unlink()
+            q3_ckpt = self.pair_cache_path.with_suffix(".q3_tmp.parquet")
+            if q3_ckpt.exists():
+                q3_ckpt.unlink()
 
         return pair_map
 
@@ -679,8 +926,10 @@ class CrossEncoderReranker:
 
             def _prob_block(p_vals: List[float], n_vals: List[float]) -> List[float]:
                 pm = float(np.mean(p_vals)) if p_vals else 0.5
+                p_top3 = float(np.mean(sorted(p_vals, reverse=True)[:3])) if p_vals else 0.5
                 px = float(np.max(p_vals)) if p_vals else 0.5
                 nm = float(np.mean(n_vals)) if n_vals else 0.5
+                n_top3 = float(np.mean(sorted(n_vals, reverse=True)[:3])) if n_vals else 0.5
                 nx = float(np.max(n_vals)) if n_vals else 0.5
 
                 all_lbls = p_lbls + n_lbls
@@ -693,19 +942,22 @@ class CrossEncoderReranker:
                     sw_grade = float(np.dot(all_lbls, all_w) / w_sum)
                 else:
                     sw_grade = prior_grade
-                return [pm, px, nm, nx, pm - nm, px - nx, sw_grade]
+                return [pm, p_top3, px, nm, n_top3, nx, pm - nm, p_top3 - n_top3, px - nx, sw_grade]
 
             def _logit_block(p_vals: List[float], n_vals: List[float]) -> List[float]:
                 pm = float(np.mean(p_vals)) if p_vals else 0.0
+                p_top3 = float(np.mean(sorted(p_vals, reverse=True)[:3])) if p_vals else 0.0
                 px = float(np.max(p_vals)) if p_vals else 0.0
                 nm = float(np.mean(n_vals)) if n_vals else 0.0
+                n_top3 = float(np.mean(sorted(n_vals, reverse=True)[:3])) if n_vals else 0.0
                 nx = float(np.max(n_vals)) if n_vals else 0.0
-                return [pm, px, nm, nx, pm - nm, px - nx]
+                return [pm, p_top3, px, nm, n_top3, nx, pm - nm, p_top3 - n_top3, px - nx]
 
             vec: List[float] = []
             vec.extend(_prob_block(p_z2_p, n_z2_p))
             vec.extend(_prob_block(p_q3_p, n_q3_p))
-            vec.extend(_prob_block(p_fus_p, n_fus_p))
+            fused_block = _prob_block(p_fus_p, n_fus_p)
+            vec.extend(fused_block)
             vec.extend(_logit_block(p_z2_l, n_z2_l))
             vec.extend(_logit_block(p_q3_m, n_q3_m))
 
@@ -713,6 +965,30 @@ class CrossEncoderReranker:
             neg_sim_mean = float(np.mean(n_sims)) if n_sims else 0.0
             disagree = abs((float(np.mean(p_z2_p)) if p_z2_p else 0.5) - (float(np.mean(p_q3_p)) if p_q3_p else 0.5))
             vec.extend([pos_sim_mean, neg_sim_mean, pos_sim_mean - neg_sim_mean, disagree])
+
+            # Canonical PROJECT.md Interface Contract & ORIGINAL_REQUEST aliases (from fused reranker evaluation)
+            ce_pos_top3_mean = fused_block[1]
+            ce_pos_max = fused_block[2]
+            ce_neg_top3_mean = fused_block[4]
+            ce_neg_max = fused_block[5]
+            ce_margin = ce_pos_max - ce_neg_max
+            ce_sim_weighted_grade = fused_block[9]
+
+            vec.extend([
+                ce_pos_max,
+                ce_pos_top3_mean,
+                ce_neg_max,
+                ce_neg_top3_mean,
+                ce_margin,
+                ce_sim_weighted_grade,
+                ce_pos_max,              # rerank_pos_max
+                ce_pos_top3_mean,         # rerank_pos_top3_mean
+                ce_neg_max,              # rerank_neg_max
+                ce_neg_top3_mean,         # rerank_neg_top3_mean
+                ce_margin,               # rerank_margin
+                ce_sim_weighted_grade,   # rerank_sim_weighted_grade
+                ce_sim_weighted_grade,   # rerank_weighted_labels
+            ])
             out[i] = vec
 
         return sanitize_matrix(out)
