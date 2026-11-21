@@ -1,2 +1,0 @@
-valid,rows,columns,zero_count,zero_rate,recommended_count,unique_positive_priorities,min_positive_priority,max_positive_priority
-True,596,"['id', 'priority']",238,0.3993,358,358,1.0,10.000001

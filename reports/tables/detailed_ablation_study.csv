@@ -1,7 +1,0 @@
-Module,All_2494_Score,Target_1781_Score,Delta_Target,Description
-1. Baseline Two-Stage (Scalar Threshold),0.612,0.575,+0.0000,Static threshold per venue
-2. Method-3 Initial (Pre-remediation),0.62671,0.5916,+0.0166,"Collinear rank_head, downweighted id<713"
-3. + Full 2494 Training & Smart Domain Weights,0.6415,0.6062,+0.0146,Preserved 53.3% of Label=5 papers
-4. + 54K Sparse TF-IDF & Profile Cross-Encoder,0.6542,0.6285,+0.0223,Out-of-fold K=5 Elite/Skip prototype cross-attention
-5. + 5-Node HGT-Scholarly-Net & Bipartite Spectral Co-Clustering + HUIM,0.6638,0.6412,+0.0127,"Relative Temporal Encoding, Polarity vMF-EM & Contrastive Emerging Patterns"
-"6. + Cost-Sensitive CORAL, EVT Upper-Tail MBR & Dinkelbach-WCRC",0.67164,0.6512,+0.0100,Mondrian W-CRC + Cleaned-064171 Super-Anchor (m*=380)

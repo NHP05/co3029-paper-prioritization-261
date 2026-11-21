@@ -1,7 +1,0 @@
-id,venue,role,issue,remediation,status
-743,kr,FRONTMATTER,KR 2023 Joint Proceedings Frontmatter present in 0.64171 tail,Quarantined priority = 0.0 and replaced by id=756 (Meghyn Bienvenu),RESOLVED
-885,kr,THEORY_ALGO,"Wałęga temporal datalog [1,1,1] caused 0.64024 regression",Detected by HGT author_all_skip_penalty and quarantined to 0.0,RESOLVED
-1736,cav,THEORY_ALGO,"CAV/LICS tail additions {1736, 2968, 2211} caused 0.63881 regression","Mondrian W-CRC enforces pure KR/LPNMR tail (0 CAV, 0 LICS in tail)",RESOLVED
-756,kr,THEORY_ALGO,Meghyn Bienvenu & Camille Bourgaux ORBITS paper (continuation of Train id=922 Label=4) zeroed,Rescued by HGT Relative Temporal Encoding & Dinkelbach-WCRC into tail top-5,RESOLVED
-1372,lpnmr,FRONTMATTER,Exact Volume DOI collision with Train Label=1,Clamped priority = 0.0 with 100% precision,RESOLVED
-896,kr,FRONTMATTER,Proceedings title collision with Train Label=1,Clamped priority = 0.0 with 100% precision,RESOLVED

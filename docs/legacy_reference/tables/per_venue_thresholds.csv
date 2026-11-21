@@ -1,6 +1,0 @@
-venue,train_count,train_skip_rate_y_eq_1,train_read_rate_y_ge_2,optimal_tau_v,oof_zero_rate,test_count,test_zero_count,test_zero_rate
-cav,657,0.4566,0.5434,0.4284,0.5388,221,101,0.457
-lics,604,0.4768,0.5232,0.4821,0.6755,187,89,0.4759
-kr,661,0.2678,0.7322,0.3615,0.1256,151,41,0.2715
-lpnmr,116,0.181,0.819,0.3546,0.0948,37,7,0.1892
-iclp,456,0.2566,0.7434,0.4435,0.1996,0,0,0.0
