@@ -1,0 +1,701 @@
+"""Bayes-optimal priority post-processing (Theorems 1, 2, and 3)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Sequence
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import minimize, minimize_scalar
+from scipy.special import expit, logit
+
+from src.optimization.metrics import exact_competition_metric, simulate_kaggle_298_splits
+
+_GAINS = np.array([0.0, 0.25, 0.50, 0.75, 1.0], dtype=np.float64)
+_GAMMA_GRID = (0.05, 0.15, 0.30, 0.50, 0.75, 1.0, 1.5, 2.5, 4.0)
+
+
+def _apply_temperature(probs: np.ndarray, temperature: float) -> np.ndarray:
+    """Apply logit temperature scaling to calibrated/uncalibrated 5-class probabilities."""
+    p_clip = np.clip(probs, 1e-12, 1.0)
+    if abs(temperature - 1.0) < 1e-9:
+        return p_clip / np.sum(p_clip, axis=1, keepdims=True)
+    logits = np.log(p_clip) / float(temperature)
+    logits -= np.max(logits, axis=1, keepdims=True)
+    exp_l = np.exp(logits)
+    return exp_l / np.sum(exp_l, axis=1, keepdims=True)
+
+
+class OptimalPriorityPostProcessor:
+    """Metric-optimal selector and ranker for the reading-priority harmonic mean.
+
+    Implements:
+    - Temperature calibration on OOF probabilities (`fit_temperature`).
+    - Theorem 1: Ranking any selected subset in descending expected gain ``mu``.
+    - Theorem 2: Grid search over linear utility ``U = mu + gamma * p`` followed by
+      exact vectorized 1-flip Coordinate Ascent refinement.
+    - Theorem 3: Split-size scaling ``scale = min(1.0, target_eval_n / N)`` for
+      expected rank positions when predicting on ``N != target_eval_n`` rows.
+    """
+
+    def __init__(self, target_eval_n: int = 298, decoupled: bool = True) -> None:
+        self.target_eval_n = int(target_eval_n)
+        self.decoupled = bool(decoupled)
+        self.temperature_: float = 1.0
+        self.temperature_probs_: float = 1.0
+        self.platt_a_p_: float = 1.0
+        self.platt_b_p_: float = 0.0
+        self.affine_a_mu_: float = 1.0
+        self.affine_b_mu_: float = 0.0
+        self.has_p_calibration_: bool = False
+        self.has_mu_calibration_: bool = False
+
+    def fit_temperature(
+        self,
+        oof_probs_ge713: np.ndarray,
+        y_true_ge713: np.ndarray,
+    ) -> "OptimalPriorityPostProcessor":
+        """Fit scalar temperature minimizing multinomial NLL on OOF probabilities."""
+        probs = np.clip(np.asarray(oof_probs_ge713, dtype=np.float64), 1e-12, 1.0)
+        y_idx = np.asarray(y_true_ge713, dtype=np.int64) - 1
+        if probs.ndim != 2 or probs.shape[1] != 5:
+            raise ValueError(f"Expected probs shape (N, 5), got {probs.shape}.")
+        if np.any((y_idx < 0) | (y_idx > 4)):
+            raise ValueError("y_true_ge713 labels must be in {1, 2, 3, 4, 5}.")
+
+        log_p = np.log(probs)
+        row_idx = np.arange(len(y_idx))
+
+        def _nll(temp: float) -> float:
+            scaled = log_p / temp
+            scaled -= np.max(scaled, axis=1, keepdims=True)
+            exp_s = np.exp(scaled)
+            p_t = exp_s / np.sum(exp_s, axis=1, keepdims=True)
+            chosen = np.clip(p_t[row_idx, y_idx], 1e-12, 1.0)
+            return float(-np.mean(np.log(chosen)))
+
+        res = minimize_scalar(_nll, bounds=(0.25, 4.0), method="bounded")
+        self.temperature_ = float(res.x)
+        self.temperature_probs_ = self.temperature_
+        return self
+
+    def fit_calibration(
+        self,
+        oof_probs_ge713: np.ndarray,
+        y_true_ge713: np.ndarray,
+        p_worth_override: np.ndarray | None = None,
+        mu_gain_override: np.ndarray | None = None,
+    ) -> "OptimalPriorityPostProcessor":
+        """Fit 5-class temperature plus optional Platt scaling for p_worth and affine scaling for mu_gain."""
+        self.fit_temperature(oof_probs_ge713, y_true_ge713)
+        self.temperature_probs_ = self.temperature_
+
+        y_arr = np.asarray(y_true_ge713, dtype=np.int64)
+        n_rows = len(y_arr)
+
+        if p_worth_override is not None:
+            p_ovr = np.clip(np.asarray(p_worth_override, dtype=np.float64), 1e-6, 1.0 - 1e-6)
+            if p_ovr.shape != (n_rows,):
+                raise ValueError(
+                    f"p_worth_override shape {p_ovr.shape} does not match y_true length {n_rows}."
+                )
+            y_worth = (y_arr > 1).astype(np.float64)
+            z = logit(p_ovr)
+
+            def _platt_obj(params: np.ndarray) -> tuple[float, np.ndarray]:
+                a, b = float(params[0]), float(params[1])
+                s = a * z + b
+                loss = float(np.mean(np.logaddexp(0.0, s) - y_worth * s))
+                reg = 1e-3 * ((a - 1.0) ** 2 + b ** 2)
+                p_hat = expit(s)
+                diff = p_hat - y_worth
+                grad_a = float(np.mean(diff * z)) + 2e-3 * (a - 1.0)
+                grad_b = float(np.mean(diff)) + 2e-3 * b
+                return loss + reg, np.array([grad_a, grad_b], dtype=np.float64)
+
+            res_p = minimize(
+                _platt_obj,
+                x0=np.array([1.0, 0.0], dtype=np.float64),
+                jac=True,
+                method="L-BFGS-B",
+                bounds=[(0.15, 6.0), (-3.0, 3.0)],
+            )
+            self.platt_a_p_ = float(res_p.x[0])
+            self.platt_b_p_ = float(res_p.x[1])
+            self.has_p_calibration_ = True
+        else:
+            self.platt_a_p_ = 1.0
+            self.platt_b_p_ = 0.0
+            self.has_p_calibration_ = False
+
+        if mu_gain_override is not None:
+            mu_ovr = np.clip(np.asarray(mu_gain_override, dtype=np.float64), 0.0, 1.0)
+            if mu_ovr.shape != (n_rows,):
+                raise ValueError(
+                    f"mu_gain_override shape {mu_ovr.shape} does not match y_true length {n_rows}."
+                )
+            g_true = (y_arr.astype(np.float64) - 1.0) / 4.0
+
+            def _affine_obj(params: np.ndarray) -> float:
+                a, b = float(params[0]), float(params[1])
+                mu_cal = np.clip(a * mu_ovr + b, 0.0, 1.0)
+                mse = float(np.mean((mu_cal - g_true) ** 2))
+                reg = 1e-3 * ((a - 1.0) ** 2 + b ** 2)
+                return mse + reg
+
+            res_mu = minimize(
+                _affine_obj,
+                x0=np.array([1.0, 0.0], dtype=np.float64),
+                method="L-BFGS-B",
+                bounds=[(0.25, 3.0), (-0.5, 0.5)],
+            )
+            self.affine_a_mu_ = float(res_mu.x[0])
+            self.affine_b_mu_ = float(res_mu.x[1])
+            self.has_mu_calibration_ = True
+        else:
+            self.affine_a_mu_ = 1.0
+            self.affine_b_mu_ = 0.0
+            self.has_mu_calibration_ = False
+
+        return self
+
+    def calibrate_p_worth(self, p_worth_override: np.ndarray) -> np.ndarray:
+        """Apply fitted Platt scaling, or logit-temperature fallback if only temperature is fitted."""
+        p_clip = np.clip(np.asarray(p_worth_override, dtype=np.float64), 1e-6, 1.0 - 1e-6)
+        if self.has_p_calibration_:
+            return np.asarray(
+                expit(self.platt_a_p_ * logit(p_clip) + self.platt_b_p_),
+                dtype=np.float64,
+            )
+        temp = max(float(self.temperature_), 1e-6)
+        return np.asarray(expit(logit(p_clip) / temp), dtype=np.float64)
+
+    def calibrate_mu_gain(self, mu_gain_override: np.ndarray) -> np.ndarray:
+        """Apply fitted positive-slope affine scaling (or clip to [0, 1] if unfitted)."""
+        mu_ovr = np.clip(np.asarray(mu_gain_override, dtype=np.float64), 0.0, 1.0)
+        if self.has_mu_calibration_:
+            return np.clip(self.affine_a_mu_ * mu_ovr + self.affine_b_mu_, 0.0, 1.0)
+        return mu_ovr
+
+    def _expected_score(
+        self,
+        sel: np.ndarray,
+        mu_sorted: np.ndarray,
+        p_sorted: np.ndarray,
+        w_all: np.ndarray,
+        w_cumsum: np.ndarray,
+        total_p: float,
+    ) -> float:
+        """Compute expected harmonic mean score for boolean mask ``sel`` in mu-desc order."""
+        m = int(np.sum(sel))
+        if m == 0 or total_p <= 0.0:
+            return 0.0
+        sum_p = float(np.sum(p_sorted[sel]))
+        if sum_p <= 0.0:
+            return 0.0
+        q_hat = float(np.dot(w_all[:m], mu_sorted[sel]) / w_cumsum[m - 1])
+        r_hat = sum_p / total_p
+        denom = q_hat + r_hat
+        return float((2.0 * q_hat * r_hat) / denom) if denom > 0.0 else 0.0
+
+    def _coordinate_ascent_refine(
+        self,
+        sel: np.ndarray,
+        mu_sorted: np.ndarray,
+        p_sorted: np.ndarray,
+        w_all: np.ndarray,
+        w_cumsum: np.ndarray,
+        total_p: float,
+        max_steps: int = 32,
+    ) -> np.ndarray:
+        """Exact vectorized 1-flip Coordinate Ascent over all M eligible items."""
+        m_items = len(sel)
+        best_sel = sel.copy()
+        best_score = self._expected_score(
+            best_sel, mu_sorted, p_sorted, w_all, w_cumsum, total_p
+        )
+
+        for _ in range(max_steps):
+            sel_idx = np.flatnonzero(best_sel)
+            unsel_idx = np.flatnonzero(~best_sel)
+            m = len(sel_idx)
+            if m == 0:
+                break
+
+            mu_s = mu_sorted[sel_idx]
+            p_s = p_sorted[sel_idx]
+            base_num = float(np.dot(w_all[:m], mu_s))
+            base_p = float(np.sum(p_s))
+
+            cand_best_score = best_score
+            cand_flip_idx = -1
+
+            # 1) Evaluate all 1-item removals vectorized (only if m > 1)
+            if m > 1:
+                d_rem = w_cumsum[m - 2]
+                # Weight delta for items shifting left from t to t-1: w_all[t] - w_all[t-1]
+                shift_w_rem = np.empty(m, dtype=np.float64)
+                shift_w_rem[0] = 0.0
+                shift_w_rem[1:] = (w_all[1:m] - w_all[: m - 1]) * mu_s[1:]
+                # suffix_rem[k] = sum_{t=k+1}^{m-1} (w_all[t] - w_all[t-1]) * mu_s[t]
+                rev_cum = np.cumsum(shift_w_rem[::-1])[::-1]
+                suffix_rem = np.empty(m, dtype=np.float64)
+                suffix_rem[:-1] = rev_cum[1:]
+                suffix_rem[-1] = 0.0
+
+                new_num_rem = base_num - w_all[:m] * mu_s - suffix_rem
+                q_rem = new_num_rem / d_rem
+                r_rem = (base_p - p_s) / total_p
+                denom_rem = q_rem + r_rem
+                scores_rem = np.where(
+                    denom_rem > 0.0, (2.0 * q_rem * r_rem) / np.maximum(denom_rem, 1e-15), 0.0
+                )
+                top_rem_pos = int(np.argmax(scores_rem))
+                if scores_rem[top_rem_pos] > cand_best_score + 1e-12:
+                    cand_best_score = float(scores_rem[top_rem_pos])
+                    cand_flip_idx = int(sel_idx[top_rem_pos])
+
+            # 2) Evaluate all 1-item additions vectorized (only if m < m_items)
+            if len(unsel_idx) > 0:
+                d_add = w_cumsum[m]
+                # For selected rank t, shifting right from t to t+1 changes weight by w[t] - w[t+1]
+                shift_w_add = (w_all[:m] - w_all[1 : m + 1]) * mu_s
+                # suffix_add[k] = sum_{t=k}^{m-1} (w[t] - w[t+1]) * mu_s[t], for k in 0..m
+                suffix_add = np.zeros(m + 1, dtype=np.float64)
+                suffix_add[:m] = np.cumsum(shift_w_add[::-1])[::-1]
+
+                # Prefix count of selected items before each index in 0..m_items-1
+                prefix_sel = np.cumsum(best_sel, dtype=np.int64) - best_sel.astype(np.int64)
+                ins_k = prefix_sel[unsel_idx]
+
+                new_num_add = base_num + w_all[ins_k] * mu_sorted[unsel_idx] - suffix_add[ins_k]
+                q_add = new_num_add / d_add
+                r_add = (base_p + p_sorted[unsel_idx]) / total_p
+                denom_add = q_add + r_add
+                scores_add = np.where(
+                    denom_add > 0.0, (2.0 * q_add * r_add) / np.maximum(denom_add, 1e-15), 0.0
+                )
+                top_add_pos = int(np.argmax(scores_add))
+                if scores_add[top_add_pos] > cand_best_score + 1e-12:
+                    cand_best_score = float(scores_add[top_add_pos])
+                    cand_flip_idx = int(unsel_idx[top_add_pos])
+
+            if cand_flip_idx < 0:
+                break
+            best_sel[cand_flip_idx] = not best_sel[cand_flip_idx]
+            best_score = cand_best_score
+
+        return best_sel
+
+    def transform(
+        self,
+        probs: np.ndarray,
+        p_worth_override: np.ndarray | None = None,
+        mu_gain_override: np.ndarray | None = None,
+        force_zero_mask: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Select optimal subset and map descending ``mu`` to ``{0.0} U [0.01, 10.0]``."""
+        probs_arr = np.asarray(probs, dtype=np.float64)
+        if probs_arr.ndim != 2 or probs_arr.shape[1] != 5:
+            raise ValueError(f"Expected probs shape (N, 5), got {probs_arr.shape}.")
+        n_items = probs_arr.shape[0]
+        if n_items == 0:
+            return np.zeros(0, dtype=np.float64)
+
+        probs_cal = _apply_temperature(probs_arr, self.temperature_)
+        mu = probs_cal @ _GAINS
+        p = np.clip(1.0 - probs_cal[:, 0], 0.0, 1.0)
+
+        if self.decoupled:
+            if p_worth_override is not None:
+                p = self.calibrate_p_worth(p_worth_override)
+            if mu_gain_override is not None:
+                mu = self.calibrate_mu_gain(mu_gain_override)
+
+        eligible = np.ones(n_items, dtype=bool)
+        if force_zero_mask is not None:
+            eligible &= ~np.asarray(force_zero_mask, dtype=bool)
+
+        mu[~eligible] = 0.0
+        p[~eligible] = 0.0
+
+        total_p = float(np.sum(p[eligible]))
+        elig_idx = np.flatnonzero(eligible)
+        if len(elig_idx) == 0 or total_p <= 0.0:
+            return np.zeros(n_items, dtype=np.float64)
+
+        # Theorem 1: Sort eligible items descending by mu (tie-break descending p, then index)
+        order_in_elig = np.lexsort((elig_idx, -p[elig_idx], -mu[elig_idx]))
+        elig_sorted = elig_idx[order_in_elig]
+        mu_s = mu[elig_sorted]
+        p_s = p[elig_sorted]
+        m_elig = len(elig_sorted)
+
+        # Theorem 3: Expected rank scaling from N items to target_eval_n
+        scale = min(1.0, float(self.target_eval_n) / float(n_items))
+        eff_ranks = 1.0 + np.arange(m_elig + 1, dtype=np.float64) * scale
+        w_all = 1.0 / np.log2(eff_ranks + 1.0)
+        w_cumsum = np.cumsum(w_all)
+
+        if self.decoupled:
+            # Theorem 2: Grid search over gamma with prefix thresholds in U = mu + gamma * p
+            best_score = -1.0
+            best_sel = np.ones(m_elig, dtype=bool)
+
+            n_cutoffs = min(m_elig, 80)
+            cutoff_counts = np.unique(
+                np.round(np.linspace(1, m_elig, num=n_cutoffs)).astype(np.int64)
+            )
+
+            for gamma in _GAMMA_GRID:
+                u_vals = mu_s + gamma * p_s
+                u_order = np.argsort(-u_vals, kind="mergesort")
+                for k in cutoff_counts:
+                    sel = np.zeros(m_elig, dtype=bool)
+                    sel[u_order[:k]] = True
+                    sc = self._expected_score(sel, mu_s, p_s, w_all, w_cumsum, total_p)
+                    if sc > best_score:
+                        best_score = sc
+                        best_sel = sel
+
+            # Exact 1-flip Coordinate Ascent refinement
+            best_sel = self._coordinate_ascent_refine(
+                best_sel, mu_s, p_s, w_all, w_cumsum, total_p
+            )
+        else:
+            # Pure mu-prefix Hedge Mode: evaluate all exact prefix cutoffs k=1..m_elig in O(m_elig)
+            q_k = np.cumsum(w_all[:m_elig] * mu_s) / np.maximum(w_cumsum[:m_elig], 1e-15)
+            r_k = np.cumsum(p_s) / total_p
+            denom_k = q_k + r_k
+            score_k = np.where(
+                denom_k > 0.0,
+                (2.0 * q_k * r_k) / np.maximum(denom_k, 1e-15),
+                0.0,
+            )
+            best_k = int(np.argmax(score_k))
+            best_sel = np.zeros(m_elig, dtype=bool)
+            best_sel[: best_k + 1] = True
+
+        priorities = np.zeros(n_items, dtype=np.float64)
+        chosen_global = elig_sorted[best_sel]
+        if len(chosen_global) == 0:
+            return priorities
+
+        chosen_mu = mu[chosen_global]
+        mu_min = float(np.min(chosen_mu))
+        mu_max = float(np.max(chosen_mu))
+        if mu_max > mu_min + 1e-12:
+            scaled = 0.01 + 9.99 * (chosen_mu - mu_min) / (mu_max - mu_min)
+        else:
+            scaled = np.full(len(chosen_global), 5.0, dtype=np.float64)
+
+        priorities[chosen_global] = np.clip(scaled, 0.01, 10.0)
+        return priorities
+
+
+def compute_temperature_sensitivity_curve(
+    ids: Any,
+    y_true: Any,
+    oof_probs: np.ndarray,
+    force_zero_mask: np.ndarray | None = None,
+    temps: Sequence[float] = (0.3, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0),
+    n_trials: int = 200,
+    seed: int = 42,
+    p_worth_override: np.ndarray | None = None,
+    mu_gain_override: np.ndarray | None = None,
+    target_eval_n: int = 298,
+    decoupled: bool = True,
+) -> pd.DataFrame:
+    """Evaluate OOF NLL, Brier worth score, and 298-split metrics across temperatures."""
+    probs_arr = np.clip(np.asarray(oof_probs, dtype=np.float64), 1e-12, 1.0)
+    probs_arr /= np.sum(probs_arr, axis=1, keepdims=True)
+    y_arr = np.asarray(y_true, dtype=np.int64)
+    if probs_arr.ndim != 2 or probs_arr.shape[1] != 5:
+        raise ValueError(f"Expected oof_probs shape (N, 5), got {probs_arr.shape}.")
+    if len(y_arr) != probs_arr.shape[0]:
+        raise ValueError("ids/y_true length must match oof_probs rows.")
+
+    y_idx = y_arr - 1
+    y_worth = (y_arr > 1).astype(np.float64)
+    row_idx = np.arange(len(y_arr))
+
+    rows: list[dict[str, float]] = []
+    for temp in temps:
+        t_val = float(temp)
+        if t_val <= 0.0:
+            raise ValueError(f"Temperature must be > 0, got {t_val}.")
+
+        probs_cal = _apply_temperature(probs_arr, t_val)
+        chosen = np.clip(probs_cal[row_idx, y_idx], 1e-12, 1.0)
+        nll = float(-np.mean(np.log(chosen)))
+        p_worth_cal = np.clip(1.0 - probs_cal[:, 0], 0.0, 1.0)
+        brier_worth = float(np.mean((p_worth_cal - y_worth) ** 2))
+
+        post = OptimalPriorityPostProcessor(
+            target_eval_n=target_eval_n, decoupled=decoupled
+        )
+        post.temperature_ = t_val
+        post.temperature_probs_ = t_val
+        sim = simulate_kaggle_298_splits(
+            ids=ids,
+            y_true=y_arr,
+            oof_probs=probs_arr,
+            postprocessor=post,
+            force_zero_mask=force_zero_mask,
+            n_trials=n_trials,
+            seed=seed,
+            p_worth_override=p_worth_override,
+            mu_gain_override=mu_gain_override,
+        )
+        rows.append(
+            {
+                "temperature": t_val,
+                "logloss": nll,
+                "brier_worth": brier_worth,
+                **sim,
+            }
+        )
+
+    return pd.DataFrame(rows)
+
+
+def compute_cutoff_tradeoff_curve(
+    ids: Any,
+    y_true: Any,
+    probs_cal: np.ndarray,
+    force_zero_mask: np.ndarray | None = None,
+    kept_fracs: Sequence[float] = (
+        0.35,
+        0.40,
+        0.45,
+        0.50,
+        0.53,
+        0.56,
+        0.60,
+        0.65,
+        0.70,
+        0.75,
+        0.80,
+        0.90,
+        1.00,
+    ),
+    p_worth_override: np.ndarray | None = None,
+    mu_gain_override: np.ndarray | None = None,
+    target_eval_n: int = 298,
+) -> pd.DataFrame:
+    """Evaluate Q, R, and Score across target kept-fraction cutoffs on calibrated predictions."""
+    ids_arr = np.asarray(list(ids))
+    y_arr = np.asarray(y_true, dtype=np.float64)
+    probs_arr = np.clip(np.asarray(probs_cal, dtype=np.float64), 1e-12, 1.0)
+    probs_arr /= np.sum(probs_arr, axis=1, keepdims=True)
+    n_items = len(ids_arr)
+    if n_items == 0 or probs_arr.shape != (n_items, 5) or len(y_arr) != n_items:
+        raise ValueError("ids, y_true, and probs_cal must be non-empty and aligned (N, 5).")
+
+    mu = (
+        np.clip(np.asarray(mu_gain_override, dtype=np.float64), 0.0, 1.0)
+        if mu_gain_override is not None
+        else (probs_arr @ _GAINS)
+    )
+    p = (
+        np.clip(np.asarray(p_worth_override, dtype=np.float64), 0.0, 1.0)
+        if p_worth_override is not None
+        else np.clip(1.0 - probs_arr[:, 0], 0.0, 1.0)
+    )
+
+    eligible = np.ones(n_items, dtype=bool)
+    if force_zero_mask is not None:
+        eligible &= ~np.asarray(force_zero_mask, dtype=bool)
+
+    mu[~eligible] = 0.0
+    p[~eligible] = 0.0
+
+    elig_idx = np.flatnonzero(eligible)
+    m_elig = len(elig_idx)
+    total_p = float(np.sum(p[eligible]))
+    if m_elig == 0 or total_p <= 0.0:
+        raise ValueError("No eligible items with positive p_worth available.")
+
+    order_in_elig = np.lexsort((elig_idx, -p[elig_idx], -mu[elig_idx]))
+    elig_sorted = elig_idx[order_in_elig]
+    mu_s = mu[elig_sorted]
+    p_s = p[elig_sorted]
+
+    scale = min(1.0, float(target_eval_n) / float(n_items))
+    eff_ranks = 1.0 + np.arange(m_elig + 1, dtype=np.float64) * scale
+    w_all = 1.0 / np.log2(eff_ranks + 1.0)
+    w_cumsum = np.cumsum(w_all)
+
+    rows: list[dict[str, float | int]] = []
+    for frac in kept_fracs:
+        frac_f = float(frac)
+        k = min(m_elig, max(1, int(round(frac_f * n_items))))
+
+        best_exp_score = -1.0
+        best_exp_q = 0.0
+        best_exp_r = 0.0
+        best_gamma = _GAMMA_GRID[0]
+        best_sel = np.ones(m_elig, dtype=bool)
+
+        for gamma in _GAMMA_GRID:
+            u_vals = mu_s + gamma * p_s
+            u_order = np.argsort(-u_vals, kind="mergesort")
+            sel = np.zeros(m_elig, dtype=bool)
+            sel[u_order[:k]] = True
+
+            sum_p = float(np.sum(p_s[sel]))
+            q_hat = float(np.dot(w_all[:k], mu_s[sel]) / w_cumsum[k - 1])
+            r_hat = sum_p / total_p
+            denom = q_hat + r_hat
+            exp_sc = float((2.0 * q_hat * r_hat) / denom) if denom > 0.0 else 0.0
+            if exp_sc > best_exp_score:
+                best_exp_score = exp_sc
+                best_exp_q = q_hat
+                best_exp_r = r_hat
+                best_gamma = float(gamma)
+                best_sel = sel
+
+        priorities = np.zeros(n_items, dtype=np.float64)
+        chosen_global = elig_sorted[best_sel]
+        chosen_mu = mu[chosen_global]
+        mu_min = float(np.min(chosen_mu))
+        mu_max = float(np.max(chosen_mu))
+        if mu_max > mu_min + 1e-12:
+            scaled = 0.01 + 9.99 * (chosen_mu - mu_min) / (mu_max - mu_min)
+        else:
+            scaled = np.full(len(chosen_global), 5.0, dtype=np.float64)
+        priorities[chosen_global] = np.clip(scaled, 0.01, 10.0)
+
+        score, q_val, r_val, m_kept = exact_competition_metric(
+            ids_arr, y_arr, priorities, return_details=True
+        )
+        rows.append(
+            {
+                "target_kept_frac": frac_f,
+                "kept_pct": 100.0 * float(m_kept) / float(n_items),
+                "n_kept": int(m_kept),
+                "Q": float(q_val),
+                "R": float(r_val),
+                "Score": float(score),
+                "expected_Q": float(best_exp_q),
+                "expected_R": float(best_exp_r),
+                "expected_Score": float(best_exp_score),
+                "gamma": float(best_gamma),
+            }
+        )
+
+    return pd.DataFrame(rows)
+
+
+def write_submission_csv(
+    test_ids: Any,
+    priorities: Any,
+    out_path: str | Path,
+    expected_ids: Any | None = None,
+) -> Path:
+    """Validate and write Kaggle submission CSV with exact 596 IDs and ['id', 'priority'] columns."""
+    ids_arr = np.asarray(list(test_ids))
+    prio_arr = np.asarray(priorities, dtype=np.float64)
+
+    if ids_arr.ndim != 1 or prio_arr.ndim != 1:
+        raise ValueError("test_ids and priorities must be 1D sequences.")
+    if len(ids_arr) != 596 or len(prio_arr) != 596:
+        raise ValueError(
+            f"Submission requires exactly 596 rows, got ids={len(ids_arr)}, priorities={len(prio_arr)}."
+        )
+    if len(set(ids_arr.tolist())) != 596:
+        raise ValueError("test_ids contains duplicate IDs.")
+    if not np.all(np.isfinite(prio_arr)):
+        raise ValueError("priorities contains NaN or Inf values.")
+    if np.any(prio_arr < 0.0):
+        raise ValueError("priorities must be nonnegative (>= 0.0).")
+
+    if expected_ids is not None:
+        exp_arr = np.asarray(list(expected_ids))
+        if len(exp_arr) != 596 or not np.array_equal(ids_arr.astype(str), exp_arr.astype(str)):
+            raise ValueError("test_ids order/values do not match expected submission IDs.")
+
+    rounded_prios = np.round(prio_arr, 6)
+    rounded_prios[prio_arr == 0.0] = 0.0
+
+    out_df = pd.DataFrame(
+        {
+            "id": ids_arr,
+            "priority": rounded_prios,
+        },
+        columns=["id", "priority"],
+    )
+    target_path = Path(out_path)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    out_df.to_csv(target_path, index=False)
+    return target_path
+
+
+def compute_train_test_prior_shift_audit(
+    train_ge_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    oof_p_worth: Any,
+    test_p_worth: Any,
+    oof_prios: Any,
+    test_prios: Any,
+) -> pd.DataFrame:
+    """Audit OOF vs test predicted p_worth and kept% per venue (cav, kr, lics, lpnmr) and ALL."""
+    if "venue" not in train_ge_df.columns or "venue" not in test_df.columns:
+        raise ValueError("train_ge_df and test_df must both contain a 'venue' column.")
+
+    label_col = "Label" if "Label" in train_ge_df.columns else ("y_true" if "y_true" in train_ge_df.columns else "")
+    if not label_col:
+        raise ValueError("train_ge_df must contain 'Label' or 'y_true' column.")
+
+    y_oof = train_ge_df[label_col].to_numpy(dtype=np.float64)
+    oof_p = np.clip(np.asarray(oof_p_worth, dtype=np.float64), 0.0, 1.0)
+    test_p = np.clip(np.asarray(test_p_worth, dtype=np.float64), 0.0, 1.0)
+    oof_pr = np.asarray(oof_prios, dtype=np.float64)
+    test_pr = np.asarray(test_prios, dtype=np.float64)
+
+    n_oof_total = len(train_ge_df)
+    n_test_total = len(test_df)
+    if oof_p.shape != (n_oof_total,) or oof_pr.shape != (n_oof_total,):
+        raise ValueError("oof_p_worth and oof_prios lengths must match train_ge_df.")
+    if test_p.shape != (n_test_total,) or test_pr.shape != (n_test_total,):
+        raise ValueError("test_p_worth and test_prios lengths must match test_df.")
+
+    oof_venues = train_ge_df["venue"].fillna("unknown").astype(str).str.strip().str.lower().to_numpy()
+    test_venues = test_df["venue"].fillna("unknown").astype(str).str.strip().str.lower().to_numpy()
+
+    rows: list[dict[str, Any]] = []
+    for venue_key in ("cav", "kr", "lics", "lpnmr", "ALL"):
+        if venue_key == "ALL":
+            m_oof = np.ones(n_oof_total, dtype=bool)
+            m_test = np.ones(n_test_total, dtype=bool)
+        else:
+            m_oof = oof_venues == venue_key
+            m_test = test_venues == venue_key
+
+        n_oof = int(np.sum(m_oof))
+        n_test = int(np.sum(m_test))
+
+        oof_true_worth_pct = 100.0 * float(np.mean(y_oof[m_oof] > 1.0)) if n_oof > 0 else 0.0
+        oof_pred_worth_pct = 100.0 * float(np.mean(oof_p[m_oof])) if n_oof > 0 else 0.0
+        oof_kept_pct = 100.0 * float(np.mean(oof_pr[m_oof] > 0.0)) if n_oof > 0 else 0.0
+
+        test_pred_worth_pct = 100.0 * float(np.mean(test_p[m_test])) if n_test > 0 else 0.0
+        test_kept_pct = 100.0 * float(np.mean(test_pr[m_test] > 0.0)) if n_test > 0 else 0.0
+
+        rows.append(
+            {
+                "venue": venue_key,
+                "n_oof": n_oof,
+                "oof_true_worth_pct": oof_true_worth_pct,
+                "oof_pred_worth_pct": oof_pred_worth_pct,
+                "oof_kept_pct": oof_kept_pct,
+                "n_test": n_test,
+                "test_pred_worth_pct": test_pred_worth_pct,
+                "test_kept_pct": test_kept_pct,
+                "pred_worth_shift_pp": test_pred_worth_pct - oof_pred_worth_pct,
+                "kept_shift_pp": test_kept_pct - oof_kept_pct,
+            }
+        )
+
+    return pd.DataFrame(rows)

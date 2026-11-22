@@ -1,0 +1,59 @@
+# Session 1 Configuration — Paper Ranking Pipeline
+seed: 42
+id_threshold: 713
+
+paths:
+  train_path: data/raw/train.csv
+  test_path: data/raw/Test.csv
+  test_fallback_path: data/raw/test.csv
+  sample_sub_path: data/raw/Submission.csv
+  baseline_sub_candidates:
+    - submissions/submission_064833_baseline.csv
+    - submission/submission_064833_baseline.csv
+    - submissions/submission.csv
+    - submission.csv
+  artifacts_dir: artifacts/session1
+  reports_tables_dir: reports/tables
+  submissions_dir: submissions
+
+cv:
+  n_splits: 5
+  n_repeats: 5
+  w_lt713: 0.5
+  n_sim_trials: 1000
+  target_eval_n: 298
+
+text:
+  word_ngram_range: [1, 3]
+  word_min_df: 2
+  char_ngram_range: [3, 5]
+  char_min_df: 3
+  bm25_k1: 1.2
+  bm25_b: 0.75
+  svd_dim: 50
+  nmf_dim: 20
+  lda_dim: 15
+  skm_clusters: 12
+  knn_ks: [1, 3, 5, 10]
+
+itemsets:
+  min_support: 0.008
+  min_lift: 1.4
+  max_len: 3
+  top_terms: 80
+
+graph:
+  te_m_values: [5, 10]
+  lp_alpha: 0.6
+  lp_iters: 6
+  anchor_l5_min: 2
+  anchor_l1_min: 3
+  anchor_l1_rate: 0.70
+
+temporal:
+  venue_year_te_m: 15
+  local_nn_ks: [3, 7]
+
+models:
+  baseline_dense_C: 0.05
+  baseline_sparse_C: 0.5

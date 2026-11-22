@@ -1,0 +1,165 @@
+# Session 2 Configuration — 7-Family Classical ML, Nested OOF Cache & Blending
+seed: 42
+id_threshold: 713
+
+# Top-level Session 2 parameters
+artifacts_s2_dir: artifacts/session2
+models_dir: artifacts/session2/models
+figures_dir: reports/figures
+report_md: reports/REPORT.md
+report_pdf: reports/REPORT.pdf
+primary_sub_path: submissions/submission.csv
+hedge_sub_path: submissions/submission_hedge.csv
+w_lt713: 0.5
+dup_weight: 1.0
+inner_val_frac: 0.15
+blending_reg_lambda: 0.05
+
+paths:
+  train_path: data/raw/train.csv
+  test_path: data/raw/Test.csv
+  test_fallback_path: data/raw/test.csv
+  sample_sub_path: data/raw/Submission.csv
+  baseline_sub_candidates:
+    - submissions/submission_064833_baseline.csv
+    - submission/submission_064833_baseline.csv
+    - submissions/submission.csv
+    - submission.csv
+  artifacts_dir: artifacts/session1
+  artifacts_s2_dir: artifacts/session2
+  models_dir: artifacts/session2/models
+  reports_tables_dir: reports/tables
+  figures_dir: reports/figures
+  report_md: reports/REPORT.md
+  report_pdf: reports/REPORT.pdf
+  submissions_dir: submissions
+  primary_sub_path: submissions/submission.csv
+  hedge_sub_path: submissions/submission_hedge.csv
+
+cv:
+  n_splits: 5
+  n_repeats: 5
+  w_lt713: 0.5
+  dup_weight: 1.0
+  inner_val_frac: 0.15
+  n_sim_trials: 1000
+  target_eval_n: 298
+
+text:
+  word_ngram_range: [1, 3]
+  word_min_df: 2
+  char_ngram_range: [3, 5]
+  char_min_df: 3
+  bm25_k1: 1.2
+  bm25_b: 0.75
+  svd_dim: 50
+  nmf_dim: 20
+  lda_dim: 15
+  skm_clusters: 12
+  knn_ks: [1, 3, 5, 10]
+
+itemsets:
+  min_support: 0.008
+  min_lift: 1.4
+  max_len: 3
+  top_terms: 80
+
+graph:
+  te_m_values: [5, 10]
+  lp_alpha: 0.6
+  lp_iters: 6
+  anchor_l5_min: 2
+  anchor_l1_min: 3
+  anchor_l1_rate: 0.70
+
+temporal:
+  venue_year_te_m: 15
+  local_nn_ks: [3, 7]
+
+blending:
+  reg_lambda: 0.05
+  n_meta_folds: 5
+
+models:
+  baseline_dense_C: 0.05
+  baseline_sparse_C: 0.5
+
+  # Family 1: Sparse Linear
+  sparse_linear:
+    logreg_C: 0.5
+    logreg_max_iter: 1000
+    svc_C: 0.35
+    svc_cv: 3
+    svc_method: sigmoid
+    nbsvm_C: 0.5
+    ridge_alpha: 6.0
+
+  # Family 2: CatBoost
+  catboost:
+    depth: 5
+    l2_leaf_reg: 10.0
+    learning_rate: 0.04
+    iterations: 900
+    early_stopping_rounds: 80
+
+  # Family 3: LightGBM
+  lgbm:
+    num_leaves: 19
+    max_depth: 4
+    min_child_samples: 30
+    colsample_bytree: 0.55
+    subsample: 0.80
+    subsample_freq: 1
+    extra_trees: true
+    reg_alpha: 1.0
+    reg_lambda: 6.0
+    learning_rate: 0.03
+    n_estimators: 700
+    early_stopping_rounds: 60
+    hurdle_huber_weight: 0.7
+    hurdle_rank_weight: 0.3
+
+  # Family 4: XGBoost
+  xgb:
+    max_depth: 4
+    min_child_weight: 15
+    colsample_bytree: 0.50
+    subsample: 0.75
+    reg_alpha: 0.5
+    reg_lambda: 8.0
+    learning_rate: 0.03
+    n_estimators: 700
+    early_stopping_rounds: 60
+    tree_method: hist
+
+  # Family 5: Kernel & Classical Neural (CORAL-MLP)
+  neural_kernel:
+    svm_C: 1.5
+    svm_kernel: rbf
+    svm_gamma: scale
+    mlp_hidden1: 64
+    mlp_hidden2: 32
+    mlp_dropout1: 0.4
+    mlp_dropout2: 0.3
+    mlp_lr: 0.001
+    mlp_weight_decay: 0.01
+    mlp_batch_size: 64
+    mlp_max_epochs: 65
+    mlp_patience: 12
+
+  # Family 6: Randomized Bagging Trees
+  bagging:
+    n_estimators: 400
+    max_depth: 12
+    min_samples_leaf: 5
+    max_features: sqrt
+
+  # Family 7: Multi-Relational Graph Label Propagation
+  graph_lp:
+    w_coauthor: 0.35
+    w_tfidf: 0.45
+    w_block: 0.20
+    top_k_tfidf: 10
+    top_k_block: 10
+    alpha: 0.70
+    n_iters: 15
