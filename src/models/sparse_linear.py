@@ -1717,3 +1717,810 @@ def train_session4_dense_ordinal_models(
         dense_results.append(res)
 
     return dense_results
+
+
+def _build_nonneg_citation_bin_block(
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    enrichment_df: pd.DataFrame,
+    cfg: ProjectConfig,
+) -> tuple[csr_matrix, csr_matrix]:
+    """Build non-negative L2-normalized sparse block from within-venue citation features + is_author_missing."""
+    from src.features.citation_graph import _resolve_enrichment_splits, compute_within_venue_citation_features
+
+    enr_tr, enr_te = _resolve_enrichment_splits(train_df, test_df, enrichment_df, cfg)
+    wv_tr, wv_te = compute_within_venue_citation_features(train_df, test_df, enr_tr, enr_te, cfg=cfg)
+
+    def _featurize(df: pd.DataFrame, wv: pd.DataFrame) -> csr_matrix:
+        cols: list[np.ndarray] = []
+        for cont_col in ("cit_pctl_in_vy", "cit_infl_pctl_in_vy", "cited_ai_ml_ratio"):
+            vals = np.clip(np.nan_to_num(wv[cont_col].to_numpy(dtype=np.float32), nan=0.0), 0.0, 1.0)
+            cols.append(vals)
+            cols.append((vals <= 1e-6).astype(np.float32))
+            for b in range(5):
+                lo = b * 0.2
+                hi = (b + 1) * 0.2
+                if b < 4:
+                    in_bin = ((vals >= lo) & (vals < hi)).astype(np.float32)
+                else:
+                    in_bin = ((vals >= lo) & (vals <= 1.0 + 1e-6)).astype(np.float32)
+                cols.append(in_bin)
+
+        for flag_vals in (
+            wv["cit_is_top10pct_in_vy"].to_numpy(dtype=np.float32),
+            wv["cit_is_zero_and_old"].to_numpy(dtype=np.float32),
+            df["is_author_missing"].fillna(0).to_numpy(dtype=np.float32),
+        ):
+            pos = (flag_vals > 0.5).astype(np.float32)
+            neg = (flag_vals <= 0.5).astype(np.float32)
+            cols.append(pos)
+            cols.append(neg)
+
+        dense = np.column_stack(cols).astype(np.float32)
+        dense = np.maximum(dense, 0.0)
+        return normalize(csr_matrix(dense, dtype=np.float32), norm="l2", axis=1).astype(np.float32)
+
+    return _featurize(train_df, wv_tr), _featurize(test_df, wv_te)
+
+
+def run_session6_sparse_v3_models(
+    cfg: ProjectConfig | None = None,
+    profile: RuntimeProfile | None = None,
+    *,
+    config_path: str | Path = "configs/session6.yaml",
+    cache_l1: dict[str, Any] | None = None,
+    cache_l2: dict[str, Any] | None = None,
+    train_df: pd.DataFrame | None = None,
+    test_df: pd.DataFrame | None = None,
+    doi_train_df: pd.DataFrame | None = None,
+    doi_test_df: pd.DataFrame | None = None,
+    enrichment_df: pd.DataFrame | None = None,
+    out_dir: Path | None = None,
+) -> list[ModelResult]:
+    """Train Session 6 Family 1 sparse v3 models (`sparse_v3_ordinal_logreg`, `sparse_v3_ridge_nbsvm`)."""
+    from src.features.nested_oof_cache import build_or_load_session3_nested_oof_cache
+    from src.features.stage2_stack_features import load_session6_settings
+
+    eff_cfg = cfg or load_config(config_path)
+    active_profile = profile or detect_hardware_profile()
+    s6 = load_session6_settings(eff_cfg, config_path=config_path)
+
+    save_dir = Path(out_dir) if out_dir is not None else Path(s6["models_s6_dir"])
+    save_dir.mkdir(parents=True, exist_ok=True)
+    enr_path = Path(s6["external_enrichment_path"])
+
+    seed = int(s6["seed"])
+    id_thresh = int(s6["id_threshold"])
+    w_lt713 = float(s6["w_lt713"])
+    dup_weight = float(s6["dup_weight"])
+    n_trials = int(s6["n_sim_trials"])
+    target_eval_n = int(s6["target_eval_n"])
+    set_global_determinism(seed, use_gpu=active_profile.use_gpu)
+
+    if cache_l1 is None:
+        cache_l1 = build_or_load_session3_nested_oof_cache(
+            eff_cfg, active_profile, w_lt713=w_lt713, dup_weight=dup_weight, layer="layer1"
+        )
+    if cache_l2 is None:
+        cache_l2 = build_or_load_session3_nested_oof_cache(
+            eff_cfg, active_profile, w_lt713=w_lt713, dup_weight=dup_weight, layer="layer2"
+        )
+
+    s1_dir = Path(s6["artifacts_dir"])
+    if train_df is None:
+        p = s1_dir / "train_clean.parquet"
+        if p.exists():
+            train_df = pd.read_parquet(p)
+        else:
+            raw_tr, _, _ = load_raw_datasets(eff_cfg)
+            train_df = clean_dataframe(raw_tr, is_train=True, id_threshold=id_thresh)
+
+    if test_df is None:
+        p = s1_dir / "test_clean.parquet"
+        if p.exists():
+            test_df = pd.read_parquet(p)
+        else:
+            _, raw_te, _ = load_raw_datasets(eff_cfg)
+            test_df = clean_dataframe(raw_te, is_train=False, id_threshold=id_thresh)
+
+    if doi_train_df is None or doi_test_df is None:
+        p_dtr = s1_dir / "doi_forensics_train.parquet"
+        p_dte = s1_dir / "doi_forensics_test.parquet"
+        if p_dtr.exists() and p_dte.exists():
+            doi_train_df = pd.read_parquet(p_dtr) if doi_train_df is None else doi_train_df
+            doi_test_df = pd.read_parquet(p_dte) if doi_test_df is None else doi_test_df
+        else:
+            dtr, dte = build_doi_forensic_features(train_df, test_df, eff_cfg)
+            doi_train_df = dtr if doi_train_df is None else doi_train_df
+            doi_test_df = dte if doi_test_df is None else doi_test_df
+
+    if enrichment_df is None:
+        if not enr_path.exists():
+            raise FileNotFoundError(f"Scholarly enrichment parquet not found at {enr_path}")
+        enrichment_df = pd.read_parquet(enr_path)
+
+    sp_cfg = dict(s6.get("models_s6", {}).get("sparse_v3", {}) or {})
+    logreg_C_grid = [float(c) for c in sp_cfg.get("logreg_C_grid", [0.15, 0.35, 0.50, 1.0])]
+    logreg_max_iter = int(sp_cfg.get("logreg_max_iter", 1200))
+    nbsvm_C_grid = [float(c) for c in sp_cfg.get("nbsvm_C_grid", [0.25, 0.50, 1.0])]
+    ridge_alpha_grid = [float(a) for a in sp_cfg.get("ridge_alpha_grid", [3.0, 6.0, 12.0])]
+    cit_bin_w = float(sp_cfg.get("citation_bin_weight", 0.65))
+    fw = dict(sp_cfg.get("field_weights", {}) or {})
+
+    block_weights = {
+        "title_word": float(fw.get("title", 1.0)),
+        "title_char": 0.8 * float(fw.get("title", 1.0)),
+        "title_bm25": 0.6 * float(fw.get("title", 1.0)),
+        "abstract_tfidf": float(fw.get("abstract", 0.85)),
+        "abstract_bm25": 0.6 * float(fw.get("tldr", 0.85)),
+        "refs_tfidf": float(fw.get("keywords", 0.75)),
+        "topics_inst": float(fw.get("keywords", 0.75)),
+        "authors": float(fw.get("authors", 0.50)),
+        "authors_x_venue": float(fw.get("authors", 0.50)),
+        "cat_meta": float(fw.get("venue", 0.60)),
+        "cit_bins": float(fw.get("cit_bins", cit_bin_w)),
+    }
+
+    blocks_tr, blocks_te, _ = build_session3_sparse_blocks(
+        train_df=train_df,
+        test_df=test_df,
+        doi_train_df=doi_train_df,
+        doi_test_df=doi_test_df,
+        enrichment_df=enrichment_df,
+        cfg=eff_cfg,
+    )
+    cit_tr, cit_te = _build_nonneg_citation_bin_block(train_df, test_df, enrichment_df, eff_cfg)
+    blocks_tr["cit_bins"] = cit_tr
+    blocks_te["cit_bins"] = cit_te
+    x_tr_sp, x_te_sp = build_weighted_sparse_blocks(blocks_tr, blocks_te, block_weights)
+
+    splits_l1 = list(cache_l1["splits"])
+    splits_l2 = list(cache_l2["splits"])
+    rep0_splits = [sp for sp in splits_l1 if int(getattr(sp, "repeat_idx", 0)) == 0]
+    if not rep0_splits:
+        rep0_splits = splits_l1[:5]
+
+    y_all = train_df["Label"].to_numpy(dtype=np.int64)
+    ids_all = train_df["id"].to_numpy(dtype=np.int64)
+    ge713_mask = ids_all >= id_thresh
+    ge_indices = np.flatnonzero(ge713_mask)
+    pos_in_ge = {int(g): i for i, g in enumerate(ge_indices)}
+    ids_ge = ids_all[ge_indices]
+    y_ge = y_all[ge_indices]
+    fzm_ge = (
+        train_df["is_non_paper_header"].to_numpy()[ge_indices] == 1
+        if "is_non_paper_header" in train_df.columns
+        else np.zeros(len(ge_indices), dtype=bool)
+    )
+
+    # 1) Tune & train sparse_v3_ordinal_logreg
+    best_lr_C = logreg_C_grid[0]
+    best_lr_key = (-1.0, float("inf"))
+    with resource_monitor("session6:sparse_v3_ordinal_logreg", logger=_LOGGER) as st_lr:
+        for cand_C in logreg_C_grid:
+            oof_sum = np.zeros((len(ge_indices), 5), dtype=np.float64)
+            oof_cnt = np.zeros(len(ge_indices), dtype=np.int64)
+            for sp in rep0_splits:
+                (va_p,) = _fit_predict_ordinal_logreg(
+                    x_tr_sp[sp.train_idx],
+                    y_all[sp.train_idx],
+                    np.asarray(sp.train_weights, dtype=np.float64),
+                    [x_tr_sp[sp.val_idx]],
+                    C=cand_C,
+                    max_iter=logreg_max_iter,
+                    seed=seed,
+                )
+                for loc_i, g_i in enumerate(sp.val_idx):
+                    p_i = pos_in_ge.get(int(g_i))
+                    if p_i is not None:
+                        oof_sum[p_i] += va_p[loc_i]
+                        oof_cnt[p_i] += 1
+            oof_p = oof_sum / np.maximum(oof_cnt, 1)[:, None]
+            m_cand = evaluate_model_predictions(
+                ids_ge=ids_ge,
+                y_ge=y_ge,
+                force_zero_ge=fzm_ge,
+                probs=oof_p,
+                n_trials=min(200, n_trials),
+                seed=seed,
+                use_overrides=False,
+                target_eval_n=target_eval_n,
+            )
+            key = (float(m_cand["mean_298"]), -float(m_cand["logloss_cal"]))
+            if key > best_lr_key:
+                best_lr_key = key
+                best_lr_C = float(cand_C)
+
+        l1_va_p, l1_te_p, l2_va_p = [], [], []
+        for sp in splits_l1:
+            va_p, te_p = _fit_predict_ordinal_logreg(
+                x_tr_sp[sp.train_idx],
+                y_all[sp.train_idx],
+                np.asarray(sp.train_weights, dtype=np.float64),
+                [x_tr_sp[sp.val_idx], x_te_sp],
+                C=best_lr_C,
+                max_iter=logreg_max_iter,
+                seed=seed,
+            )
+            l1_va_p.append(va_p)
+            l1_te_p.append(te_p)
+        for sp in splits_l2:
+            (va_p,) = _fit_predict_ordinal_logreg(
+                x_tr_sp[sp.train_idx],
+                y_all[sp.train_idx],
+                np.asarray(sp.train_weights, dtype=np.float64),
+                [x_tr_sp[sp.val_idx]],
+                C=best_lr_C,
+                max_iter=logreg_max_iter,
+                seed=seed,
+            )
+            l2_va_p.append(va_p)
+
+    res_lr = save_all_oof_test_eval_helper(
+        name="sparse_v3_ordinal_logreg",
+        family="sparse_linear_v3",
+        formulation="ordinal_4thresh_multifield_citbins",
+        train_df=train_df,
+        id_threshold=id_thresh,
+        l1_val_idx=[sp.val_idx for sp in splits_l1],
+        l1_val_probs=l1_va_p,
+        l1_test_probs=l1_te_p,
+        l2_val_idx=[sp.val_idx for sp in splits_l2],
+        l2_val_probs=l2_va_p,
+        use_overrides=False,
+        n_trials=n_trials,
+        seed=seed,
+        target_eval_n=target_eval_n,
+        wall_seconds=float(st_lr["wall_seconds"]),
+        peak_rss_mb=float(st_lr["rss_peak_mb"]),
+        params={
+            "C": best_lr_C,
+            "C_grid": logreg_C_grid,
+            "max_iter": logreg_max_iter,
+            "n_sparse_cols": int(x_tr_sp.shape[1]),
+            "cit_bins_cols": int(cit_tr.shape[1]),
+            "block_weights": block_weights,
+        },
+        out_dir=save_dir,
+    )
+
+    # 2) Tune & train sparse_v3_ridge_nbsvm
+    best_nb_C = nbsvm_C_grid[0]
+    best_ridge_a = ridge_alpha_grid[0]
+    best_nb_key = (-1.0, float("inf"))
+    with resource_monitor("session6:sparse_v3_ridge_nbsvm", logger=_LOGGER) as st_nb:
+        for cand_C in nbsvm_C_grid:
+            for cand_a in ridge_alpha_grid:
+                oof_p_sum = np.zeros((len(ge_indices), 5), dtype=np.float64)
+                oof_pw_sum = np.zeros(len(ge_indices), dtype=np.float64)
+                oof_mu_sum = np.zeros(len(ge_indices), dtype=np.float64)
+                oof_cnt = np.zeros(len(ge_indices), dtype=np.int64)
+                for sp in rep0_splits:
+                    probs_l, pw_l, mu_l = _fit_predict_ridge_nbsvm(
+                        x_tr_sp[sp.train_idx],
+                        y_all[sp.train_idx],
+                        np.asarray(sp.train_weights, dtype=np.float64),
+                        [x_tr_sp[sp.val_idx]],
+                        nbsvm_C=cand_C,
+                        ridge_alpha=cand_a,
+                        seed=seed,
+                    )
+                    for loc_i, g_i in enumerate(sp.val_idx):
+                        p_i = pos_in_ge.get(int(g_i))
+                        if p_i is not None:
+                            oof_p_sum[p_i] += probs_l[0][loc_i]
+                            oof_pw_sum[p_i] += pw_l[0][loc_i]
+                            oof_mu_sum[p_i] += mu_l[0][loc_i]
+                            oof_cnt[p_i] += 1
+                cnt_s = np.maximum(oof_cnt, 1)
+                m_cand = evaluate_model_predictions(
+                    ids_ge=ids_ge,
+                    y_ge=y_ge,
+                    force_zero_ge=fzm_ge,
+                    probs=oof_p_sum / cnt_s[:, None],
+                    p_worth=oof_pw_sum / cnt_s,
+                    mu_gain=oof_mu_sum / cnt_s,
+                    n_trials=min(200, n_trials),
+                    seed=seed,
+                    use_overrides=True,
+                    target_eval_n=target_eval_n,
+                )
+                key = (float(m_cand["mean_298"]), -float(m_cand["logloss_cal"]))
+                if key > best_nb_key:
+                    best_nb_key = key
+                    best_nb_C = float(cand_C)
+                    best_ridge_a = float(cand_a)
+
+        l1_va_p, l1_te_p, l2_va_p = [], [], []
+        l1_va_pw, l1_va_mu, l1_te_pw, l1_te_mu, l2_va_pw, l2_va_mu = [], [], [], [], [], []
+        for sp in splits_l1:
+            probs_l, pw_l, mu_l = _fit_predict_ridge_nbsvm(
+                x_tr_sp[sp.train_idx],
+                y_all[sp.train_idx],
+                np.asarray(sp.train_weights, dtype=np.float64),
+                [x_tr_sp[sp.val_idx], x_te_sp],
+                nbsvm_C=best_nb_C,
+                ridge_alpha=best_ridge_a,
+                seed=seed,
+            )
+            l1_va_p.append(probs_l[0])
+            l1_te_p.append(probs_l[1])
+            l1_va_pw.append(pw_l[0])
+            l1_te_pw.append(pw_l[1])
+            l1_va_mu.append(mu_l[0])
+            l1_te_mu.append(mu_l[1])
+        for sp in splits_l2:
+            probs_l, pw_l, mu_l = _fit_predict_ridge_nbsvm(
+                x_tr_sp[sp.train_idx],
+                y_all[sp.train_idx],
+                np.asarray(sp.train_weights, dtype=np.float64),
+                [x_tr_sp[sp.val_idx]],
+                nbsvm_C=best_nb_C,
+                ridge_alpha=best_ridge_a,
+                seed=seed,
+            )
+            l2_va_p.append(probs_l[0])
+            l2_va_pw.append(pw_l[0])
+            l2_va_mu.append(mu_l[0])
+
+    res_nb = save_all_oof_test_eval_helper(
+        name="sparse_v3_ridge_nbsvm",
+        family="sparse_linear_v3",
+        formulation="nbsvm_ordinal_plus_ridge_decoupled_multifield_citbins",
+        train_df=train_df,
+        id_threshold=id_thresh,
+        l1_val_idx=[sp.val_idx for sp in splits_l1],
+        l1_val_probs=l1_va_p,
+        l1_test_probs=l1_te_p,
+        l2_val_idx=[sp.val_idx for sp in splits_l2],
+        l2_val_probs=l2_va_p,
+        l1_val_p_worth=l1_va_pw,
+        l1_val_mu_gain=l1_va_mu,
+        l1_test_p_worth=l1_te_pw,
+        l1_test_mu_gain=l1_te_mu,
+        l2_val_p_worth=l2_va_pw,
+        l2_val_mu_gain=l2_va_mu,
+        use_overrides=True,
+        n_trials=n_trials,
+        seed=seed,
+        target_eval_n=target_eval_n,
+        wall_seconds=float(st_nb["wall_seconds"]),
+        peak_rss_mb=float(st_nb["rss_peak_mb"]),
+        params={
+            "nbsvm_C": best_nb_C,
+            "ridge_alpha": best_ridge_a,
+            "nbsvm_C_grid": nbsvm_C_grid,
+            "ridge_alpha_grid": ridge_alpha_grid,
+            "n_sparse_cols": int(x_tr_sp.shape[1]),
+            "cit_bins_cols": int(cit_tr.shape[1]),
+            "block_weights": block_weights,
+        },
+        out_dir=save_dir,
+    )
+
+    return [res_lr, res_nb]
+
+
+def _build_deep_v3_sparse_blocks(
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    deep_v3_df: pd.DataFrame,
+    cfg: ProjectConfig,
+) -> tuple[dict[str, csr_matrix], dict[str, csr_matrix]]:
+    """Build 4 unlabeled L2-normalized TF-IDF blocks from Deep Scholarly v3 text fields."""
+    from src.features.citation_graph import _resolve_enrichment_splits
+
+    v3_tr, v3_te = _resolve_enrichment_splits(train_df, test_df, deep_v3_df, cfg)
+    n_train = len(train_df)
+    v3_all = pd.concat([v3_tr, v3_te], ignore_index=True)
+
+    specs: tuple[tuple[str, str, int, int], ...] = (
+        ("author_career_topics", "author_career_topics_summary", 2, 15000),
+        ("cited_venues", "cited_venues_top5", 2, 15000),
+        ("citing_venues", "citing_venues_top5", 2, 15000),
+        ("oa_intro", "oa_intro_snippet", 2, 30000),
+    )
+    blocks_tr: dict[str, csr_matrix] = {}
+    blocks_te: dict[str, csr_matrix] = {}
+    for block_key, col_name, min_df, max_feats in specs:
+        texts = (
+            v3_all[col_name].fillna("").astype(str).tolist()
+            if col_name in v3_all.columns
+            else [""] * len(v3_all)
+        )
+        eff_min_df = min_df if sum(1 for t in texts if t.strip()) >= 20 else 1
+        mat = _safe_tfidf(
+            texts,
+            ngram_range=(1, 2),
+            min_df=eff_min_df,
+            lowercase=True,
+            token_pattern=r"[A-Za-z0-9_]{2,}",
+            max_features=max_feats,
+        )
+        blocks_tr[block_key] = mat[:n_train].tocsr()
+        blocks_te[block_key] = mat[n_train:].tocsr()
+    return blocks_tr, blocks_te
+
+
+def _strip_dup_overlap_from_foldsplits(
+    splits: list[FoldSplit],
+    dup_groups: np.ndarray,
+) -> list[FoldSplit]:
+    """Filter out any train_idx rows sharing a duplicate group with val_idx."""
+    out: list[FoldSplit] = []
+    for sp in splits:
+        tr_idx = np.asarray(sp.train_idx, dtype=np.int64)
+        va_idx = np.asarray(sp.val_idx, dtype=np.int64)
+        tr_w = np.asarray(sp.train_weights, dtype=np.float32)
+        val_dups = set(dup_groups[va_idx].tolist())
+        keep_mask = np.array([int(dup_groups[r]) not in val_dups for r in tr_idx.tolist()], dtype=bool)
+        out.append(
+            FoldSplit(
+                repeat_idx=sp.repeat_idx,
+                fold_idx=sp.fold_idx,
+                train_idx=tr_idx[keep_mask],
+                val_idx=va_idx,
+                train_weights=tr_w[keep_mask],
+            )
+        )
+    return out
+
+
+def run_session8_sparse_v4_models(
+    cfg: ProjectConfig | None = None,
+    profile: RuntimeProfile | None = None,
+    train_df: pd.DataFrame | None = None,
+    test_df: pd.DataFrame | None = None,
+    force_rebuild: bool = False,
+    config_path: str | Path = "configs/session8.yaml",
+    *,
+    cache_l1: dict[str, Any] | None = None,
+    cache_l2: dict[str, Any] | None = None,
+    doi_train_df: pd.DataFrame | None = None,
+    doi_test_df: pd.DataFrame | None = None,
+    enrichment_df: pd.DataFrame | None = None,
+    deep_v3_df: pd.DataFrame | None = None,
+    out_dir: Path | None = None,
+) -> list[ModelResult]:
+    """Train Session 8 sparse v4 models (`sparse_v4_ordinal_logreg`, `sparse_v4_ridge_nbsvm`)."""
+    from src.features.nested_oof_cache import build_or_load_session3_nested_oof_cache
+    from src.features.stage2_full2494_bridge import load_session8_settings
+
+    del force_rebuild  # Sparse v4 builds cleanly in seconds from cached parquets.
+    eff_cfg = cfg or load_config(config_path)
+    active_profile = profile or detect_hardware_profile()
+    s8 = load_session8_settings(eff_cfg, config_path=config_path)
+
+    save_dir = Path(out_dir) if out_dir is not None else Path(s8["models_s8_dir"])
+    save_dir.mkdir(parents=True, exist_ok=True)
+    enr_path = Path(s8["external_enrichment_path"])
+    v3_path = Path(s8["deep_enrichment_v3_path"])
+
+    seed = int(s8["seed"])
+    id_thresh = int(s8["id_threshold"])
+    w_lt713 = float(s8["w_lt713"])
+    dup_weight = float(s8["dup_weight"])
+    n_trials = int(s8["n_sim_trials"])
+    target_eval_n = int(s8["target_eval_n"])
+    set_global_determinism(seed, use_gpu=active_profile.use_gpu)
+
+    if cache_l1 is None:
+        cache_l1 = build_or_load_session3_nested_oof_cache(
+            eff_cfg, active_profile, w_lt713=w_lt713, dup_weight=dup_weight, layer="layer1"
+        )
+    if cache_l2 is None:
+        cache_l2 = build_or_load_session3_nested_oof_cache(
+            eff_cfg, active_profile, w_lt713=w_lt713, dup_weight=dup_weight, layer="layer2"
+        )
+
+    s1_dir = Path(s8["artifacts_dir"])
+    if train_df is None:
+        p = s1_dir / "train_clean.parquet"
+        if p.exists():
+            train_df = pd.read_parquet(p)
+        else:
+            raw_tr, _, _ = load_raw_datasets(eff_cfg)
+            train_df = clean_dataframe(raw_tr, is_train=True, id_threshold=id_thresh)
+
+    if test_df is None:
+        p = s1_dir / "test_clean.parquet"
+        if p.exists():
+            test_df = pd.read_parquet(p)
+        else:
+            _, raw_te, _ = load_raw_datasets(eff_cfg)
+            test_df = clean_dataframe(raw_te, is_train=False, id_threshold=id_thresh)
+
+    if doi_train_df is None or doi_test_df is None:
+        p_dtr = s1_dir / "doi_forensics_train.parquet"
+        p_dte = s1_dir / "doi_forensics_test.parquet"
+        if p_dtr.exists() and p_dte.exists():
+            doi_train_df = pd.read_parquet(p_dtr) if doi_train_df is None else doi_train_df
+            doi_test_df = pd.read_parquet(p_dte) if doi_test_df is None else doi_test_df
+        else:
+            dtr, dte = build_doi_forensic_features(train_df, test_df, eff_cfg)
+            doi_train_df = dtr if doi_train_df is None else doi_train_df
+            doi_test_df = dte if doi_test_df is None else doi_test_df
+
+    if enrichment_df is None:
+        if not enr_path.exists():
+            raise FileNotFoundError(f"Scholarly enrichment parquet not found at {enr_path}")
+        enrichment_df = pd.read_parquet(enr_path)
+
+    if deep_v3_df is None:
+        if not v3_path.exists():
+            raise FileNotFoundError(f"Deep scholarly v3 parquet not found at {v3_path}")
+        deep_v3_df = pd.read_parquet(v3_path)
+
+    sp_cfg = dict(s8.get("models_s8", {}).get("sparse_v4", {}) or {})
+    logreg_C_grid = [float(c) for c in sp_cfg.get("logreg_C_grid", [0.15, 0.35, 0.50, 1.0])]
+    logreg_max_iter = int(sp_cfg.get("logreg_max_iter", 1200))
+    nbsvm_C_grid = [float(c) for c in sp_cfg.get("nbsvm_C_grid", [0.25, 0.50, 1.0])]
+    ridge_alpha_grid = [float(a) for a in sp_cfg.get("ridge_alpha_grid", [3.0, 6.0, 12.0])]
+    cit_bin_w = float(sp_cfg.get("citation_bin_weight", 0.60))
+    fw = dict(sp_cfg.get("field_weights", {}) or {})
+
+    block_weights = {
+        "title_word": float(fw.get("title", 1.0)),
+        "title_char": 0.8 * float(fw.get("title", 1.0)),
+        "title_bm25": 0.6 * float(fw.get("title", 1.0)),
+        "abstract_tfidf": float(fw.get("abstract", 0.85)),
+        "abstract_bm25": 0.6 * float(fw.get("tldr", 0.85)),
+        "refs_tfidf": float(fw.get("keywords", 0.75)),
+        "topics_inst": float(fw.get("keywords", 0.75)),
+        "authors": float(fw.get("authors", 0.50)),
+        "authors_x_venue": float(fw.get("authors", 0.50)),
+        "cat_meta": float(fw.get("venue", 0.60)),
+        "cit_bins": float(fw.get("cit_bins", cit_bin_w)),
+        "author_career_topics": float(fw.get("author_career_topics", 0.75)),
+        "cited_venues": float(fw.get("cited_venues", 0.65)),
+        "citing_venues": float(fw.get("citing_venues", 0.65)),
+        "oa_intro": float(fw.get("oa_intro", 0.60)),
+    }
+
+    blocks_tr, blocks_te, _ = build_session3_sparse_blocks(
+        train_df=train_df,
+        test_df=test_df,
+        doi_train_df=doi_train_df,
+        doi_test_df=doi_test_df,
+        enrichment_df=enrichment_df,
+        cfg=eff_cfg,
+    )
+    cit_tr, cit_te = _build_nonneg_citation_bin_block(train_df, test_df, enrichment_df, eff_cfg)
+    blocks_tr["cit_bins"] = cit_tr
+    blocks_te["cit_bins"] = cit_te
+
+    v3_tr_blocks, v3_te_blocks = _build_deep_v3_sparse_blocks(train_df, test_df, deep_v3_df, eff_cfg)
+    blocks_tr.update(v3_tr_blocks)
+    blocks_te.update(v3_te_blocks)
+    v3_added_cols = int(sum(m.shape[1] for m in v3_tr_blocks.values()))
+
+    x_tr_sp, x_te_sp = build_weighted_sparse_blocks(blocks_tr, blocks_te, block_weights)
+
+    dup_groups = build_duplicate_group_ids(train_df)
+    splits_l1 = _strip_dup_overlap_from_foldsplits(list(cache_l1["splits"]), dup_groups)
+    splits_l2 = _strip_dup_overlap_from_foldsplits(list(cache_l2["splits"]), dup_groups)
+    rep0_splits = [sp for sp in splits_l1 if int(getattr(sp, "repeat_idx", 0)) == 0]
+    if not rep0_splits:
+        rep0_splits = splits_l1[:5]
+
+    y_all = train_df["Label"].to_numpy(dtype=np.int64)
+    ids_all = train_df["id"].to_numpy(dtype=np.int64)
+    ge713_mask = ids_all >= id_thresh
+    ge_indices = np.flatnonzero(ge713_mask)
+    pos_in_ge = {int(g): i for i, g in enumerate(ge_indices)}
+    ids_ge = ids_all[ge_indices]
+    y_ge = y_all[ge_indices]
+    fzm_ge = (
+        train_df["is_non_paper_header"].to_numpy()[ge_indices] == 1
+        if "is_non_paper_header" in train_df.columns
+        else np.zeros(len(ge_indices), dtype=bool)
+    )
+
+    # 1) Tune & train sparse_v4_ordinal_logreg
+    best_lr_C = logreg_C_grid[0]
+    best_lr_key = (-1.0, float("inf"))
+    with resource_monitor("session8:sparse_v4_ordinal_logreg", logger=_LOGGER) as st_lr:
+        for cand_C in logreg_C_grid:
+            oof_sum = np.zeros((len(ge_indices), 5), dtype=np.float64)
+            oof_cnt = np.zeros(len(ge_indices), dtype=np.int64)
+            for sp in rep0_splits:
+                (va_p,) = _fit_predict_ordinal_logreg(
+                    x_tr_sp[sp.train_idx],
+                    y_all[sp.train_idx],
+                    np.asarray(sp.train_weights, dtype=np.float64),
+                    [x_tr_sp[sp.val_idx]],
+                    C=cand_C,
+                    max_iter=logreg_max_iter,
+                    seed=seed,
+                )
+                for loc_i, g_i in enumerate(sp.val_idx):
+                    p_i = pos_in_ge.get(int(g_i))
+                    if p_i is not None:
+                        oof_sum[p_i] += va_p[loc_i]
+                        oof_cnt[p_i] += 1
+            oof_p = oof_sum / np.maximum(oof_cnt, 1)[:, None]
+            m_cand = evaluate_model_predictions(
+                ids_ge=ids_ge,
+                y_ge=y_ge,
+                force_zero_ge=fzm_ge,
+                probs=oof_p,
+                n_trials=min(200, n_trials),
+                seed=seed,
+                use_overrides=False,
+                target_eval_n=target_eval_n,
+            )
+            key = (float(m_cand["mean_298"]), -float(m_cand["logloss_cal"]))
+            if key > best_lr_key:
+                best_lr_key = key
+                best_lr_C = float(cand_C)
+
+        l1_va_p, l1_te_p, l2_va_p = [], [], []
+        for sp in splits_l1:
+            va_p, te_p = _fit_predict_ordinal_logreg(
+                x_tr_sp[sp.train_idx],
+                y_all[sp.train_idx],
+                np.asarray(sp.train_weights, dtype=np.float64),
+                [x_tr_sp[sp.val_idx], x_te_sp],
+                C=best_lr_C,
+                max_iter=logreg_max_iter,
+                seed=seed,
+            )
+            l1_va_p.append(va_p)
+            l1_te_p.append(te_p)
+        for sp in splits_l2:
+            (va_p,) = _fit_predict_ordinal_logreg(
+                x_tr_sp[sp.train_idx],
+                y_all[sp.train_idx],
+                np.asarray(sp.train_weights, dtype=np.float64),
+                [x_tr_sp[sp.val_idx]],
+                C=best_lr_C,
+                max_iter=logreg_max_iter,
+                seed=seed,
+            )
+            l2_va_p.append(va_p)
+
+    res_lr = save_all_oof_test_eval_helper(
+        name="sparse_v4_ordinal_logreg",
+        family="sparse_linear_v4",
+        formulation="ordinal_4thresh_multifield_citbins_deepv3",
+        train_df=train_df,
+        id_threshold=id_thresh,
+        l1_val_idx=[sp.val_idx for sp in splits_l1],
+        l1_val_probs=l1_va_p,
+        l1_test_probs=l1_te_p,
+        l2_val_idx=[sp.val_idx for sp in splits_l2],
+        l2_val_probs=l2_va_p,
+        use_overrides=False,
+        n_trials=n_trials,
+        seed=seed,
+        target_eval_n=target_eval_n,
+        wall_seconds=float(st_lr["wall_seconds"]),
+        peak_rss_mb=float(st_lr["rss_peak_mb"]),
+        params={
+            "C": best_lr_C,
+            "C_grid": logreg_C_grid,
+            "max_iter": logreg_max_iter,
+            "n_sparse_cols": int(x_tr_sp.shape[1]),
+            "cit_bins_cols": int(cit_tr.shape[1]),
+            "deep_v3_tfidf_cols": v3_added_cols,
+            "block_weights": block_weights,
+        },
+        out_dir=save_dir,
+    )
+
+    # 2) Tune & train sparse_v4_ridge_nbsvm
+    best_nb_C = nbsvm_C_grid[0]
+    best_ridge_a = ridge_alpha_grid[0]
+    best_nb_key = (-1.0, float("inf"))
+    with resource_monitor("session8:sparse_v4_ridge_nbsvm", logger=_LOGGER) as st_nb:
+        for cand_C in nbsvm_C_grid:
+            for cand_a in ridge_alpha_grid:
+                oof_p_sum = np.zeros((len(ge_indices), 5), dtype=np.float64)
+                oof_pw_sum = np.zeros(len(ge_indices), dtype=np.float64)
+                oof_mu_sum = np.zeros(len(ge_indices), dtype=np.float64)
+                oof_cnt = np.zeros(len(ge_indices), dtype=np.int64)
+                for sp in rep0_splits:
+                    probs_l, pw_l, mu_l = _fit_predict_ridge_nbsvm(
+                        x_tr_sp[sp.train_idx],
+                        y_all[sp.train_idx],
+                        np.asarray(sp.train_weights, dtype=np.float64),
+                        [x_tr_sp[sp.val_idx]],
+                        nbsvm_C=cand_C,
+                        ridge_alpha=cand_a,
+                        seed=seed,
+                    )
+                    for loc_i, g_i in enumerate(sp.val_idx):
+                        p_i = pos_in_ge.get(int(g_i))
+                        if p_i is not None:
+                            oof_p_sum[p_i] += probs_l[0][loc_i]
+                            oof_pw_sum[p_i] += pw_l[0][loc_i]
+                            oof_mu_sum[p_i] += mu_l[0][loc_i]
+                            oof_cnt[p_i] += 1
+                cnt_s = np.maximum(oof_cnt, 1)
+                m_cand = evaluate_model_predictions(
+                    ids_ge=ids_ge,
+                    y_ge=y_ge,
+                    force_zero_ge=fzm_ge,
+                    probs=oof_p_sum / cnt_s[:, None],
+                    p_worth=oof_pw_sum / cnt_s,
+                    mu_gain=oof_mu_sum / cnt_s,
+                    n_trials=min(200, n_trials),
+                    seed=seed,
+                    use_overrides=True,
+                    target_eval_n=target_eval_n,
+                )
+                key = (float(m_cand["mean_298"]), -float(m_cand["logloss_cal"]))
+                if key > best_nb_key:
+                    best_nb_key = key
+                    best_nb_C = float(cand_C)
+                    best_ridge_a = float(cand_a)
+
+        l1_va_p, l1_te_p, l2_va_p = [], [], []
+        l1_va_pw, l1_va_mu, l1_te_pw, l1_te_mu, l2_va_pw, l2_va_mu = [], [], [], [], [], []
+        for sp in splits_l1:
+            probs_l, pw_l, mu_l = _fit_predict_ridge_nbsvm(
+                x_tr_sp[sp.train_idx],
+                y_all[sp.train_idx],
+                np.asarray(sp.train_weights, dtype=np.float64),
+                [x_tr_sp[sp.val_idx], x_te_sp],
+                nbsvm_C=best_nb_C,
+                ridge_alpha=best_ridge_a,
+                seed=seed,
+            )
+            l1_va_p.append(probs_l[0])
+            l1_te_p.append(probs_l[1])
+            l1_va_pw.append(pw_l[0])
+            l1_te_pw.append(pw_l[1])
+            l1_va_mu.append(mu_l[0])
+            l1_te_mu.append(mu_l[1])
+        for sp in splits_l2:
+            probs_l, pw_l, mu_l = _fit_predict_ridge_nbsvm(
+                x_tr_sp[sp.train_idx],
+                y_all[sp.train_idx],
+                np.asarray(sp.train_weights, dtype=np.float64),
+                [x_tr_sp[sp.val_idx]],
+                nbsvm_C=best_nb_C,
+                ridge_alpha=best_ridge_a,
+                seed=seed,
+            )
+            l2_va_p.append(probs_l[0])
+            l2_va_pw.append(pw_l[0])
+            l2_va_mu.append(mu_l[0])
+
+    res_nb = save_all_oof_test_eval_helper(
+        name="sparse_v4_ridge_nbsvm",
+        family="sparse_linear_v4",
+        formulation="nbsvm_ordinal_plus_ridge_decoupled_multifield_citbins_deepv3",
+        train_df=train_df,
+        id_threshold=id_thresh,
+        l1_val_idx=[sp.val_idx for sp in splits_l1],
+        l1_val_probs=l1_va_p,
+        l1_test_probs=l1_te_p,
+        l2_val_idx=[sp.val_idx for sp in splits_l2],
+        l2_val_probs=l2_va_p,
+        l1_val_p_worth=l1_va_pw,
+        l1_val_mu_gain=l1_va_mu,
+        l1_test_p_worth=l1_te_pw,
+        l1_test_mu_gain=l1_te_mu,
+        l2_val_p_worth=l2_va_pw,
+        l2_val_mu_gain=l2_va_mu,
+        use_overrides=True,
+        n_trials=n_trials,
+        seed=seed,
+        target_eval_n=target_eval_n,
+        wall_seconds=float(st_nb["wall_seconds"]),
+        peak_rss_mb=float(st_nb["rss_peak_mb"]),
+        params={
+            "nbsvm_C": best_nb_C,
+            "ridge_alpha": best_ridge_a,
+            "nbsvm_C_grid": nbsvm_C_grid,
+            "ridge_alpha_grid": ridge_alpha_grid,
+            "n_sparse_cols": int(x_tr_sp.shape[1]),
+            "cit_bins_cols": int(cit_tr.shape[1]),
+            "deep_v3_tfidf_cols": v3_added_cols,
+            "block_weights": block_weights,
+        },
+        out_dir=save_dir,
+    )
+
+    return [res_lr, res_nb]

@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize, minimize_scalar
 from scipy.special import expit, logit
+from sklearn.model_selection import StratifiedKFold
 
 from src.optimization.metrics import exact_competition_metric, simulate_kaggle_298_splits
 
@@ -39,9 +40,21 @@ class OptimalPriorityPostProcessor:
       expected rank positions when predicting on ``N != target_eval_n`` rows.
     """
 
-    def __init__(self, target_eval_n: int = 298, decoupled: bool = True) -> None:
+    def __init__(
+        self,
+        target_eval_n: int = 298,
+        decoupled: bool = True,
+        q_weight_kappa: float = 1.0,
+        gamma_scale: float = 1.0,
+    ) -> None:
         self.target_eval_n = int(target_eval_n)
         self.decoupled = bool(decoupled)
+        self.q_weight_kappa = float(q_weight_kappa)
+        self.gamma_scale = float(gamma_scale)
+        if self.q_weight_kappa <= 0.0:
+            raise ValueError(f"q_weight_kappa must be > 0, got {self.q_weight_kappa}.")
+        if self.gamma_scale <= 0.0:
+            raise ValueError(f"gamma_scale must be > 0, got {self.gamma_scale}.")
         self.temperature_: float = 1.0
         self.temperature_probs_: float = 1.0
         self.platt_a_p_: float = 1.0
@@ -50,6 +63,25 @@ class OptimalPriorityPostProcessor:
         self.affine_b_mu_: float = 0.0
         self.has_p_calibration_: bool = False
         self.has_mu_calibration_: bool = False
+
+    def _score_from_qr(self, q: Any, r: Any) -> np.ndarray:
+        """Compute (optionally risk-averse) harmonic objective from Q and R."""
+        q_arr = np.asarray(q, dtype=np.float64)
+        r_arr = np.asarray(r, dtype=np.float64)
+        if abs(self.q_weight_kappa - 1.0) < 1e-12 and abs(self.gamma_scale - 1.0) < 1e-12:
+            denom = q_arr + r_arr
+            return np.where(
+                denom > 0.0,
+                (2.0 * q_arr * r_arr) / np.maximum(denom, 1e-15),
+                0.0,
+            )
+        q_eff = np.power(np.maximum(q_arr, 1e-12), self.q_weight_kappa)
+        r_eff = np.maximum(r_arr, 0.0) * self.gamma_scale
+        return np.where(
+            (q_arr > 0.0) & (r_arr > 0.0),
+            (2.0 * q_eff * r_eff) / np.maximum(q_eff + r_eff, 1e-15),
+            0.0,
+        )
 
     def fit_temperature(
         self,
@@ -196,8 +228,7 @@ class OptimalPriorityPostProcessor:
             return 0.0
         q_hat = float(np.dot(w_all[:m], mu_sorted[sel]) / w_cumsum[m - 1])
         r_hat = sum_p / total_p
-        denom = q_hat + r_hat
-        return float((2.0 * q_hat * r_hat) / denom) if denom > 0.0 else 0.0
+        return float(self._score_from_qr(q_hat, r_hat))
 
     def _coordinate_ascent_refine(
         self,
@@ -247,10 +278,7 @@ class OptimalPriorityPostProcessor:
                 new_num_rem = base_num - w_all[:m] * mu_s - suffix_rem
                 q_rem = new_num_rem / d_rem
                 r_rem = (base_p - p_s) / total_p
-                denom_rem = q_rem + r_rem
-                scores_rem = np.where(
-                    denom_rem > 0.0, (2.0 * q_rem * r_rem) / np.maximum(denom_rem, 1e-15), 0.0
-                )
+                scores_rem = self._score_from_qr(q_rem, r_rem)
                 top_rem_pos = int(np.argmax(scores_rem))
                 if scores_rem[top_rem_pos] > cand_best_score + 1e-12:
                     cand_best_score = float(scores_rem[top_rem_pos])
@@ -272,10 +300,7 @@ class OptimalPriorityPostProcessor:
                 new_num_add = base_num + w_all[ins_k] * mu_sorted[unsel_idx] - suffix_add[ins_k]
                 q_add = new_num_add / d_add
                 r_add = (base_p + p_sorted[unsel_idx]) / total_p
-                denom_add = q_add + r_add
-                scores_add = np.where(
-                    denom_add > 0.0, (2.0 * q_add * r_add) / np.maximum(denom_add, 1e-15), 0.0
-                )
+                scores_add = self._score_from_qr(q_add, r_add)
                 top_add_pos = int(np.argmax(scores_add))
                 if scores_add[top_add_pos] > cand_best_score + 1e-12:
                     cand_best_score = float(scores_add[top_add_pos])
@@ -349,7 +374,7 @@ class OptimalPriorityPostProcessor:
             )
 
             for gamma in _GAMMA_GRID:
-                u_vals = mu_s + gamma * p_s
+                u_vals = mu_s + (gamma * self.gamma_scale) * p_s
                 u_order = np.argsort(-u_vals, kind="mergesort")
                 for k in cutoff_counts:
                     sel = np.zeros(m_elig, dtype=bool)
@@ -367,12 +392,7 @@ class OptimalPriorityPostProcessor:
             # Pure mu-prefix Hedge Mode: evaluate all exact prefix cutoffs k=1..m_elig in O(m_elig)
             q_k = np.cumsum(w_all[:m_elig] * mu_s) / np.maximum(w_cumsum[:m_elig], 1e-15)
             r_k = np.cumsum(p_s) / total_p
-            denom_k = q_k + r_k
-            score_k = np.where(
-                denom_k > 0.0,
-                (2.0 * q_k * r_k) / np.maximum(denom_k, 1e-15),
-                0.0,
-            )
+            score_k = self._score_from_qr(q_k, r_k)
             best_k = int(np.argmax(score_k))
             best_sel = np.zeros(m_elig, dtype=bool)
             best_sel[: best_k + 1] = True
@@ -392,6 +412,139 @@ class OptimalPriorityPostProcessor:
 
         priorities[chosen_global] = np.clip(scaled, 0.01, 10.0)
         return priorities
+
+
+def fit_risk_averse_cutoff(
+    ids_ge: Any,
+    y_ge: Any,
+    oof_probs_raw: np.ndarray,
+    p_worth_override: np.ndarray | None = None,
+    mu_gain_override: np.ndarray | None = None,
+    force_zero_mask: np.ndarray | None = None,
+    decoupled: bool = True,
+    target_eval_n: int = 298,
+    kappa_grid: Sequence[float] = (0.85, 0.95, 1.0, 1.05, 1.12, 1.20, 1.30),
+    gamma_scale_grid: Sequence[float] = (0.80, 0.90, 1.0, 1.10, 1.20),
+    n_meta_folds: int = 5,
+    n_trials: int = 200,
+    seed: int = 42,
+    already_calibrated: bool = False,
+) -> dict[str, Any]:
+    """Select (q_weight_kappa, gamma_scale) via Nested Meta-CV on 298-split exact metric.
+
+    Calibrates OOF probabilities and optional overrides inside ``n_meta_folds`` stratified folds
+    (unless ``already_calibrated=True``) and evaluates each ``(kappa, gamma_scale)`` pair via
+    ``simulate_kaggle_298_splits``. A non-default pair ``!= (1.0, 1.0)`` is accepted ONLY if it
+    strictly improves ``mean_298`` without reducing ``p10_298``; otherwise falls back to ``(1.0, 1.0)``.
+    """
+    ids_arr = np.asarray(list(ids_ge))
+    y_arr = np.asarray(y_ge, dtype=np.int64)
+    probs_arr = np.clip(np.asarray(oof_probs_raw, dtype=np.float64), 1e-12, 1.0)
+    probs_arr /= np.sum(probs_arr, axis=1, keepdims=True)
+    n_rows = len(ids_arr)
+    if probs_arr.ndim != 2 or probs_arr.shape != (n_rows, 5) or len(y_arr) != n_rows:
+        raise ValueError("ids_ge, y_ge, and oof_probs_raw must be aligned with shape (N, 5).")
+
+    fzm_arr = (
+        None if force_zero_mask is None else np.asarray(force_zero_mask, dtype=bool)
+    )
+    p_ovr_arr = (
+        None
+        if p_worth_override is None
+        else np.clip(np.asarray(p_worth_override, dtype=np.float64), 0.0, 1.0)
+    )
+    mu_ovr_arr = (
+        None
+        if mu_gain_override is None
+        else np.clip(np.asarray(mu_gain_override, dtype=np.float64), 0.0, 1.0)
+    )
+
+    if already_calibrated:
+        cal_probs = probs_arr
+        cal_p = p_ovr_arr
+        cal_mu = mu_ovr_arr
+    else:
+        skf = StratifiedKFold(n_splits=int(n_meta_folds), shuffle=True, random_state=int(seed))
+        cal_probs = np.zeros_like(probs_arr)
+        cal_p = np.zeros(n_rows, dtype=np.float64) if p_ovr_arr is not None else None
+        cal_mu = np.zeros(n_rows, dtype=np.float64) if mu_ovr_arr is not None else None
+        for tr_idx, va_idx in skf.split(np.zeros(n_rows), y_arr):
+            post_f = OptimalPriorityPostProcessor(
+                target_eval_n=target_eval_n, decoupled=bool(decoupled)
+            )
+            post_f.fit_calibration(
+                probs_arr[tr_idx],
+                y_arr[tr_idx],
+                p_worth_override=None if p_ovr_arr is None else p_ovr_arr[tr_idx],
+                mu_gain_override=None if mu_ovr_arr is None else mu_ovr_arr[tr_idx],
+            )
+            cal_probs[va_idx] = _apply_temperature(probs_arr[va_idx], post_f.temperature_)
+            if cal_p is not None and p_ovr_arr is not None:
+                cal_p[va_idx] = post_f.calibrate_p_worth(p_ovr_arr[va_idx])
+            if cal_mu is not None and mu_ovr_arr is not None:
+                cal_mu[va_idx] = post_f.calibrate_mu_gain(mu_ovr_arr[va_idx])
+
+    def _eval_pair(kappa: float, g_scale: float) -> dict[str, float]:
+        post_eval = OptimalPriorityPostProcessor(
+            target_eval_n=target_eval_n,
+            decoupled=bool(decoupled),
+            q_weight_kappa=float(kappa),
+            gamma_scale=float(g_scale),
+        )
+        post_eval.temperature_ = 1.0
+        post_eval.temperature_probs_ = 1.0
+        return simulate_kaggle_298_splits(
+            ids=ids_arr,
+            y_true=y_arr,
+            oof_probs=cal_probs,
+            postprocessor=post_eval,
+            force_zero_mask=fzm_arr,
+            n_trials=int(n_trials),
+            seed=int(seed),
+            p_worth_override=cal_p if decoupled else None,
+            mu_gain_override=cal_mu if decoupled else None,
+        )
+
+    base_stats = _eval_pair(1.0, 1.0)
+    kappas = tuple(dict.fromkeys(float(k) for k in kappa_grid)) or (1.0,)
+    gammas = tuple(dict.fromkeys(float(g) for g in gamma_scale_grid)) or (1.0,)
+
+    candidates: list[dict[str, Any]] = []
+    best_kappa = 1.0
+    best_gamma = 1.0
+    best_stats = dict(base_stats)
+    accepted = False
+
+    for k_val in kappas:
+        for g_val in gammas:
+            is_default = abs(k_val - 1.0) < 1e-9 and abs(g_val - 1.0) < 1e-9
+            sim = dict(base_stats) if is_default else _eval_pair(k_val, g_val)
+            candidates.append({"q_weight_kappa": k_val, "gamma_scale": g_val, **sim})
+            if is_default:
+                continue
+            improves_mean = sim["mean_298"] > best_stats["mean_298"] + 1e-9
+            preserves_p10 = sim["p10_298"] >= base_stats["p10_298"] - 1e-12
+            beats_base = sim["mean_298"] > base_stats["mean_298"] + 1e-9
+            if beats_base and preserves_p10 and (
+                improves_mean
+                or (
+                    abs(sim["mean_298"] - best_stats["mean_298"]) <= 1e-9
+                    and sim["p10_298"] > best_stats["p10_298"]
+                )
+            ):
+                best_kappa = k_val
+                best_gamma = g_val
+                best_stats = sim
+                accepted = True
+
+    return {
+        "q_weight_kappa": float(best_kappa),
+        "gamma_scale": float(best_gamma),
+        "accepted": bool(accepted),
+        "baseline_stats": dict(base_stats),
+        "best_stats": dict(best_stats),
+        "candidates": candidates,
+    }
 
 
 def compute_temperature_sensitivity_curve(

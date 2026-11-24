@@ -40,6 +40,8 @@ CORE_PACKAGES: tuple[str, ...] = (
     "huggingface-hub",
     "safetensors",
     "tokenizers",
+    "sentencepiece",
+    "protobuf",
 )
 
 
@@ -746,6 +748,640 @@ def _format_session4_section(cfg: ProjectConfig) -> list[str]:
     return lines
 
 
+def _format_session5_section(cfg: ProjectConfig) -> list[str]:
+    root = cfg.project_root
+    s5_dir = root / "artifacts" / "session5"
+    gate5_path = s5_dir / "gate5_summary.json"
+    cit_path = s5_dir / "citation_ablation.json"
+    dv_path = s5_dir / "dual_view_ablation.json"
+    enr_audit_path = root / "data" / "external" / "enrichment_audit.json"
+    xlsx_s5 = cfg.reports_tables_dir / "session5_encoder_and_signal_audit.xlsx"
+
+    if not gate5_path.exists():
+        return []
+
+    gate5 = json.loads(gate5_path.read_text(encoding="utf-8"))
+    lines: list[str] = [
+        "### Session 5 Gate 5: Full-LLRD Encoders, Dual-View Embeddings, Citations & Nested Calibration",
+        "",
+    ]
+
+    enr = dict(gate5.get("enrichment_audit") or {})
+    if not enr and enr_audit_path.exists():
+        enr = json.loads(enr_audit_path.read_text(encoding="utf-8"))
+    pg = dict(enr.get("parity_gate", {}) or {})
+    if pg:
+        lines.extend(
+            [
+                "#### Enrichment v2 Parity Gate",
+                "",
+                "| Metric | Train (`id >= 713`) | Test (`596`) | Abs Diff | Gate (`<= 3.0%`) |",
+                "|---|---:|---:|---:|---|",
+                f"| Abstract / TLDR Coverage | `{_fmt_float(pg.get('train_ge713_abs_or_tldr_pct'), 2)}%` | `{_fmt_float(pg.get('test_abs_or_tldr_pct'), 2)}%` | `{_fmt_float(pg.get('abs_diff_pct'), 2)}%` | `{'PASS' if pg.get('passed') else 'FAIL'}` |",
+                f"| Canonical References Coverage | `{_fmt_float(pg.get('train_ge713_refs_pct'), 2)}%` | `{_fmt_float(pg.get('test_refs_pct'), 2)}%` | `{_fmt_float(pg.get('refs_abs_diff_pct'), 2)}%` | `{'PASS' if pg.get('passed') else 'FAIL'}` |",
+                "",
+            ]
+        )
+
+    lb_rows = list(gate5.get("encoder_leaderboard", []) or [])
+    if lb_rows:
+        lines.extend(
+            [
+                "#### Session 5 Full-LLRD Encoder Gate 5 Leaderboard (vs SciBERT Baseline)",
+                "",
+                "| Model | Role | L1 AUC | L1 Rho | L1 Cal LL | L1 Mean 298 | L1 P10 298 | L2 AUC | L2 Mean 298 |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for row in lb_rows:
+            l1 = dict(row.get("l1", {}) or {})
+            l2 = dict(row.get("l2", {}) or {})
+            lines.append(
+                f"| `{row.get('name', '-')}` | `{row.get('role', '-')}` | "
+                f"`{_fmt_float(l1.get('binary_auc', 0.0))}` | `{_fmt_float(l1.get('spearman_rho', 0.0))}` | "
+                f"`{_fmt_float(l1.get('logloss_cal', 0.0))}` | `{_fmt_float(l1.get('mean_298', 0.0))}` | "
+                f"`{_fmt_float(l1.get('p10_298', 0.0))}` | `{_fmt_float(l2.get('binary_auc', 0.0))}` | "
+                f"`{_fmt_float(l2.get('mean_298', 0.0))}` |"
+            )
+        lines.append("")
+
+    st1 = dict(gate5.get("stage1_cross_family_blend", {}) or {})
+    if st1:
+        lines.extend(
+            [
+                "#### Stage-1 Cross-Family Blend & Risk-Averse Calibration Audit",
+                "",
+                "| Variant | Cal Source | Kappa | Gamma Scale | L1 Mean 298 | L1 P10 298 | L1 Cal LL | L2 Mean 298 | OOF Kept % | Test Kept % |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for key, lbl in (
+            ("s4_panel_only", "S4 Diverse Panel Only"),
+            ("s5_plus_s4_plugin", "Stage-1 S5+S4 Plug-in"),
+            ("s5_plus_s4_risk_averse", "Stage-1 S5+S4 Risk-Averse"),
+        ):
+            sub = dict(st1.get(key, {}) or {})
+            np_d = dict(sub.get("nested_primary", {}) or {})
+            l2_d = dict(sub.get("layer2_primary", {}) or {})
+            if np_d:
+                lines.append(
+                    f"| {lbl} | `{sub.get('calibration_source', '-')}` | "
+                    f"`{_fmt_float(sub.get('q_weight_kappa', 1.0), 2)}` | `{_fmt_float(sub.get('gamma_scale', 1.0), 2)}` | "
+                    f"`{_fmt_float(np_d.get('mean_298', 0.0), 5)}` | `{_fmt_float(np_d.get('p10_298', 0.0), 5)}` | "
+                    f"`{_fmt_float(np_d.get('logloss_cal', 0.0), 5)}` | `{_fmt_float(l2_d.get('mean_298', 0.0), 5)}` | "
+                    f"`{_fmt_float(sub.get('oof_kept_pct_298', 0.0), 2)}%` | `{_fmt_float(sub.get('test_kept_pct', 0.0), 2)}%` |"
+                )
+        lines.append("")
+        sp_gbdt = gate5.get("mean_s5_vs_s4_gbdt_spearman")
+        if sp_gbdt is not None:
+            lines.append(f"- **Mean S5 vs S4 GBDT Spearman Correlation (`mu_gain`)**: `{_fmt_float(sp_gbdt)}`")
+            lines.append("")
+
+    lines.extend(
+        [
+            "#### Session 5 Artifacts",
+            "",
+            "| Artifact | Relative Location | Status |",
+            "|---|---|---|",
+            f"| Gate 5 Summary JSON | `artifacts/session5/gate5_summary.json` | `{'ready' if gate5_path.exists() else 'pending'}` |",
+            f"| Citation Ablation JSON | `artifacts/session5/citation_ablation.json` | `{'ready' if cit_path.exists() else 'pending'}` |",
+            f"| Dual-View Embedding Ablation JSON | `artifacts/session5/dual_view_ablation.json` | `{'ready' if dv_path.exists() else 'pending'}` |",
+            f"| Stage-1 Correlation Matrix | `artifacts/session5/stage1_correlation_matrix.csv` | `{'ready' if (s5_dir / 'stage1_correlation_matrix.csv').exists() else 'pending'}` |",
+            f"| Session 5 Audit Workbook (4 Tabs) | `reports/tables/session5_encoder_and_signal_audit.xlsx` | `{'ready' if xlsx_s5.exists() else 'pending'}` |",
+            "",
+        ]
+    )
+    return lines
+
+
+def _format_session6_section(cfg: ProjectConfig) -> list[str]:
+    root = cfg.project_root
+    s6_dir = root / "artifacts" / "session6"
+    ens_path = s6_dir / "ensemble_summary.json"
+    lb_path = s6_dir / "leaderboard_session6.csv"
+    opt_path = s6_dir / "optimization_log.json"
+    ps_path = s6_dir / "prior_shift_audit.csv"
+    xlsx_s6 = cfg.reports_tables_dir / "session6_final_experiments_and_error_analysis.xlsx"
+    report_pdf = root / "reports" / "REPORT.pdf"
+
+    if not ens_path.exists() and not lb_path.exists():
+        return []
+
+    lines: list[str] = [
+        "### Session 6 Stage-2 Neural-to-GBDT Stacking, Strictly Nested Calibration & Anti-Drift Optimization",
+        "",
+    ]
+
+    if lb_path.exists():
+        lb_df = pd.read_csv(lb_path)
+        if len(lb_df) > 0:
+            lines.extend(
+                [
+                    "#### Session 6 Multi-Family Leaderboard (`22` Models across Stage-1/Stage-2/Anchors)",
+                    "",
+                    "| Model | Family | Pool | Eff Weight | L1 Mean 298 | P10 298 | AUC | Spearman | Cal LL | L2 Mean 298 |",
+                    "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for _, row in lb_df.iterrows():
+                lines.append(
+                    f"| `{row.get('name', '-')}` | `{row.get('family', '-')}` | "
+                    f"`{'Y' if bool(row.get('in_winning_pool', False)) else 'N'}` | "
+                    f"`{_fmt_float(row.get('effective_weight', 0.0))}` | "
+                    f"`{_fmt_float(row.get('l1_mean_298', 0.0), 5)}` | "
+                    f"`{_fmt_float(row.get('l1_p10_298', 0.0), 5)}` | "
+                    f"`{_fmt_float(row.get('l1_auc', 0.0))}` | "
+                    f"`{_fmt_float(row.get('l1_rho', 0.0))}` | "
+                    f"`{_fmt_float(row.get('l1_logloss_cal', 0.0))}` | "
+                    f"`{_fmt_float(row.get('l2_mean_298', 0.0), 5)}` |"
+                )
+            lines.append("")
+
+    if ens_path.exists():
+        ens = json.loads(ens_path.read_text(encoding="utf-8"))
+        lines.extend(
+            [
+                f"#### Session 6 Final Ensemble & Strictly Nested Calibration (`calibration_source={ens.get('calibration_source', '-')}`)",
+                "",
+                "| Variant | Strategy / Mode | Mean 298 | Std 298 | P10 298 | Mean Q | Mean R | OOF Kept % | Binary AUC | Cal LL |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for key, label, mode_str in (
+            ("nested_primary", "Nested Primary (Selected)", f"{ens.get('meta_strategy', '-')}/{ens.get('winning_channel_mode', '-')}"),
+            ("nested_hedge", f"Nested Hedge (`kappa={ens.get('hedge_q_weight_kappa', 1.08)}`)", f"{ens.get('hedge_strategy', '-')}/{ens.get('hedge_channel_mode', '-')}"),
+            ("layer2_ensemble", "Layer 2 Author-GroupKFold Primary", "0% author overlap"),
+            ("layer2_hedge", "Layer 2 Author-GroupKFold Hedge", "0% author overlap"),
+        ):
+            sub = ens.get(key)
+            if isinstance(sub, dict) and "mean_298" in sub:
+                kept_raw = float(sub.get("mean_kept_pct", 0.0))
+                kept_pct = kept_raw * 100.0 if kept_raw <= 1.0 else kept_raw
+                lines.append(
+                    f"| {label} | `{mode_str}` | "
+                    f"`{_fmt_float(sub.get('mean_298'), 5)}` | `{_fmt_float(sub.get('std_298'))}` | "
+                    f"`{_fmt_float(sub.get('p10_298'), 5)}` | `{_fmt_float(sub.get('mean_Q'))}` | "
+                    f"`{_fmt_float(sub.get('mean_R'))}` | `{kept_pct:.2f}%` | "
+                    f"`{_fmt_float(sub.get('binary_auc'))}` | `{_fmt_float(sub.get('logloss_cal', 0.0))}` |"
+                )
+        lines.append("")
+
+        ad_p = ens.get("anti_drift_primary", {}) or {}
+        ad_h = ens.get("anti_drift_hedge", {}) or {}
+        cs = ens.get("correlation_stats", {}) or {}
+        if ad_p:
+            vp = ad_p.get("venue_kept_pct", {}) or {}
+            vh = ad_h.get("venue_kept_pct", {}) or {}
+            lines.extend(
+                [
+                    f"- **Anti-Drift Gate**: Primary `{'PASS' if ad_p.get('passed') else 'FAIL'}` "
+                    f"(Test kept=`{_fmt_float(ad_p.get('test_kept_pct'), 2)}%` [`{ad_p.get('test_kept_count', 0)}/596`], "
+                    f"`lpnmr={_fmt_float(vp.get('lpnmr'), 2)}%`, `lics={_fmt_float(vp.get('lics'), 2)}%`, "
+                    f"`auth_missing=1` kept=`{_fmt_float(100.0 * float(ad_p.get('auth_missing_1_kept_rate', 0.0)), 2)}%` "
+                    f"< `auth_missing=0` kept=`{_fmt_float(100.0 * float(ad_p.get('auth_missing_0_kept_rate', 0.0)), 2)}%`, "
+                    f"mean_prio=`{_fmt_float(ad_p.get('auth_missing_1_mean_prio'))}` < `2.80`) | "
+                    f"Hedge `{'PASS' if ad_h.get('passed') else 'FAIL'}` "
+                    f"(Test kept=`{_fmt_float(ad_h.get('test_kept_pct'), 2)}%` [`{ad_h.get('test_kept_count', 0)}/596`], "
+                    f"`lpnmr={_fmt_float(vh.get('lpnmr'), 2)}%`).",
+                    f"- **Calibration & Diversity**: `strict_nested_calibration={ens.get('strict_nested_calibration')}`, "
+                    f"`T={_fmt_float(ens.get('temperature'))}`, "
+                    f"Active pool inter-family off-diag corr `r={_fmt_float(cs.get('active_pool_mean_inter_family_offdiag_mu'))}` (`n={cs.get('active_pool_n_models', 0)}` models).",
+                    "",
+                ]
+            )
+
+    if opt_path.exists():
+        raw_opt = json.loads(opt_path.read_text(encoding="utf-8"))
+        init_g = (raw_opt.get("initial_baseline", {}) or {}).get("gate_metrics", {}) or {}
+        init_ad = (raw_opt.get("initial_baseline", {}) or {}).get("anti_drift", {}) or {}
+        rounds = list(raw_opt.get("rounds", []) or [])
+        if rounds:
+            lines.extend(
+                [
+                    "#### Session 6 4-Round Autonomous Optimization Log",
+                    "",
+                    "| Step | Description | Status | L1 Mean 298 | L1 P10 298 | L2 Mean 298 | Test Kept % |",
+                    "|---|---|---|---:|---:|---:|---:|",
+                    f"| `Initial` | `all_s5_s6 + l1_simplex` | `BASELINE` | `{_fmt_float(init_g.get('l1_mean_298'), 5)}` | `{_fmt_float(init_g.get('l1_p10_298'), 5)}` | `{_fmt_float(init_g.get('l2_mean_298'), 5)}` | `{_fmt_float(init_ad.get('test_kept_pct'), 2)}%` |",
+                ]
+            )
+            for rd in rounds:
+                g = rd.get("chosen_gate") or rd.get("candidate_gate") or {}
+                ad = rd.get("chosen_anti_drift") or rd.get("candidate_anti_drift") or init_ad
+                lines.append(
+                    f"| `Round {rd.get('round', '-')}` | `{rd.get('name', '-')}` | `{rd.get('status', '-')}` | "
+                    f"`{_fmt_float(g.get('l1_mean_298'), 5)}` | `{_fmt_float(g.get('l1_p10_298'), 5)}` | "
+                    f"`{_fmt_float(g.get('l2_mean_298'), 5)}` | `{_fmt_float(ad.get('test_kept_pct'), 2)}%` |"
+                )
+            lines.append("")
+
+    if ps_path.exists():
+        ps_df = pd.read_csv(ps_path)
+        if len(ps_df) > 0:
+            lines.extend(
+                [
+                    "#### Session 6 Train (`id >= 713`) vs Test (`596`) Prior-Shift Audit",
+                    "",
+                    "| Venue | N OOF | OOF True Worth % | OOF Pred Worth % | OOF Kept % | N Test | Test Pred Worth % | Test Kept % | Worth Shift (pp) | Kept Shift (pp) |",
+                    "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for _, row in ps_df.iterrows():
+                lines.append(
+                    f"| `{row.get('venue', '-')}` | `{int(row.get('n_oof', 0))}` | "
+                    f"`{_fmt_float(row.get('oof_true_worth_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('oof_pred_worth_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('oof_kept_pct'), 2)}%` | "
+                    f"`{int(row.get('n_test', 0))}` | "
+                    f"`{_fmt_float(row.get('test_pred_worth_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('test_kept_pct'), 2)}%` | "
+                    f"`{float(row.get('pred_worth_shift_pp', 0.0)):+.2f}` | "
+                    f"`{float(row.get('kept_shift_pp', 0.0)):+.2f}` |"
+                )
+            lines.append("")
+
+    lines.extend(
+        [
+            "#### Session 6 Deliverables & Reproducibility Commands",
+            "",
+            "| Deliverable | Relative Location | Status |",
+            "|---|---|---|",
+            f"| Primary Submission (`l2_logit_stacker / override_decoupled`) | `submissions/submission.csv` | `{'ready' if (cfg.submissions_dir / 'submission.csv').exists() else 'pending'}` |",
+            f"| Hedge Submission (`kappa=1.08 / prob_derived`) | `submissions/submission_hedge.csv` | `{'ready' if (cfg.submissions_dir / 'submission_hedge.csv').exists() else 'pending'}` |",
+            f"| Archived S4 Submissions | `submissions/archive/session4_{{primary_064299,hedge_064702}}.csv` | `{'ready' if (cfg.submissions_dir / 'archive' / 'session4_hedge_064702.csv').exists() else 'pending'}` |",
+            f"| Session 6 Audit Workbook (5 Tabs) | `reports/tables/session6_final_experiments_and_error_analysis.xlsx` | `{'ready' if xlsx_s6.exists() else 'pending'}` |",
+            f"| Session 6 Figures (5x 300-DPI PNG) | `reports/figures/fig{{1..5}}_session6_*.png` | `{'ready' if (root / 'reports' / 'figures' / 'fig5_session6_submission_forensics_comparison.png').exists() else 'pending'}` |",
+            f"| Academic Report (Markdown + PDF) | `reports/REPORT.md`, `reports/REPORT.pdf` | `{'ready' if report_pdf.exists() else 'pending'}` |",
+            "",
+            "```powershell",
+            "# PC / GPU full Session 6 pipeline (WP1 + WP2 + WP3 + WP4)",
+            "uv run python main.py --mode full --config configs/session6.yaml --profile pc --seed 42",
+            "",
+            "# Fast deterministic re-evaluation from saved caches (PC or offline Laptop CPU)",
+            "uv run python main.py --mode evaluate --config configs/session6.yaml --profile auto --seed 42",
+            "uv run python main.py --mode evaluate --config configs/session6.yaml --profile laptop --seed 42",
+            "",
+            "# Regenerate Session 6 figures, 5-tab Excel workbook, PDF report, and docs",
+            "uv run python main.py --mode report --config configs/session6.yaml --profile pc --seed 42",
+            "```",
+            "",
+        ]
+    )
+    return lines
+
+
+def _format_session7_section(cfg: ProjectConfig) -> list[str]:
+    root = cfg.project_root
+    s7_dir = root / "artifacts" / "session7"
+    gate7_path = s7_dir / "gate7_summary.json"
+    if not gate7_path.exists():
+        return []
+
+    gate7 = json.loads(gate7_path.read_text(encoding="utf-8"))
+    v3_audit_path = root / "data" / "external" / "deep_enrichment_v3_audit.json"
+    v3_audit = dict(gate7.get("parity_gate", {}) or {})
+    if not v3_audit and v3_audit_path.exists():
+        v3_audit = json.loads(v3_audit_path.read_text(encoding="utf-8"))
+
+    lines: list[str] = [
+        "### Session 7: Deep Scholarly Enrichment v3, Full-2494 Non-LLM Encoders, Clean Dual-View & Quick Blend",
+        "",
+    ]
+
+    cov_overall = dict((v3_audit.get("parity_coverage", {}) or {}).get("overall", {}) or {})
+    if not cov_overall and "overall" in v3_audit:
+        cov_overall = dict(v3_audit.get("overall", {}) or {})
+    if cov_overall:
+        max_diff = v3_audit.get("parity_max_diff_pct", 4.0)
+        lines.extend(
+            [
+                f"#### Deep Enrichment v3 Source A/B/C Parity Gate (`<= {max_diff}%` Max Diff)",
+                "",
+                "| Signal | Train (`id >= 713`) | Train (`id < 713`) | Test (`596`) | Abs Diff (pp) | Gate |",
+                "|---|---:|---:|---:|---:|---|",
+            ]
+        )
+        for sig, label in (
+            ("has_cited_venues", "Source A1: Cited Venues (`has_cited_venues`)"),
+            ("has_citing_venues", "Source A2: Citing Venues (`has_citing_venues`)"),
+            ("has_author_profile", "Source B: Author Profile (`has_author_profile`)"),
+            ("has_oa_intro", "Source C: OA Intro (`has_oa_intro`)"),
+            ("has_abstract_v3", "Source C: Abstract v3 (`has_abstract_v3`)"),
+        ):
+            row = dict(cov_overall.get(sig, {}) or {})
+            if row:
+                lines.append(
+                    f"| {label} | `{_fmt_float(row.get('train_ge713'), 2)}%` | "
+                    f"`{_fmt_float(row.get('train_lt713'), 2)}%` | "
+                    f"`{_fmt_float(row.get('test'), 2)}%` | "
+                    f"`{_fmt_float(row.get('abs_diff_pp'), 2)}` | "
+                    f"`{'PASS' if row.get('pass') else 'FAIL'}` |"
+                )
+        lines.append("")
+
+    lb_s7 = list(gate7.get("encoder_leaderboard_s7", []) or [])
+    if lb_s7:
+        lines.extend(
+            [
+                "#### Session 7 Full-2494 Non-LLM Encoders Leaderboard",
+                "",
+                "| Model | Prompt / Len | L1 Mean 298 | P10 298 | L1 AUC | `lics` AUC | `cav` AUC | Cal LL | L2 Mean 298 | VRAM MB | Wall s | 2494-OOF |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+            ]
+        )
+        for row in lb_s7:
+            l1 = dict(row.get("l1", {}) or {})
+            l2 = dict(row.get("l2", {}) or {})
+            sv = dict(row.get("subvenue_auc_l1", {}) or {})
+            lines.append(
+                f"| `{row.get('name', '-')}` | `{row.get('prompt_mode', '-')}/{row.get('max_length', '-')}` | "
+                f"`{_fmt_float(l1.get('mean_298', 0.0), 5)}` | `{_fmt_float(l1.get('p10_298', 0.0), 5)}` | "
+                f"`{_fmt_float(l1.get('binary_auc', 0.0))}` | `{_fmt_float(sv.get('lics_main', 0.0))}` | "
+                f"`{_fmt_float(sv.get('cav_main', 0.0))}` | `{_fmt_float(l1.get('logloss_cal', 0.0))}` | "
+                f"`{_fmt_float(l2.get('mean_298', 0.0), 5)}` | `{_fmt_float(row.get('peak_vram_mb', 0.0), 1)}` | "
+                f"`{_fmt_float(row.get('wall_seconds', 0.0), 1)}` | `{'YES' if row.get('has_all2494_oof') else 'NO'}` |"
+            )
+        lines.append("")
+
+    dv_clean = dict(gate7.get("dual_view_clean", {}) or {})
+    if dv_clean:
+        dv_l1 = dict((dv_clean.get("layer1_repeat0", {}) or {}).get("metrics", {}) or {})
+        dv_l2 = dict((dv_clean.get("layer2_author_group", {}) or {}).get("metrics", {}) or {})
+        s5_ref = dict(dv_clean.get("session5_buggy_reference", {}) or {})
+        s5_l1 = dict((s5_ref.get("l1", {}) or {}).get("metrics", {}) or {})
+        lines.extend(
+            [
+                "#### Dual-View Clean Probe Fix (`24` Curated Cols vs Session 5 `141` Cols)",
+                "",
+                "| Variant | Cols | L1 Mean 298 | L1 AUC | Raw LL | Cal LL | Temperature | L2 Mean 298 |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        if s5_l1:
+            s5_l2 = dict((s5_ref.get("l2", {}) or {}).get("metrics", {}) or {})
+            lines.append(
+                f"| `S5 dual_view_oof_block_141cols` (in-sample leak) | `141` | "
+                f"`{_fmt_float(s5_l1.get('mean_298', 0.0), 5)}` | `{_fmt_float(s5_l1.get('binary_auc', 0.0))}` | "
+                f"`{_fmt_float(s5_l1.get('logloss_raw', 0.0))}` | `{_fmt_float(s5_l1.get('logloss_cal', 0.0))}` | "
+                f"`{_fmt_float(s5_l1.get('temperature', 0.0))}` | `{_fmt_float(s5_l2.get('mean_298', 0.0), 5)}` |"
+            )
+        lines.append(
+            f"| `S7 dual_view_clean` (inner-CV OOF + L2 reg) | `{dv_clean.get('n_cols', 24)}` | "
+            f"`{_fmt_float(dv_l1.get('mean_298', 0.0), 5)}` | `{_fmt_float(dv_l1.get('binary_auc', 0.0))}` | "
+            f"`{_fmt_float(dv_l1.get('logloss_raw', 0.0))}` | `{_fmt_float(dv_l1.get('logloss_cal', 0.0))}` | "
+            f"`{_fmt_float(dv_l1.get('temperature', 0.0))}` | `{_fmt_float(dv_l2.get('mean_298', 0.0), 5)}` |"
+        )
+        lines.append("")
+
+    qb = dict(gate7.get("quick_blends", {}) or {})
+    pools = dict(qb.get("pools", {}) or {})
+    s6_ref = dict(gate7.get("s6_primary_reference", {}) or {})
+    if pools:
+        lines.extend(
+            [
+                f"#### Stage-1 Quick Blends (`calibration_source={qb.get('calibration_source', 'nested_oof_raw')}`) vs S6 Primary Reference",
+                "",
+                "| Pool / Reference | Strategy | Models | L1 Mean 298 | P10 298 | L1 AUC | `lics` AUC | `cav` AUC | Cal LL | L2 Mean 298 | Test Kept % |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for pool_name, pdata in pools.items():
+            sel = dict(pdata.get("selected", {}) or {})
+            l1m = dict(sel.get("nested_primary", {}) or {})
+            l2m = dict(sel.get("layer2_primary", {}) or {})
+            sv = dict(sel.get("subvenue_auc_l1", {}) or {})
+            lines.append(
+                f"| `{pool_name}` | `{sel.get('meta_strategy', '-')}` | `{pdata.get('n_models', 0)}` | "
+                f"`{_fmt_float(l1m.get('mean_298', 0.0), 5)}` | `{_fmt_float(l1m.get('p10_298', 0.0), 5)}` | "
+                f"`{_fmt_float(l1m.get('binary_auc', 0.0))}` | `{_fmt_float(sv.get('lics_main', 0.0))}` | "
+                f"`{_fmt_float(sv.get('cav_main', 0.0))}` | `{_fmt_float(l1m.get('logloss_cal', 0.0))}` | "
+                f"`{_fmt_float(l2m.get('mean_298', 0.0), 5)}` | `{_fmt_float(sel.get('test_kept_pct', 0.0), 2)}%` |"
+            )
+        if s6_ref:
+            sv_s6 = dict(s6_ref.get("subvenue_auc", {}) or {})
+            lines.append(
+                f"| `S6_primary_reference` | `l2_logit_stacker` | `17` | "
+                f"`{_fmt_float(s6_ref.get('mean_298', 0.0), 5)}` | `{_fmt_float(s6_ref.get('p10_298', 0.0), 5)}` | "
+                f"`{_fmt_float(s6_ref.get('binary_auc', 0.0))}` | `{_fmt_float(sv_s6.get('lics_main', 0.0))}` | "
+                f"`{_fmt_float(sv_s6.get('cav_main', 0.0))}` | `{_fmt_float(s6_ref.get('logloss_cal', 0.0))}` | "
+                f"`{_fmt_float(s6_ref.get('l2_mean_298', 0.0), 5)}` | `{_fmt_float(s6_ref.get('test_kept_pct', 0.0), 2)}%` |"
+            )
+        lines.append("")
+
+    xlsx_s7 = cfg.reports_tables_dir / "session7_deep_enrichment_and_encoders_audit.xlsx"
+    lines.extend(
+        [
+            "#### Session 7 Gate 7 Artifacts",
+            "",
+            "| Artifact | Relative Location | Status |",
+            "|---|---|---|",
+            f"| Gate 7 Summary JSON | `artifacts/session7/gate7_summary.json` | `{'ready' if gate7_path.exists() else 'pending'}` |",
+            f"| Clean Dual-View Ablation & NPZs | `artifacts/session7/dual_view_clean_ablation.json`, `dual_view_clean_{{l1,l2}}.npz` | `{'ready' if (s7_dir / 'dual_view_clean_ablation.json').exists() else 'pending'}` |",
+            f"| Session 7 Audit Workbook (4 Tabs) | `reports/tables/session7_deep_enrichment_and_encoders_audit.xlsx` | `{'ready' if xlsx_s7.exists() else 'pending'}` |",
+            "",
+        ]
+    )
+    return lines
+
+
+def _format_session8_section(cfg: ProjectConfig) -> list[str]:
+    root = cfg.project_root
+    s8_dir = root / "artifacts" / "session8"
+    ens_path = s8_dir / "ensemble_summary.json"
+    lb_path = s8_dir / "leaderboard_session8.csv"
+    opt_path = s8_dir / "optimization_log.json"
+    ps_path = s8_dir / "prior_shift_audit.csv"
+    xlsx_s8 = cfg.reports_tables_dir / "session8_final_experiments_and_error_analysis.xlsx"
+    report_pdf = root / "reports" / "REPORT.pdf"
+
+    if not ens_path.exists() and not lb_path.exists():
+        return []
+
+    lines: list[str] = [
+        "### Session 8: Full-2494 Stage-2 Stacking, Venue Specialists, Prior-Shift Guard & Final CO3029 Deliverables",
+        "",
+    ]
+
+    if lb_path.exists():
+        lb_df = pd.read_csv(lb_path)
+        if len(lb_df) > 0:
+            lines.extend(
+                [
+                    f"#### Session 8 Multi-Family Leaderboard (`{len(lb_df)}` Entries across Stage-1/Stage-2/Specialists/Anchors)",
+                    "",
+                    "| Model | Family | Pool | Eff Weight | L1 Mean 298 | P10 298 | AUC | `lics` AUC | `cav` AUC | Cal LL | L2 Mean 298 |",
+                    "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for _, row in lb_df.iterrows():
+                lines.append(
+                    f"| `{row.get('name', '-')}` | `{row.get('family', '-')}` | "
+                    f"`{'Y' if bool(row.get('in_winning_pool', False)) else 'N'}` | "
+                    f"`{_fmt_float(row.get('effective_weight', 0.0))}` | "
+                    f"`{_fmt_float(row.get('l1_mean_298', 0.0), 5)}` | "
+                    f"`{_fmt_float(row.get('l1_p10_298', 0.0), 5)}` | "
+                    f"`{_fmt_float(row.get('l1_auc', 0.0))}` | "
+                    f"`{_fmt_float(row.get('lics_main', 0.0))}` | "
+                    f"`{_fmt_float(row.get('cav_main', 0.0))}` | "
+                    f"`{_fmt_float(row.get('l1_logloss_cal', 0.0))}` | "
+                    f"`{_fmt_float(row.get('l2_mean_298', 0.0), 5)}` |"
+                )
+            lines.append("")
+
+    if ens_path.exists():
+        ens = json.loads(ens_path.read_text(encoding="utf-8"))
+        lines.extend(
+            [
+                f"#### Session 8 Final Ensemble & Strictly Nested Calibration (`calibration_source={ens.get('calibration_source', '-')}`)",
+                "",
+                "| Variant | Strategy / Policy | Mean 298 | Std 298 | P10 298 | Mean Q | Mean R | OOF Kept % | Binary AUC | `lics` / `cav` AUC | Cal LL |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|",
+            ]
+        )
+        sv_map = ens.get("canonical_subvenue_aucs", {}) or {}
+        sv_p = sv_map.get("primary", {}) or {}
+        sv_h = sv_map.get("hedge", {}) or {}
+        prim_policy = (
+            f"{ens.get('meta_strategy', '-')}/{ens.get('winning_channel_mode', '-')}"
+            f" (gamma={_fmt_float(ens.get('gamma_scale', 1.0), 2)}, delta={_fmt_float(ens.get('prior_shift_delta', 0.0), 2)})"
+        )
+        hdg_policy = (
+            f"{ens.get('hedge_strategy', '-')}/{ens.get('hedge_channel_mode', '-')}"
+            f" (kappa={_fmt_float(ens.get('hedge_q_weight_kappa', 1.05), 2)}, delta={_fmt_float(ens.get('hedge_prior_shift_delta', 0.0), 2)})"
+        )
+        for key, label, mode_str, sv_d in (
+            ("nested_primary", "Nested Primary (Selected)", prim_policy, sv_p),
+            ("nested_hedge", "Nested Hedge (Risk-Averse)", hdg_policy, sv_h),
+            ("layer2_ensemble", "Layer 2 Author-GroupKFold Primary", "0% author overlap", {}),
+            ("layer2_hedge", "Layer 2 Author-GroupKFold Hedge", "0% author overlap", {}),
+        ):
+            sub = ens.get(key)
+            if isinstance(sub, dict) and "mean_298" in sub:
+                kept_raw = float(sub.get("mean_kept_pct", 0.0))
+                kept_pct = kept_raw * 100.0 if kept_raw <= 1.0 else kept_raw
+                sv_str = (
+                    f"`{_fmt_float(sv_d.get('lics_main'))}` / `{_fmt_float(sv_d.get('cav_main'))}`"
+                    if sv_d
+                    else "—"
+                )
+                lines.append(
+                    f"| {label} | `{mode_str}` | "
+                    f"`{_fmt_float(sub.get('mean_298'), 5)}` | `{_fmt_float(sub.get('std_298'))}` | "
+                    f"`{_fmt_float(sub.get('p10_298'), 5)}` | `{_fmt_float(sub.get('mean_Q'))}` | "
+                    f"`{_fmt_float(sub.get('mean_R'))}` | `{kept_pct:.2f}%` | "
+                    f"`{_fmt_float(sub.get('binary_auc'))}` | {sv_str} | `{_fmt_float(sub.get('logloss_cal', 0.0))}` |"
+                )
+        lines.append("")
+
+        ad_p = ens.get("anti_drift_primary", {}) or {}
+        ad_h = ens.get("anti_drift_hedge", {}) or {}
+        cs = ens.get("correlation_stats", {}) or {}
+        if ad_p:
+            vp = ad_p.get("venue_kept_pct", {}) or {}
+            vh = ad_h.get("venue_kept_pct", {}) or {}
+            lines.extend(
+                [
+                    f"- **Anti-Drift Gate**: Primary `{'PASS' if ad_p.get('passed') else 'FAIL'}` "
+                    f"(Test kept=`{_fmt_float(ad_p.get('test_kept_pct'), 2)}%` [`{ad_p.get('test_kept_count', 0)}/596`], "
+                    f"`lics={_fmt_float(vp.get('lics'), 2)}%`, `cav={_fmt_float(vp.get('cav'), 2)}%`, "
+                    f"`kr={_fmt_float(vp.get('kr'), 2)}%`, `lpnmr={_fmt_float(vp.get('lpnmr'), 2)}%`, "
+                    f"`auth_missing=1` kept=`{_fmt_float(100.0 * float(ad_p.get('auth_missing_1_kept_rate', 0.0)), 2)}%` "
+                    f"< `auth_missing=0` kept=`{_fmt_float(100.0 * float(ad_p.get('auth_missing_0_kept_rate', 0.0)), 2)}%`, "
+                    f"mean_prio=`{_fmt_float(ad_p.get('auth_missing_1_mean_prio'))}` < `2.80`) | "
+                    f"Hedge `{'PASS' if ad_h.get('passed') else 'FAIL'}` "
+                    f"(Test kept=`{_fmt_float(ad_h.get('test_kept_pct'), 2)}%` [`{ad_h.get('test_kept_count', 0)}/596`], "
+                    f"`delta_below_primary={_fmt_float(ad_h.get('delta_below_primary_pp'), 2)}pp`, "
+                    f"`lpnmr={_fmt_float(vh.get('lpnmr'), 2)}%`).",
+                    f"- **Calibration & Diversity**: `strict_nested_calibration={ens.get('strict_nested_calibration')}`, "
+                    f"`T={_fmt_float(ens.get('temperature'))}`, "
+                    f"Active pool (`{ens.get('winning_pool_mode', '-')}`, `n={cs.get('active_pool_n_models', 0)}` models) "
+                    f"inter-family off-diag corr `r={_fmt_float(cs.get('active_pool_mean_inter_family_offdiag_mu'))}`.",
+                    "",
+                ]
+            )
+
+    if opt_path.exists():
+        raw_opt = json.loads(opt_path.read_text(encoding="utf-8"))
+        rounds = list(raw_opt.get("rounds", []) or [])
+        if rounds:
+            lines.extend(
+                [
+                    "#### Session 8 Autonomous Optimization Log (Rounds 0–4)",
+                    "",
+                    "| Round | Name | Status | L1 Mean 298 | L1 P10 298 | L2 Mean 298 | Test Kept % |",
+                    "|---|---|---|---:|---:|---:|---:|",
+                ]
+            )
+            for rd in rounds:
+                g = rd.get("chosen_gate") or rd.get("gate_metrics") or rd.get("candidate_gate") or {}
+                prim_pol = rd.get("primary_policy") or {}
+                ad = rd.get("chosen_anti_drift") or prim_pol.get("anti_drift") or rd.get("candidate_anti_drift") or {}
+                l1_m = prim_pol.get("l1_mean_298", g.get("l1_mean_298", 0.0))
+                l1_p = prim_pol.get("l1_p10_298", g.get("l1_p10_298", 0.0))
+                l2_m = prim_pol.get("l2_mean_298", g.get("l2_mean_298", 0.0))
+                kept_s = f"`{_fmt_float(ad['test_kept_pct'], 2)}%`" if "test_kept_pct" in ad else "`—`"
+                lines.append(
+                    f"| `Round {rd.get('round', '-')}` | `{rd.get('name', '-')}` | `{rd.get('status', '-')}` | "
+                    f"`{_fmt_float(l1_m, 5)}` | `{_fmt_float(l1_p, 5)}` | "
+                    f"`{_fmt_float(l2_m, 5)}` | {kept_s} |"
+                )
+            lines.append("")
+
+    if ps_path.exists():
+        ps_df = pd.read_csv(ps_path)
+        if len(ps_df) > 0:
+            lines.extend(
+                [
+                    "#### Session 8 `(venue, year)` Prior-Shift Decomposition (Primary Shifted `delta=-0.25`)",
+                    "",
+                    "| Venue | N OOF | OOF True % | Expected Test (v,y) % | True Comp Shift (pp) | OOF Pred % | Test Pred % | Spurious Drift (pp) | OOF Kept % | Test Kept % |",
+                    "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for _, row in ps_df.iterrows():
+                lines.append(
+                    f"| `{row.get('venue', '-')}` | `{int(row.get('n_oof', 0))}` | "
+                    f"`{_fmt_float(row.get('oof_true_worth_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('expected_test_worth_vy'), 2)}%` | "
+                    f"`{float(row.get('true_composition_shift_pp', 0.0)):+.2f}` | "
+                    f"`{_fmt_float(row.get('oof_pred_worth_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('test_pred_worth_pct'), 2)}%` | "
+                    f"`{float(row.get('spurious_drift_pp', 0.0)):+.2f}` | "
+                    f"`{_fmt_float(row.get('oof_kept_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('test_kept_pct'), 2)}%` |"
+                )
+            lines.append("")
+
+    lines.extend(
+        [
+            "#### Session 8 Deliverables & Reproducibility Commands",
+            "",
+            "| Deliverable | Relative Location | Status |",
+            "|---|---|---|",
+            f"| Primary Submission (`l2_logit_stacker / override_decoupled`) | `submissions/submission.csv` | `{'ready' if (cfg.submissions_dir / 'submission.csv').exists() else 'pending'}` |",
+            f"| Hedge Submission (`kappa=1.05 / prob_derived`) | `submissions/submission_hedge.csv` | `{'ready' if (cfg.submissions_dir / 'submission_hedge.csv').exists() else 'pending'}` |",
+            f"| Archived S6 Submissions | `submissions/archive/session6_{{primary_064975,hedge_065023}}.csv` | `{'ready' if (cfg.submissions_dir / 'archive' / 'session6_hedge_065023.csv').exists() else 'pending'}` |",
+            f"| Session 8 Audit Workbook (5 Tabs) | `reports/tables/session8_final_experiments_and_error_analysis.xlsx` | `{'ready' if xlsx_s8.exists() else 'pending'}` |",
+            f"| Session 8 Figures (5x 300-DPI PNG) | `reports/figures/fig{{1..5}}_session8_*.png` | `{'ready' if (root / 'reports' / 'figures' / 'fig5_session8_submission_forensics_s8_vs_s6.png').exists() else 'pending'}` |",
+            f"| Final Academic Report (Markdown + PDF) | `reports/REPORT.md`, `reports/REPORT.pdf` | `{'ready' if report_pdf.exists() else 'pending'}` |",
+            "",
+            "```powershell",
+            "# PC / GPU full Session 8 pipeline (WP1 + WP2 + WP3 + WP4)",
+            "uv run python main.py --mode full --config configs/session8.yaml --profile auto --seed 42",
+            "",
+            "# Fast deterministic re-evaluation from saved caches (PC or offline Laptop CPU)",
+            "uv run python main.py --mode evaluate --config configs/session8.yaml --profile auto --seed 42",
+            "uv run python main.py --mode evaluate --config configs/session8.yaml --profile laptop --seed 42",
+            "",
+            "# Regenerate Session 8 figures, 5-tab Excel workbook, PDF report, and docs",
+            "uv run python main.py --mode report --config configs/session8.yaml --profile auto --seed 42",
+            "```",
+            "",
+        ]
+    )
+    return lines
+
+
 def _format_artifacts_and_readiness(
     cfg: ProjectConfig, summary: dict[str, Any]
 ) -> list[str]:
@@ -775,17 +1411,27 @@ def _format_artifacts_and_readiness(
 
     wall_s = res.get("total_wall_seconds") if isinstance(res, dict) else None
     peak_mb = res.get("peak_rss_mb") if isinstance(res, dict) else None
+    s8_ready = (cfg.project_root / "artifacts" / "session8" / "ensemble_summary.json").exists()
+    s6_ready = (cfg.project_root / "artifacts" / "session6" / "ensemble_summary.json").exists()
     s4_ready = (cfg.project_root / "artifacts" / "session4" / "ensemble_summary.json").exists()
     readiness = (
-        "Session 4 submissions & final report ready."
-        if s4_ready and (cfg.submissions_dir / "submission.csv").exists()
+        "Session 8 submissions & final report ready."
+        if s8_ready and (cfg.submissions_dir / "submission.csv").exists()
         else (
-            "Session 2 submissions & report ready."
-            if (cfg.submissions_dir / "submission.csv").exists()
+            "Session 6 submissions & final report ready."
+            if s6_ready and (cfg.submissions_dir / "submission.csv").exists()
             else (
-                "Ready for Session 2 (GBDT / Neural / Stacking models consuming cached `X_*_dense.parquet` and `X_*_sparse.npz`)."
-                if (art_dir / "X_train_dense.parquet").exists()
-                else "Pending Session 1 pipeline execution (`uv run python main.py --mode session1`)."
+                "Session 4 submissions & final report ready."
+                if s4_ready and (cfg.submissions_dir / "submission.csv").exists()
+                else (
+                    "Session 2 submissions & report ready."
+                    if (cfg.submissions_dir / "submission.csv").exists()
+                    else (
+                        "Ready for Session 2 (GBDT / Neural / Stacking models consuming cached `X_*_dense.parquet` and `X_*_sparse.npz`)."
+                        if (art_dir / "X_train_dense.parquet").exists()
+                        else "Pending Session 1 pipeline execution (`uv run python main.py --mode session1`)."
+                    )
+                )
             )
         )
     )
@@ -833,6 +1479,10 @@ def _format_summary_block(cfg: ProjectConfig, summary: dict[str, Any]) -> str:
     parts.extend(_format_session2_section(cfg, summary))
     parts.extend(_format_session3_section(cfg))
     parts.extend(_format_session4_section(cfg))
+    parts.extend(_format_session5_section(cfg))
+    parts.extend(_format_session6_section(cfg))
+    parts.extend(_format_session7_section(cfg))
+    parts.extend(_format_session8_section(cfg))
     parts.extend(_format_artifacts_and_readiness(cfg, summary if "resources" in summary else s1_summary))
     return "\n".join(parts).strip()
 

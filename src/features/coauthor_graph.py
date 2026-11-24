@@ -14,12 +14,15 @@ Builds an unlabeled weighted co-authorship graph across train + test papers
 from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
+import json
 from typing import TYPE_CHECKING, Any
 
 import networkx as nx
 import numpy as np
 import pandas as pd
 from scipy.sparse import bmat, csr_matrix, diags
+
+from src.utils.io_cleaner import canonicalize_author, parse_authors_column
 
 if TYPE_CHECKING:
     from src.optimization.cv_splitter import FoldSplit
@@ -41,6 +44,63 @@ def _clean_author_list(raw: Any) -> list[str]:
                 seen.add(s)
                 out.append(s)
     return out
+
+
+def merge_recovered_authors_series(df: pd.DataFrame, enr_split: pd.DataFrame) -> pd.Series:
+    """Combine raw canonical authors and enrichment-recovered authors without mutating is_author_missing_raw."""
+    if len(df) == 0:
+        return pd.Series([], index=df.index, dtype=object)
+
+    if len(enr_split) != len(df):
+        if "id" in df.columns and "id" in enr_split.columns and enr_split["id"].is_unique:
+            enr_aligned = enr_split.set_index("id", drop=False).loc[df["id"].to_numpy()].reset_index(drop=True)
+        else:
+            raise ValueError(f"Length mismatch between df ({len(df)}) and enr_split ({len(enr_split)}).")
+    else:
+        if "row_idx" in enr_split.columns:
+            enr_aligned = enr_split.sort_values("row_idx").reset_index(drop=True)
+        else:
+            enr_aligned = enr_split.reset_index(drop=True)
+
+    if "canonical_authors" in df.columns:
+        raw_lists = [_clean_author_list(a) for a in df["canonical_authors"].tolist()]
+    elif "authors" in df.columns:
+        raw_lists = [parse_authors_column(a) for a in df["authors"].tolist()]
+    else:
+        raw_lists = [[] for _ in range(len(df))]
+
+    rec_col = enr_aligned["recovered_authors_json"].tolist() if "recovered_authors_json" in enr_aligned.columns else ["[]" for _ in range(len(df))]
+
+    merged: list[list[str]] = []
+    for raw_auths, rec_raw in zip(raw_lists, rec_col):
+        rec_items: list[str] = []
+        if isinstance(rec_raw, (list, tuple)):
+            rec_items = [str(x) for x in rec_raw if x]
+        elif rec_raw is not None and not (isinstance(rec_raw, float) and np.isnan(rec_raw)):
+            s = str(rec_raw).strip()
+            if s and s != "[]":
+                try:
+                    parsed = json.loads(s)
+                    if isinstance(parsed, list):
+                        rec_items = [str(x) for x in parsed if x]
+                except json.JSONDecodeError:
+                    rec_items = []
+
+        combined: list[str] = []
+        seen: set[str] = set()
+        for a in raw_auths:
+            c = canonicalize_author(a) or a.strip()
+            if c and c not in seen:
+                seen.add(c)
+                combined.append(c)
+        for a in rec_items:
+            c = canonicalize_author(a) or a.strip()
+            if c and c not in seen:
+                seen.add(c)
+                combined.append(c)
+        merged.append(combined)
+
+    return pd.Series(merged, index=df.index, dtype=object)
 
 
 def _agg_author_values(

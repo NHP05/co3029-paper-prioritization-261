@@ -1,0 +1,3590 @@
+"""Session 5 Unified Multi-Task Full-LLRD Encoder Engine."""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import html
+import json
+import logging
+import math
+import re
+import time
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, NamedTuple, Sequence
+
+import numpy as np
+import pandas as pd
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import yaml
+from sklearn.metrics import log_loss, roc_auc_score
+from torch.utils.data import DataLoader, TensorDataset
+
+from src.models.base import (
+    ModelResult,
+    evaluate_model_predictions,
+    inner_train_val_split,
+    load_model_result,
+    ordinal_gt_to_probs,
+    probs_to_p_worth_and_mu,
+    save_model_result,
+)
+from src.optimization.cv_splitter import (
+    FoldSplit,
+    build_layer1_splits,
+    build_layer2_author_group_splits,
+    build_lt713_internal_splits,
+)
+from src.utils.config import ProjectConfig, load_config, resolve_project_root
+from src.utils.hardware_runtime import (
+    RuntimeProfile,
+    detect_hardware_profile,
+    resource_monitor,
+    set_global_determinism,
+)
+from src.utils.io_cleaner import build_duplicate_group_ids, canonicalize_author
+
+_LOGGER = logging.getLogger(__name__)
+
+_VALID_PROMPT_MODES: tuple[str, ...] = (
+    "full_rich",
+    "title_meta_compact",
+    "specter2_sep",
+)
+_VALID_S7_PROMPT_MODES: tuple[str, ...] = (
+    "rich_v3",
+    "compact_v3",
+    "rag_rich_v3",
+)
+_LAYER_RE = re.compile(r"(?:^|\.)(?:encoder\.)?layers?\.(\d+)\.")
+_NATURAL_AUTHOR_SPLIT_RE = re.compile(r"\s*,\s*|\s*;\s*|\s+and\s+", flags=re.IGNORECASE)
+_MULTI_WS_RE = re.compile(r"\s+")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+_EXTRA_STAGE2_ARRAY_KEYS: tuple[str, ...] = (
+    "oof_logits_l1",
+    "test_logits_l1",
+    "oof_logits_l2",
+    "oof_logits_ce_l1",
+    "oof_logits_ord_l1",
+    "oof_probs_ce_l1",
+    "oof_probs_ord_l1",
+    "oof_mu_head_l1",
+    "test_logits_ce_l1",
+    "test_logits_ord_l1",
+    "test_probs_ce_l1",
+    "test_probs_ord_l1",
+    "test_mu_head_l1",
+    "oof_logits_ce_l2",
+    "oof_logits_ord_l2",
+    "oof_probs_ce_l2",
+    "oof_probs_ord_l2",
+    "oof_mu_head_l2",
+)
+_ALL2494_ARRAY_KEYS: tuple[str, ...] = (
+    "oof_probs_all2494_l1",
+    "oof_logits_all2494_l1",
+    "oof_logits_ce_all2494_l1",
+    "oof_logits_ord_all2494_l1",
+    "oof_probs_ce_all2494_l1",
+    "oof_probs_ord_all2494_l1",
+    "oof_mu_head_all2494_l1",
+    "oof_p_worth_all2494_l1",
+    "oof_mu_gain_all2494_l1",
+)
+_EXTRA_S7_ARRAY_KEYS: tuple[str, ...] = _EXTRA_STAGE2_ARRAY_KEYS + _ALL2494_ARRAY_KEYS
+
+
+class MultiTaskEncoderOutput(NamedTuple):
+    """Structured output from MultiTaskPaperRankerModel."""
+
+    ce_logits: torch.Tensor
+    ord_logits: torch.Tensor
+    aux_gain: torch.Tensor
+
+
+@dataclass(slots=True)
+class FoldPredictions:
+    """Per-fold out-of-fold / test predictions across all multi-task heads."""
+
+    probs_blend: np.ndarray
+    probs_ce: np.ndarray
+    probs_ord: np.ndarray
+    logits_ce: np.ndarray
+    logits_ord: np.ndarray
+    mu_head: np.ndarray
+
+
+def load_session5_encoder_config(
+    cfg: ProjectConfig | None = None,
+    config_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Load Session 5 YAML configuration for finetuned encoders, CV, and paths."""
+    root = cfg.project_root if cfg is not None else resolve_project_root()
+    if config_path is None:
+        yaml_path = root / "configs" / "session5.yaml"
+    else:
+        p = Path(config_path)
+        yaml_path = p if p.is_absolute() else (root / p)
+
+    if not yaml_path.exists():
+        raise FileNotFoundError(f"Session 5 config YAML not found: {yaml_path}")
+
+    with yaml_path.open("r", encoding="utf-8") as fh:
+        raw = yaml.safe_load(fh) or {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"Expected mapping in {yaml_path}, got {type(raw)}")
+
+    paths_cfg = dict(raw.get("paths", {}) or {})
+    cv_cfg = dict(raw.get("cv", {}) or {})
+    ft_s5_cfg = dict(raw.get("finetuned_encoders_s5", {}) or {})
+    shared_cfg = dict(ft_s5_cfg.get("shared", {}) or {})
+    raw_models = dict(ft_s5_cfg.get("models", {}) or {})
+
+    if not raw_models:
+        raise ValueError(f"No models configured under finetuned_encoders_s5.models in {yaml_path}")
+
+    def _resolve_path(key: str, default_rel: str) -> Path:
+        val = raw.get(key, paths_cfg.get(key, default_rel))
+        p = Path(str(val))
+        return p if p.is_absolute() else (root / p)
+
+    merged_models: dict[str, dict[str, Any]] = {}
+    for model_name, model_spec in raw_models.items():
+        spec = dict(shared_cfg)
+        spec.update(dict(model_spec or {}))
+        merged_models[str(model_name)] = spec
+
+    return {
+        "raw": raw,
+        "yaml_path": yaml_path,
+        "project_root": root,
+        "seed": int(raw.get("seed", cv_cfg.get("seed", 42))),
+        "id_threshold": int(raw.get("id_threshold", cv_cfg.get("id_threshold", 713))),
+        "w_lt713": float(raw.get("w_lt713", cv_cfg.get("w_lt713", 0.75))),
+        "dup_weight": float(raw.get("dup_weight", cv_cfg.get("dup_weight", 0.5))),
+        "inner_val_frac": float(raw.get("inner_val_frac", cv_cfg.get("inner_val_frac", 0.15))),
+        "n_sim_trials": int(cv_cfg.get("n_sim_trials", raw.get("n_sim_trials", 1000))),
+        "target_eval_n": int(cv_cfg.get("target_eval_n", raw.get("target_eval_n", 298))),
+        "models_s5_dir": _resolve_path("models_s5_dir", "artifacts/session5/models"),
+        "artifacts_s5_dir": _resolve_path("artifacts_s5_dir", "artifacts/session5"),
+        "external_enrichment_path": _resolve_path(
+            "external_enrichment_path", "data/external/scholarly_enrichment.parquet"
+        ),
+        "shared": shared_cfg,
+        "models": merged_models,
+    }
+
+
+def load_session7_encoder_config(
+    cfg: ProjectConfig | None = None,
+    config_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Load Session 7 YAML configuration for v3 enrichment, RAG, precision, and encoders."""
+    root = cfg.project_root if cfg is not None else resolve_project_root()
+    if config_path is None:
+        yaml_path = root / "configs" / "session7.yaml"
+    else:
+        p = Path(config_path)
+        yaml_path = p if p.is_absolute() else (root / p)
+
+    if not yaml_path.exists():
+        raise FileNotFoundError(f"Session 7 config YAML not found: {yaml_path}")
+
+    with yaml_path.open("r", encoding="utf-8") as fh:
+        raw = yaml.safe_load(fh) or {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"Expected mapping in {yaml_path}, got {type(raw)}")
+
+    paths_cfg = dict(raw.get("paths", {}) or {})
+    cv_cfg = dict(raw.get("cv", {}) or {})
+    ft_s7_cfg = dict(raw.get("finetuned_encoders_s7", {}) or {})
+    shared_cfg = dict(ft_s7_cfg.get("shared", {}) or {})
+    raw_models = dict(ft_s7_cfg.get("models", {}) or {})
+
+    if not raw_models:
+        raise ValueError(f"No models configured under finetuned_encoders_s7.models in {yaml_path}")
+
+    def _resolve_path(key: str, default_rel: str, extra_src: dict[str, Any] | None = None) -> Path:
+        if extra_src is not None and key in extra_src and extra_src[key] is not None:
+            val = extra_src[key]
+        else:
+            val = raw.get(key, paths_cfg.get(key, default_rel))
+        p = Path(str(val))
+        return p if p.is_absolute() else (root / p)
+
+    merged_models: dict[str, dict[str, Any]] = {}
+    for model_name, model_spec in raw_models.items():
+        spec = dict(shared_cfg)
+        spec.update(dict(model_spec or {}))
+        merged_models[str(model_name)] = spec
+
+    return {
+        "raw": raw,
+        "yaml_path": yaml_path,
+        "project_root": root,
+        "seed": int(raw.get("seed", cv_cfg.get("seed", 42))),
+        "id_threshold": int(raw.get("id_threshold", cv_cfg.get("id_threshold", 713))),
+        "n_splits": int(cv_cfg.get("n_splits", raw.get("n_splits", 5))),
+        "w_lt713": float(raw.get("w_lt713", cv_cfg.get("w_lt713", 0.75))),
+        "dup_weight": float(raw.get("dup_weight", cv_cfg.get("dup_weight", 0.5))),
+        "inner_val_frac": float(raw.get("inner_val_frac", cv_cfg.get("inner_val_frac", 0.15))),
+        "n_sim_trials": int(cv_cfg.get("n_sim_trials", raw.get("n_sim_trials", 1000))),
+        "target_eval_n": int(cv_cfg.get("target_eval_n", raw.get("target_eval_n", 298))),
+        "models_s7_dir": _resolve_path("models_s7_dir", "artifacts/session7/models"),
+        "artifacts_s7_dir": _resolve_path("artifacts_s7_dir", "artifacts/session7"),
+        "external_enrichment_path": _resolve_path(
+            "external_enrichment_path", "data/external/scholarly_enrichment.parquet"
+        ),
+        "deep_enrichment_v3_path": _resolve_path(
+            "deep_enrichment_v3_path", "data/external/deep_scholarly_v3.parquet"
+        ),
+        "author_profiles_path": _resolve_path(
+            "author_profiles_path", "data/external/author_profiles.parquet"
+        ),
+        "deep_enrichment_v3_audit_path": _resolve_path(
+            "deep_enrichment_v3_audit_path", "data/external/deep_enrichment_v3_audit.json"
+        ),
+        "rag_embedding_npz": _resolve_path(
+            "rag_embedding_npz",
+            "artifacts/session5/embeddings/bge_large__view_f.npz",
+            extra_src=shared_cfg,
+        ),
+        "shared": shared_cfg,
+        "models": merged_models,
+    }
+
+
+def resolve_encoder_precision(
+    backbone_id: str,
+    model_cfg: dict[str, Any],
+    use_cuda: bool,
+) -> dict[str, Any]:
+    """Resolve precision mode safely (forcing use_bf16=False on DeBERTa to avoid fp32 collapse)."""
+    raw_mode = model_cfg.get("precision_mode")
+    if raw_mode is not None and str(raw_mode).strip():
+        mode = str(raw_mode).strip().lower()
+    else:
+        mode = "bf16" if bool(model_cfg.get("use_bf16", False)) else "fp32"
+
+    if mode not in {"bf16", "fp16", "fp32"}:
+        raise ValueError(f"Unsupported precision_mode '{mode}'. Expected 'bf16', 'fp16', or 'fp32'.")
+
+    is_deberta = "deberta" in str(backbone_id).lower()
+    if is_deberta:
+        if mode == "bf16" or raw_mode is None or bool(model_cfg.get("use_bf16", False)):
+            if mode == "bf16":
+                mode = "fp32"
+        use_bf16 = False
+    else:
+        use_bf16 = mode == "bf16"
+
+    if not use_cuda:
+        effective_mode = "fp32"
+        return {
+            "precision_mode": effective_mode,
+            "use_bf16": False,
+            "use_fp16": False,
+            "use_grad_scaler": False,
+            "autocast_enabled": False,
+            "autocast_dtype": None,
+        }
+
+    effective_mode = mode
+    use_fp16 = effective_mode == "fp16"
+    use_bf16_eff = False if is_deberta else (effective_mode == "bf16")
+    autocast_dtype: torch.dtype | None = (
+        torch.bfloat16 if use_bf16_eff else (torch.float16 if use_fp16 else None)
+    )
+    return {
+        "precision_mode": effective_mode,
+        "use_bf16": bool(use_bf16_eff),
+        "use_fp16": bool(use_fp16),
+        "use_grad_scaler": bool(use_fp16),
+        "autocast_enabled": bool(use_bf16_eff or use_fp16),
+        "autocast_dtype": autocast_dtype,
+    }
+
+
+def _parse_str_list(raw_val: Any) -> list[str]:
+    """Parse list/array/JSON string into a list of non-empty strings."""
+    if raw_val is None:
+        return []
+    if isinstance(raw_val, np.ndarray):
+        items = raw_val.tolist()
+    elif isinstance(raw_val, (list, tuple)):
+        items = list(raw_val)
+    elif isinstance(raw_val, float) and np.isnan(raw_val):
+        return []
+    else:
+        s = str(raw_val).strip()
+        if not s:
+            return []
+        if s.startswith("["):
+            try:
+                parsed = json.loads(s)
+                items = parsed if isinstance(parsed, list) else [s]
+            except Exception:
+                items = [part.strip() for part in s.split(",")]
+        else:
+            items = [part.strip() for part in s.split(",")]
+    return [str(x).strip() for x in items if str(x).strip()]
+
+
+def _merge_authors_with_flag(
+    raw_authors: Any,
+    recovered_json: Any,
+    is_missing_raw: Any,
+    max_authors: int = 6,
+) -> tuple[str, str]:
+    """Merge raw canonical authors + recovered_authors_json (up to max_authors) and raw_missing flag."""
+    raw_list = _parse_str_list(raw_authors)
+    rec_list = _parse_str_list(recovered_json)
+
+    if is_missing_raw is not None and not (isinstance(is_missing_raw, float) and np.isnan(is_missing_raw)):
+        raw_missing_flag = bool(int(is_missing_raw)) if isinstance(is_missing_raw, (int, float, np.integer, np.floating)) else bool(is_missing_raw)
+    else:
+        raw_missing_flag = len(raw_list) == 0
+    raw_missing_str = "yes" if raw_missing_flag else "no"
+
+    seen: set[str] = set()
+    merged: list[str] = []
+    for item in raw_list + rec_list:
+        canon = canonicalize_author(item)
+        key = canon if canon else item.lower().strip()
+        display = canon if canon else item.strip()
+        if key and key not in seen:
+            seen.add(key)
+            merged.append(display)
+        if len(merged) >= max_authors:
+            break
+
+    authors_str = ", ".join(merged) if merged else "none"
+    return authors_str, raw_missing_str
+
+
+def _parse_top_topics(raw_json: Any, k: int = 5) -> str:
+    """Format up to top-k topics from topics_json."""
+    items = _parse_str_list(raw_json)[:k]
+    return ", ".join(items) if items else "none"
+
+
+def compute_within_vy_citation_buckets(
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    enr_tr: pd.DataFrame,
+    enr_te: pd.DataFrame,
+) -> tuple[np.ndarray, np.ndarray, list[str], list[str]]:
+    """Compute unlabeled within-(venue, year) cit_pctl_in_vy across train+test and bucketize.
+
+    Zero labels are used. Returns `(pctl_tr, pctl_te, buckets_tr, buckets_te)`.
+    """
+
+    def _extract_cit_and_match(df_split: pd.DataFrame, enr_split: pd.DataFrame) -> pd.DataFrame:
+        n = len(df_split)
+        venues = df_split["venue"].fillna("unknown").astype(str).str.strip().str.lower()
+        years = pd.to_numeric(df_split["year"], errors="coerce").fillna(0).astype(int)
+
+        if "cited_by_count" in enr_split.columns:
+            cit = pd.to_numeric(enr_split["cited_by_count"], errors="coerce").fillna(0.0).to_numpy(dtype=np.float64)
+        elif "citation_count" in enr_split.columns:
+            cit = pd.to_numeric(enr_split["citation_count"], errors="coerce").fillna(0.0).to_numpy(dtype=np.float64)
+        else:
+            cit = np.zeros(n, dtype=np.float64)
+
+        matched = cit > 0.0
+        for col in ("openalex_id", "s2_paper_id", "resolved_doi"):
+            if col in enr_split.columns:
+                vals = enr_split[col].fillna("").astype(str).str.strip().to_numpy()
+                matched = matched | (vals != "")
+
+        return pd.DataFrame(
+            {
+                "venue_norm": venues.to_numpy(),
+                "year_int": years.to_numpy(),
+                "cit_count": cit,
+                "is_matched": matched,
+            }
+        )
+
+    tr_meta = _extract_cit_and_match(train_df, enr_tr)
+    te_meta = _extract_cit_and_match(test_df, enr_te)
+    comb = pd.concat([tr_meta, te_meta], ignore_index=True)
+
+    # Transductive unlabeled rank percentile within each (venue, year) across train + test
+    pctl_all = (
+        comb.groupby(["venue_norm", "year_int"], sort=False)["cit_count"]
+        .rank(method="average", pct=True)
+        .to_numpy(dtype=np.float64)
+    )
+    cit_all = comb["cit_count"].to_numpy(dtype=np.float64)
+    matched_all = comb["is_matched"].to_numpy(dtype=bool)
+
+    buckets_all: list[str] = []
+    for pctl, cit, is_m in zip(pctl_all, cit_all, matched_all):
+        if (not is_m) or (cit <= 0.0):
+            buckets_all.append("Zero/Unmatched")
+        elif pctl >= 0.90:
+            buckets_all.append("Top 10%")
+        elif pctl >= 0.75:
+            buckets_all.append("Top 25%")
+        elif pctl >= 0.50:
+            buckets_all.append("Top 50%")
+        else:
+            buckets_all.append("Bottom 50%")
+
+    n_tr = len(train_df)
+    pctl_tr = np.where((~matched_all[:n_tr]) | (cit_all[:n_tr] <= 0.0), 0.0, pctl_all[:n_tr])
+    pctl_te = np.where((~matched_all[n_tr:]) | (cit_all[n_tr:] <= 0.0), 0.0, pctl_all[n_tr:])
+    return pctl_tr, pctl_te, buckets_all[:n_tr], buckets_all[n_tr:]
+
+
+def _format_prompts_for_split(
+    df: pd.DataFrame,
+    doi_df: pd.DataFrame,
+    enr_df: pd.DataFrame,
+    cit_buckets: Sequence[str],
+    prompt_mode: str,
+    sep_token: str = "[SEP]",
+    max_authors: int = 6,
+    max_topics: int = 5,
+) -> list[str]:
+    """Format metadata-first structured prompts for one dataset split."""
+    titles = (
+        df["clean_title"].fillna("").astype(str).str.strip().tolist()
+        if "clean_title" in df.columns
+        else df["title"].fillna("").astype(str).str.strip().tolist()
+    )
+    venues = df["venue"].fillna("unknown").astype(str).str.strip().tolist()
+    years = pd.to_numeric(df["year"], errors="coerce").fillna(0).astype(int).tolist()
+    sub_venues = (
+        doi_df["sub_venue"].fillna("unknown").astype(str).str.strip().tolist()
+        if "sub_venue" in doi_df.columns
+        else ["unknown"] * len(df)
+    )
+
+    if "canonical_authors" in df.columns:
+        raw_auths_col = df["canonical_authors"].tolist()
+    elif "authors" in df.columns:
+        raw_auths_col = df["authors"].tolist()
+    else:
+        raw_auths_col = [[] for _ in range(len(df))]
+
+    if "is_author_missing" in df.columns:
+        missing_col = df["is_author_missing"].tolist()
+    elif "is_author_missing_raw" in enr_df.columns:
+        missing_col = enr_df["is_author_missing_raw"].tolist()
+    else:
+        missing_col = [None] * len(df)
+
+    rec_auths_col = (
+        enr_df["recovered_authors_json"].tolist()
+        if "recovered_authors_json" in enr_df.columns
+        else ["[]"] * len(df)
+    )
+    topics_col = (
+        enr_df["topics_json"].tolist() if "topics_json" in enr_df.columns else ["[]"] * len(df)
+    )
+    abstracts = (
+        enr_df["abstract"].fillna("").astype(str).str.strip().tolist()
+        if "abstract" in enr_df.columns
+        else [""] * len(df)
+    )
+    tldrs = (
+        enr_df["tldr"].fillna("").astype(str).str.strip().tolist()
+        if "tldr" in enr_df.columns
+        else [""] * len(df)
+    )
+
+    texts: list[str] = []
+    for (
+        raw_auths,
+        rec_auths,
+        is_miss,
+        cit_b,
+        venue,
+        year,
+        sv,
+        top_raw,
+        title,
+        abs_s,
+        tldr_s,
+    ) in zip(
+        raw_auths_col,
+        rec_auths_col,
+        missing_col,
+        cit_buckets,
+        venues,
+        years,
+        sub_venues,
+        topics_col,
+        titles,
+        abstracts,
+        tldrs,
+    ):
+        authors_str, raw_missing_str = _merge_authors_with_flag(
+            raw_auths, rec_auths, is_miss, max_authors=max_authors
+        )
+        topics_str = _parse_top_topics(top_raw, k=max_topics)
+        v_str = venue if venue else "unknown"
+        sv_str = sv if sv else "unknown"
+        abs_or_tldr = abs_s if abs_s else tldr_s
+
+        header_prefix = (
+            f"Authors: {authors_str} (raw_missing={raw_missing_str}) | "
+            f"Citation Rank: {cit_b} | "
+            f"Topics: {topics_str} | "
+            f"Venue: {v_str} ({year}) | "
+            f"Subvenue: {sv_str} | "
+            f"Title: {title}"
+        )
+
+        if prompt_mode == "title_meta_compact":
+            texts.append(header_prefix)
+        elif prompt_mode == "specter2_sep":
+            body = abs_or_tldr if abs_or_tldr else "none"
+            texts.append(f"{header_prefix} {sep_token} {body}")
+        elif prompt_mode == "full_rich":
+            body = abs_or_tldr if abs_or_tldr else "none"
+            texts.append(f"{header_prefix} | Abstract: {body}")
+        else:
+            raise ValueError(
+                f"Unsupported prompt_mode '{prompt_mode}'. Expected one of {_VALID_PROMPT_MODES}."
+            )
+    return texts
+
+
+def build_session5_encoder_texts(
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    doi_train_df: pd.DataFrame,
+    doi_test_df: pd.DataFrame,
+    enr_tr: pd.DataFrame,
+    enr_te: pd.DataFrame,
+    *,
+    prompt_mode: str = "full_rich",
+    sep_token: str = "[SEP]",
+    max_authors: int = 6,
+    max_topics: int = 5,
+) -> tuple[list[str], list[str]]:
+    """Build deterministic metadata-first Session 5 encoder prompts for train and test.
+
+    Computes unlabeled within-(venue, year) citation rank percentiles across `train + test`,
+    merges raw canonical + recovered authors (up to 6) with `raw_missing=yes/no`, and formats
+    prompts so Authors, Citation Rank, Topics, Venue (Year), and Title always sit at the start.
+    """
+    if prompt_mode not in _VALID_PROMPT_MODES:
+        raise ValueError(
+            f"Unsupported prompt_mode '{prompt_mode}'. Expected one of {_VALID_PROMPT_MODES}."
+        )
+
+    _, _, buckets_tr, buckets_te = compute_within_vy_citation_buckets(
+        train_df=train_df,
+        test_df=test_df,
+        enr_tr=enr_tr,
+        enr_te=enr_te,
+    )
+    texts_tr = _format_prompts_for_split(
+        df=train_df,
+        doi_df=doi_train_df,
+        enr_df=enr_tr,
+        cit_buckets=buckets_tr,
+        prompt_mode=prompt_mode,
+        sep_token=sep_token,
+        max_authors=max_authors,
+        max_topics=max_topics,
+    )
+    texts_te = _format_prompts_for_split(
+        df=test_df,
+        doi_df=doi_test_df,
+        enr_df=enr_te,
+        cit_buckets=buckets_te,
+        prompt_mode=prompt_mode,
+        sep_token=sep_token,
+        max_authors=max_authors,
+        max_topics=max_topics,
+    )
+    return texts_tr, texts_te
+
+
+def _clean_single_author_display(item: str, *, title_if_lower: bool = False) -> str:
+    """Clean one author display string without inverting First/Last token order."""
+    s = html.unescape(str(item))
+    s = unicodedata.normalize("NFKC", s)
+    s = _MULTI_WS_RE.sub(" ", s).strip(" ,;\t\r\n")
+    if not s:
+        return ""
+    has_alpha = any(ch.isalpha() for ch in s)
+    if has_alpha and s.isupper():
+        s = s.title()
+    elif title_if_lower and has_alpha and s.islower():
+        s = s.title()
+    return s
+
+
+def _parse_raw_authors_for_display(raw_authors: Any) -> list[str]:
+    """Parse raw authors column cleanly, splitting only on comma, semicolon, or ' and '."""
+    if raw_authors is None:
+        return []
+    if isinstance(raw_authors, np.ndarray):
+        raw_items = [str(x) for x in raw_authors.tolist()]
+    elif isinstance(raw_authors, (list, tuple)):
+        raw_items = [str(x) for x in raw_authors]
+    elif isinstance(raw_authors, float) and np.isnan(raw_authors):
+        return []
+    else:
+        s = html.unescape(str(raw_authors))
+        s = unicodedata.normalize("NFKC", s).strip(" ,;\t\r\n")
+        if not s:
+            return []
+        if s.startswith("["):
+            try:
+                parsed = json.loads(s)
+                if isinstance(parsed, list):
+                    raw_items = [str(x) for x in parsed]
+                else:
+                    raw_items = _NATURAL_AUTHOR_SPLIT_RE.split(s)
+            except Exception:
+                raw_items = _NATURAL_AUTHOR_SPLIT_RE.split(s)
+        else:
+            raw_items = _NATURAL_AUTHOR_SPLIT_RE.split(s)
+
+    cleaned: list[str] = []
+    for item in raw_items:
+        c = _clean_single_author_display(item, title_if_lower=False)
+        if c:
+            cleaned.append(c)
+    return cleaned
+
+
+def format_natural_authors(
+    raw_authors: Any,
+    display_names_json: Any,
+    recovered_authors_json: Any,
+    is_missing_raw: Any,
+    max_authors: int = 6,
+) -> tuple[str, str]:
+    """Format naturally capitalized authors without canonicalize_author() inversion.
+
+    Cleans raw authors (preserving capitalization unless ALL-CAPS), supplements with
+    `author_display_names_json` from v3 enrichment, and falls back to `.title()` on
+    `recovered_authors_json` only if needed. Deduplicates case-insensitively and returns
+    `(authors_str, missing_raw_str)` where `missing_raw_str` is `'yes'` or `'no'`.
+    """
+    raw_list = _parse_raw_authors_for_display(raw_authors)
+    if is_missing_raw is not None and not (isinstance(is_missing_raw, float) and np.isnan(is_missing_raw)):
+        raw_missing_flag = (
+            bool(int(is_missing_raw))
+            if isinstance(is_missing_raw, (int, float, np.integer, np.floating))
+            else bool(is_missing_raw)
+        )
+    else:
+        raw_missing_flag = len(raw_list) == 0
+    missing_raw_str = "yes" if raw_missing_flag else "no"
+
+    display_list = [
+        c
+        for item in _parse_str_list(display_names_json)
+        if (c := _clean_single_author_display(item, title_if_lower=False))
+    ]
+
+    seen: set[str] = set()
+    merged: list[str] = []
+
+    def _add_items(items: Sequence[str]) -> None:
+        for name in items:
+            key = _MULTI_WS_RE.sub(" ", name.casefold()).strip()
+            if key and key not in seen:
+                seen.add(key)
+                merged.append(name)
+            if len(merged) >= max_authors:
+                break
+
+    _add_items(raw_list)
+    if len(merged) < max_authors:
+        _add_items(display_list)
+
+    if not merged:
+        recovered_list = [
+            c
+            for item in _parse_str_list(recovered_authors_json)
+            if (c := _clean_single_author_display(item.title(), title_if_lower=True))
+        ]
+        _add_items(recovered_list)
+
+    authors_str = ", ".join(merged) if merged else "none"
+    return authors_str, missing_raw_str
+
+
+def _clean_list_str(raw_val: Any, max_items: int) -> str:
+    """Clean list/JSON/CSV string, deduplicate case-insensitively, and cap at max_items."""
+    items = _parse_str_list(raw_val)
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in items:
+        cleaned = _MULTI_WS_RE.sub(" ", html.unescape(unicodedata.normalize("NFKC", str(item)))).strip()
+        if not cleaned:
+            continue
+        key = cleaned.casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(cleaned)
+        if len(out) >= max_items:
+            break
+    return ", ".join(out) if out else "none"
+
+
+def _first_n_sentences(text: str, n: int = 2) -> str:
+    """Extract up to the first `n` sentences from a non-empty abstract string."""
+    s = _MULTI_WS_RE.sub(" ", str(text or "")).strip()
+    if not s or s.lower() == "none":
+        return "none"
+    parts = [p.strip() for p in _SENTENCE_SPLIT_RE.split(s) if p.strip()]
+    if not parts:
+        return s
+    return " ".join(parts[:n])
+
+
+def _truncate_words(text: str, max_words: int) -> str:
+    """Truncate text cleanly to at most `max_words` whitespace-delimited words."""
+    s = _MULTI_WS_RE.sub(" ", str(text or "")).strip()
+    if not s or s.lower() == "none":
+        return "none"
+    words = s.split()
+    if len(words) <= max_words:
+        return s
+    return " ".join(words[:max_words])
+
+
+def _align_v3_split(
+    df: pd.DataFrame,
+    deep_v3_df: pd.DataFrame | None,
+    split_name: str,
+) -> pd.DataFrame:
+    """Align deep_scholarly_v3 rows cleanly to `df` by `id` (or position if `id` absent)."""
+    n = len(df)
+    if deep_v3_df is None or len(deep_v3_df) == 0:
+        return pd.DataFrame(index=range(n))
+
+    sub = deep_v3_df
+    if "split" in sub.columns and (sub["split"] == split_name).any():
+        sub = sub[sub["split"] == split_name].copy()
+    else:
+        sub = sub.copy()
+
+    if "row_idx" in sub.columns:
+        sub = sub.sort_values("row_idx")
+
+    if "id" in df.columns and "id" in sub.columns:
+        df_ids = df["id"].to_numpy(dtype=np.int64)
+        if len(sub) == n and np.array_equal(sub["id"].to_numpy(dtype=np.int64), df_ids):
+            return sub.reset_index(drop=True)
+        return (
+            pd.DataFrame({"id": df_ids})
+            .merge(sub.drop_duplicates("id"), on="id", how="left")
+            .reset_index(drop=True)
+        )
+
+    if len(sub) == n:
+        return sub.reset_index(drop=True)
+    return sub.reindex(range(n)).reset_index(drop=True)
+
+
+def _format_rag_suffix(
+    loved_titles: Sequence[str],
+    skipped_titles: Sequence[str],
+) -> str:
+    """Format the RAG neighbor suffix appended to `rag_rich_v3` prompts."""
+    loved_clean = [_MULTI_WS_RE.sub(" ", str(t)).strip() for t in loved_titles if str(t).strip()]
+    skipped_clean = [_MULTI_WS_RE.sub(" ", str(t)).strip() for t in skipped_titles if str(t).strip()]
+    loved_str = "; ".join(loved_clean) if loved_clean else "none"
+    skipped_str = "; ".join(skipped_clean) if skipped_clean else "none"
+    return f" | Similar Loved Papers (L5): {loved_str} | Similar Skipped Papers (L1): {skipped_str}"
+
+
+def _format_v3_prompts_for_split(
+    df: pd.DataFrame,
+    doi_df: pd.DataFrame | None,
+    enr_df: pd.DataFrame | None,
+    deep_v3_df: pd.DataFrame | None,
+    cit_buckets: Sequence[str],
+    *,
+    prompt_mode: str,
+    rag_neighbors: Sequence[tuple[Sequence[str], Sequence[str]]] | None = None,
+    max_authors: int = 6,
+    max_topics: int = 5,
+    max_venues: int = 4,
+    rag_abstract_max_words: int = 180,
+    include_rag_suffix: bool = True,
+) -> list[str]:
+    """Format Title-first Session 7 v3 prompts (`rich_v3`, `compact_v3`, `rag_rich_v3`)."""
+    n = len(df)
+    if n == 0:
+        return []
+
+    titles = (
+        df["clean_title"].fillna("").astype(str).str.strip().tolist()
+        if "clean_title" in df.columns
+        else df["title"].fillna("").astype(str).str.strip().tolist()
+    )
+    venues = (
+        df["venue"].fillna("unknown").astype(str).str.strip().tolist()
+        if "venue" in df.columns
+        else ["unknown"] * n
+    )
+    years = (
+        pd.to_numeric(df["year"], errors="coerce").fillna(0).astype(int).tolist()
+        if "year" in df.columns
+        else [0] * n
+    )
+    sub_venues = (
+        doi_df["sub_venue"].fillna("unknown").astype(str).str.strip().tolist()
+        if doi_df is not None and "sub_venue" in doi_df.columns
+        else ["unknown"] * n
+    )
+
+    if "authors" in df.columns:
+        raw_auths_col = df["authors"].tolist()
+    elif "canonical_authors" in df.columns:
+        raw_auths_col = df["canonical_authors"].tolist()
+    else:
+        raw_auths_col = [""] * n
+
+    if "is_author_missing" in df.columns:
+        missing_col = df["is_author_missing"].tolist()
+    elif enr_df is not None and "is_author_missing_raw" in enr_df.columns:
+        missing_col = enr_df["is_author_missing_raw"].tolist()
+    else:
+        missing_col = [None] * n
+
+    disp_auths_col = (
+        deep_v3_df["author_display_names_json"].tolist()
+        if deep_v3_df is not None and "author_display_names_json" in deep_v3_df.columns
+        else ["[]"] * n
+    )
+    rec_auths_col = (
+        enr_df["recovered_authors_json"].tolist()
+        if enr_df is not None and "recovered_authors_json" in enr_df.columns
+        else ["[]"] * n
+    )
+    author_areas_col = (
+        deep_v3_df["author_career_topics_summary"].tolist()
+        if deep_v3_df is not None and "author_career_topics_summary" in deep_v3_df.columns
+        else [""] * n
+    )
+    citing_venues_col = (
+        deep_v3_df["citing_venues_top5"].tolist()
+        if deep_v3_df is not None and "citing_venues_top5" in deep_v3_df.columns
+        else [""] * n
+    )
+    cited_venues_col = (
+        deep_v3_df["cited_venues_top5"].tolist()
+        if deep_v3_df is not None and "cited_venues_top5" in deep_v3_df.columns
+        else [""] * n
+    )
+    topics_col = (
+        enr_df["topics_json"].tolist()
+        if enr_df is not None and "topics_json" in enr_df.columns
+        else ["[]"] * n
+    )
+    tldrs = (
+        enr_df["tldr"].fillna("").astype(str).str.strip().tolist()
+        if enr_df is not None and "tldr" in enr_df.columns
+        else [""] * n
+    )
+    abstracts_enr = (
+        enr_df["abstract"].fillna("").astype(str).str.strip().tolist()
+        if enr_df is not None and "abstract" in enr_df.columns
+        else [""] * n
+    )
+    abstracts_rec_v3 = (
+        deep_v3_df["recovered_abstract_v3"].fillna("").astype(str).str.strip().tolist()
+        if deep_v3_df is not None and "recovered_abstract_v3" in deep_v3_df.columns
+        else [""] * n
+    )
+    intros_v3 = (
+        deep_v3_df["oa_intro_snippet"].fillna("").astype(str).str.strip().tolist()
+        if deep_v3_df is not None and "oa_intro_snippet" in deep_v3_df.columns
+        else [""] * n
+    )
+
+    if rag_neighbors is not None and len(rag_neighbors) != n:
+        raise ValueError(f"Expected {n} rag_neighbors entries, got {len(rag_neighbors)}.")
+
+    texts: list[str] = []
+    for idx in range(n):
+        title_s = titles[idx] if titles[idx] else "none"
+        v_str = venues[idx] if venues[idx] else "unknown"
+        sv_str = sub_venues[idx] if sub_venues[idx] else "unknown"
+        year_i = years[idx]
+        authors_str, missing_raw_str = format_natural_authors(
+            raw_authors=raw_auths_col[idx],
+            display_names_json=disp_auths_col[idx],
+            recovered_authors_json=rec_auths_col[idx],
+            is_missing_raw=missing_col[idx],
+            max_authors=max_authors,
+        )
+        areas_str = _clean_list_str(author_areas_col[idx], max_topics)
+        cit_b = cit_buckets[idx]
+        citing_str = _clean_list_str(citing_venues_col[idx], max_venues)
+        cited_str = _clean_list_str(cited_venues_col[idx], max_venues)
+        topics_str = _clean_list_str(topics_col[idx], max_topics)
+        tldr_s = tldrs[idx] if tldrs[idx] else "none"
+        abs_v3 = (
+            abstracts_enr[idx]
+            if abstracts_enr[idx]
+            else (abstracts_rec_v3[idx] if abstracts_rec_v3[idx] else "none")
+        )
+        intro_s = intros_v3[idx] if intros_v3[idx] else "none"
+
+        if prompt_mode == "rich_v3":
+            texts.append(
+                f"Title: {title_s} | "
+                f"Venue: {v_str} ({year_i}, {sv_str}) | "
+                f"Authors: {authors_str} (missing_raw={missing_raw_str}) | "
+                f"Author Research Areas: {areas_str} | "
+                f"Impact: {cit_b} | "
+                f"Cited By/Refs Venues: {citing_str} / {cited_str} | "
+                f"Topics: {topics_str} | "
+                f"TLDR: {tldr_s} | "
+                f"Abstract: {abs_v3} | "
+                f"Intro: {intro_s}"
+            )
+        elif prompt_mode == "compact_v3":
+            tldr_or_2s = tldrs[idx] if tldrs[idx] else _first_n_sentences(abs_v3, n=2)
+            texts.append(
+                f"Title: {title_s} | "
+                f"Venue: {v_str} ({year_i}, {sv_str}) | "
+                f"Authors: {authors_str} (missing_raw={missing_raw_str}) | "
+                f"Author Areas: {areas_str} | "
+                f"Cited/Citing: {cited_str} / {citing_str} | "
+                f"TLDR: {tldr_or_2s}"
+            )
+        elif prompt_mode == "rag_rich_v3":
+            abs_trunc = _truncate_words(abs_v3, max_words=rag_abstract_max_words)
+            base_prompt = (
+                f"Title: {title_s} | "
+                f"Venue: {v_str} ({year_i}, {sv_str}) | "
+                f"Authors: {authors_str} (missing_raw={missing_raw_str}) | "
+                f"Author Research Areas: {areas_str} | "
+                f"Impact: {cit_b} | "
+                f"Cited By/Refs Venues: {citing_str} / {cited_str} | "
+                f"Topics: {topics_str} | "
+                f"TLDR: {tldr_s} | "
+                f"Abstract: {abs_trunc}"
+            )
+            if include_rag_suffix:
+                loved, skipped = rag_neighbors[idx] if rag_neighbors is not None else ([], [])
+                texts.append(base_prompt + _format_rag_suffix(loved, skipped))
+            else:
+                texts.append(base_prompt)
+        else:
+            raise ValueError(
+                f"Unsupported Session 7 prompt_mode '{prompt_mode}'. Expected one of {_VALID_S7_PROMPT_MODES}."
+            )
+    return texts
+
+
+def build_session7_encoder_texts(
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    doi_train_df: pd.DataFrame | None,
+    doi_test_df: pd.DataFrame | None,
+    enr_tr: pd.DataFrame | None,
+    enr_te: pd.DataFrame | None,
+    *,
+    deep_v3_tr: pd.DataFrame | None = None,
+    deep_v3_te: pd.DataFrame | None = None,
+    rag_neighbors_tr: list[tuple[list[str], list[str]]] | None = None,
+    rag_neighbors_te: list[tuple[list[str], list[str]]] | None = None,
+    prompt_mode: str = "rich_v3",
+    sep_token: str = "[SEP]",
+    max_authors: int = 6,
+    max_topics: int = 5,
+    max_venues: int = 4,
+    rag_abstract_max_words: int = 180,
+) -> tuple[list[str], list[str]]:
+    """Build Title-and-Venue-first Session 7 encoder prompts (`rich_v3`, `compact_v3`, `rag_rich_v3`)."""
+    del sep_token  # Kept for uniform prompt-builder signature compatibility
+    if prompt_mode not in _VALID_S7_PROMPT_MODES:
+        raise ValueError(
+            f"Unsupported Session 7 prompt_mode '{prompt_mode}'. Expected one of {_VALID_S7_PROMPT_MODES}."
+        )
+
+    eff_enr_tr = enr_tr if enr_tr is not None else pd.DataFrame(index=range(len(train_df)))
+    eff_enr_te = enr_te if enr_te is not None else pd.DataFrame(index=range(len(test_df)))
+    v3_tr_aligned = _align_v3_split(train_df, deep_v3_tr, "train")
+    v3_te_aligned = _align_v3_split(test_df, deep_v3_te, "test")
+
+    _, _, buckets_tr, buckets_te = compute_within_vy_citation_buckets(
+        train_df=train_df,
+        test_df=test_df,
+        enr_tr=eff_enr_tr,
+        enr_te=eff_enr_te,
+    )
+    texts_tr = _format_v3_prompts_for_split(
+        df=train_df,
+        doi_df=doi_train_df,
+        enr_df=eff_enr_tr,
+        deep_v3_df=v3_tr_aligned,
+        cit_buckets=buckets_tr,
+        prompt_mode=prompt_mode,
+        rag_neighbors=rag_neighbors_tr,
+        max_authors=max_authors,
+        max_topics=max_topics,
+        max_venues=max_venues,
+        rag_abstract_max_words=rag_abstract_max_words,
+        include_rag_suffix=True,
+    )
+    texts_te = _format_v3_prompts_for_split(
+        df=test_df,
+        doi_df=doi_test_df,
+        enr_df=eff_enr_te,
+        deep_v3_df=v3_te_aligned,
+        cit_buckets=buckets_te,
+        prompt_mode=prompt_mode,
+        rag_neighbors=rag_neighbors_te,
+        max_authors=max_authors,
+        max_topics=max_topics,
+        max_venues=max_venues,
+        rag_abstract_max_words=rag_abstract_max_words,
+        include_rag_suffix=True,
+    )
+    return texts_tr, texts_te
+
+
+class MultiTaskPaperRankerModel(nn.Module):
+    """Full-unfrozen transformer with Attn+Mean pooling concat and 5-way MSD 3-head outputs."""
+
+    def __init__(
+        self,
+        backbone_id: str | None = None,
+        *,
+        encoder: nn.Module | None = None,
+        dropout_ps: Sequence[float] = (0.1, 0.2, 0.3, 0.4, 0.5),
+        grad_checkpointing: bool = False,
+        local_files_only: bool = False,
+    ) -> None:
+        super().__init__()
+        if encoder is not None:
+            self.encoder = encoder
+        elif backbone_id is not None:
+            from transformers import AutoModel
+
+            if local_files_only:
+                self.encoder = AutoModel.from_pretrained(backbone_id, local_files_only=True)
+            else:
+                try:
+                    self.encoder = AutoModel.from_pretrained(backbone_id, local_files_only=True)
+                except Exception:
+                    self.encoder = AutoModel.from_pretrained(backbone_id)
+        else:
+            raise ValueError("Provide either backbone_id or encoder.")
+
+        # Ensure float32 master weights (some HF checkpoints like deberta-v3 store float16 weights,
+        # which underflow AdamW eps=1e-8 to NaN); bfloat16 runs via autocast.
+        self.encoder = self.encoder.float()
+
+        # Full-LLRD requires ALL transformer layers to be trainable (zero frozen layers).
+        for param in self.encoder.parameters():
+            param.requires_grad = True
+
+        if grad_checkpointing and hasattr(self.encoder, "gradient_checkpointing_enable"):
+            if hasattr(self.encoder, "config") and hasattr(self.encoder.config, "use_cache"):
+                self.encoder.config.use_cache = False
+            try:
+                self.encoder.gradient_checkpointing_enable(
+                    gradient_checkpointing_kwargs={"use_reentrant": False}
+                )
+            except TypeError:
+                self.encoder.gradient_checkpointing_enable()
+
+        hidden_size = int(self.encoder.config.hidden_size)
+        pooled_dim = 2 * hidden_size
+
+        self.attn_pool = nn.Linear(hidden_size, 1)
+        self.dropouts = nn.ModuleList([nn.Dropout(float(p)) for p in dropout_ps])
+        if len(self.dropouts) == 0:
+            self.dropouts = nn.ModuleList([nn.Dropout(0.0)])
+
+        self.ce_head = nn.Linear(pooled_dim, 5)
+        self.ord_head = nn.Linear(pooled_dim, 4)
+        self.gain_head = nn.Linear(pooled_dim, 1)
+
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        attention_mask: torch.Tensor,
+    ) -> MultiTaskEncoderOutput:
+        outputs = self.encoder(input_ids=input_ids, attention_mask=attention_mask)
+        hidden = outputs.last_hidden_state if hasattr(outputs, "last_hidden_state") else outputs[0]
+
+        hidden_f32 = hidden.float()
+        mask_f32 = attention_mask.float()
+        mask_exp = mask_f32.unsqueeze(-1)
+
+        mean_pooled = (hidden_f32 * mask_exp).sum(dim=1) / mask_exp.sum(dim=1).clamp(min=1e-6)
+
+        # Compute attention pooling strictly in float32 with -1e4 mask (bfloat16-safe).
+        attn_scores = self.attn_pool(hidden_f32).squeeze(-1)
+        attn_scores = attn_scores.masked_fill(mask_f32 <= 0.0, -1e4)
+        attn_weights = torch.softmax(attn_scores, dim=1).unsqueeze(-1)
+        attn_pooled = (hidden_f32 * attn_weights).sum(dim=1)
+
+        pooled = torch.cat([attn_pooled, mean_pooled], dim=-1)
+
+        ce_acc: torch.Tensor | None = None
+        ord_acc: torch.Tensor | None = None
+        gain_acc: torch.Tensor | None = None
+        n_drops = float(len(self.dropouts))
+
+        for drop in self.dropouts:
+            h_d = drop(pooled)
+            ce_i = self.ce_head(h_d).float()
+            ord_i = self.ord_head(h_d).float()
+            gain_i = self.gain_head(h_d).float()
+            ce_acc = ce_i if ce_acc is None else (ce_acc + ce_i)
+            ord_acc = ord_i if ord_acc is None else (ord_acc + ord_i)
+            gain_acc = gain_i if gain_acc is None else (gain_acc + gain_i)
+
+        ce_logits = ce_acc / n_drops
+        ord_logits = ord_acc / n_drops
+        aux_gain = torch.sigmoid((gain_acc / n_drops).squeeze(-1))
+        return MultiTaskEncoderOutput(
+            ce_logits=ce_logits,
+            ord_logits=ord_logits,
+            aux_gain=aux_gain,
+        )
+
+
+def compute_multitask_loss(
+    outputs: MultiTaskEncoderOutput,
+    y_true: torch.Tensor,
+    sample_weights: torch.Tensor,
+    *,
+    label_smoothing: float,
+    loss_weights: dict[str, float],
+    pairwise_margin: float,
+    pairwise_high_low_weight: float,
+    bank_gains: torch.Tensor | None = None,
+    bank_y: torch.Tensor | None = None,
+    bank_w: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Compute joint float32 multi-task loss (CE + ordinal BCE + SmoothL1 + pairwise rank)."""
+    y = y_true.long()
+    w = sample_weights.float()
+    w_sum = torch.clamp(w.sum(), min=1e-8)
+
+    ce_logits = outputs.ce_logits.float()
+    ord_logits = outputs.ord_logits.float()
+    aux_gain = outputs.aux_gain.float()
+
+    # 1. Weighted 5-Class Cross-Entropy with label smoothing
+    y_idx = torch.clamp(y - 1, min=0, max=4)
+    ce_per_row = F.cross_entropy(
+        ce_logits,
+        y_idx,
+        reduction="none",
+        label_smoothing=float(label_smoothing),
+    )
+    loss_ce = (ce_per_row * w).sum() / w_sum
+
+    # 2. Unconstrained 4-Threshold Ordinal BCE
+    thresholds = torch.arange(1, 5, device=y.device, dtype=y.dtype).unsqueeze(0)
+    y_bin = (y.unsqueeze(1) > thresholds).float()
+    ord_per_row = F.binary_cross_entropy_with_logits(ord_logits, y_bin, reduction="none").mean(dim=1)
+    loss_ord = (ord_per_row * w).sum() / w_sum
+
+    # 3. Gain SmoothL1Loss
+    g_true = (y.float() - 1.0) / 4.0
+    gain_per_row = F.smooth_l1_loss(aux_gain, g_true, reduction="none", beta=0.25)
+    loss_gain = (gain_per_row * w).sum() / w_sum
+
+    # 4. In-Batch + Optional FIFO Memory Bank Pairwise Margin Ranking Loss on (y_i > y_j)
+    if (
+        bank_gains is not None
+        and bank_y is not None
+        and bank_w is not None
+        and bank_gains.numel() > 0
+    ):
+        ref_g = torch.cat([aux_gain, bank_gains.detach().float().to(aux_gain.device)], dim=0)
+        ref_y = torch.cat([y, bank_y.long().to(y.device)], dim=0)
+        ref_w = torch.cat([w, bank_w.float().to(w.device)], dim=0)
+    else:
+        ref_g = aux_gain
+        ref_y = y
+        ref_w = w
+
+    diff_g = aux_gain.unsqueeze(1) - ref_g.unsqueeze(0)
+    pair_mask = y.unsqueeze(1) > ref_y.unsqueeze(0)
+    if torch.any(pair_mask):
+        pair_losses = F.relu(float(pairwise_margin) - diff_g)
+        pair_w = torch.sqrt(torch.clamp(w.unsqueeze(1) * ref_w.unsqueeze(0), min=0.0))
+        high_low = (y.unsqueeze(1) >= 4) & (ref_y.unsqueeze(0) == 1)
+        pair_w = torch.where(high_low, pair_w * float(pairwise_high_low_weight), pair_w)
+        pair_w = pair_w * pair_mask.float()
+        loss_pair = (pair_losses * pair_w).sum() / torch.clamp(pair_w.sum(), min=1e-8)
+    else:
+        loss_pair = aux_gain.sum() * 0.0
+
+    w_ce = float(loss_weights["ce"])
+    w_ord = float(loss_weights["ord_bce"])
+    w_gain = float(loss_weights["gain_smooth_l1"])
+    w_pair = float(loss_weights["pairwise_rank"])
+
+    return w_ce * loss_ce + w_ord * loss_ord + w_gain * loss_gain + w_pair * loss_pair
+
+
+def _infer_num_encoder_layers(model: nn.Module) -> int:
+    """Infer total transformer layer count L from encoder config, attributes, or parameter names."""
+    encoder = getattr(model, "encoder", model)
+    cfg = getattr(encoder, "config", None)
+    if cfg is not None and getattr(cfg, "num_hidden_layers", None) is not None:
+        return max(1, int(cfg.num_hidden_layers))
+    enc_layers = getattr(encoder, "layers", None)
+    if enc_layers is not None:
+        return max(1, len(enc_layers))
+    enc_inner = getattr(encoder, "encoder", None)
+    if enc_inner is not None:
+        if getattr(enc_inner, "layer", None) is not None:
+            return max(1, len(enc_inner.layer))
+        if getattr(enc_inner, "layers", None) is not None:
+            return max(1, len(enc_inner.layers))
+    max_idx = -1
+    for name, _ in model.named_parameters():
+        m = _LAYER_RE.search(name)
+        if m is not None:
+            max_idx = max(max_idx, int(m.group(1)))
+    return max(1, max_idx + 1)
+
+
+def build_llrd_param_groups(
+    model: nn.Module,
+    *,
+    lr_encoder: float,
+    lr_head: float,
+    llrd_decay: float,
+    weight_decay: float,
+) -> list[dict[str, Any]]:
+    """Build AdamW parameter groups with Full Layer-wise Learning Rate Decay (LLRD).
+
+    Supports DeBERTa, BERT/BGE/RoBERTa/XLM-R, and ModernBERT (`layers.i`, `tok_embeddings`,
+    `rmsnorm`). Embeddings and `rel_embeddings` get `lr_encoder * decay^L`, transformer layers
+    `0..L-1` get `lr_encoder * decay^(L - 1 - layer_idx)`, top encoder norms/pooler
+    get `lr_encoder`, and task heads get `lr_head`. Weight decay is 0.0 on bias,
+    LayerNorm/RMSNorm/norm, `rel_embeddings`, and 1D parameters.
+    """
+    num_layers = _infer_num_encoder_layers(model)
+    lr_enc = float(lr_encoder)
+    lr_hd = float(lr_head)
+    decay = float(llrd_decay)
+    wd_base = float(weight_decay)
+
+    buckets: dict[tuple[int, float, float, str], list[torch.nn.Parameter]] = {}
+
+    for name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+
+        name_lower = name.lower()
+        is_no_decay = (
+            ("bias" in name_lower)
+            or ("layernorm" in name_lower)
+            or ("layer_norm" in name_lower)
+            or ("rmsnorm" in name_lower)
+            or ("norm" in name_lower)
+            or ("rel_embeddings" in name_lower)
+            or (param.ndim < 2)
+        )
+        wd = 0.0 if is_no_decay else wd_base
+
+        if not name.startswith("encoder."):
+            tier = num_layers + 1
+            lr = lr_hd
+            role = "head"
+        elif (
+            ".embeddings." in name
+            or name.startswith("encoder.embeddings")
+            or ("tok_embeddings" in name)
+            or ("rel_embeddings" in name)
+        ):
+            tier = -1
+            lr = lr_enc * (decay ** num_layers)
+            role = "embeddings"
+        else:
+            match = _LAYER_RE.search(name)
+            if match is not None:
+                layer_idx = int(match.group(1))
+                tier = layer_idx
+                exp = max(0, num_layers - 1 - layer_idx)
+                lr = lr_enc * (decay ** exp)
+                role = f"layer_{layer_idx}"
+            else:
+                tier = num_layers
+                lr = lr_enc
+                role = "encoder_top"
+
+        key = (tier, lr, wd, role)
+        if key not in buckets:
+            buckets[key] = []
+        buckets[key].append(param)
+
+    param_groups: list[dict[str, Any]] = []
+    for (tier, lr, wd, role) in sorted(buckets.keys(), key=lambda x: (x[0], x[2], x[3])):
+        params = buckets[(tier, lr, wd, role)]
+        if params:
+            param_groups.append(
+                {
+                    "params": params,
+                    "lr": lr,
+                    "weight_decay": wd,
+                    "tier": tier,
+                    "role": role,
+                }
+            )
+    return param_groups
+
+
+def _logits_to_ce_and_ord_probs(
+    logits_ce: np.ndarray,
+    logits_ord: np.ndarray,
+    blend_alpha: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Convert raw CE (N,5) and ordinal (N,4) logits to (probs_blend, probs_ce, probs_ord)."""
+    z_ce = np.asarray(logits_ce, dtype=np.float64)
+    z_ce = z_ce - np.max(z_ce, axis=1, keepdims=True)
+    exp_ce = np.exp(np.clip(z_ce, -40.0, 40.0))
+    probs_ce = exp_ce / np.sum(exp_ce, axis=1, keepdims=True)
+    probs_ce = np.clip(probs_ce, 1e-6, None)
+    probs_ce /= np.sum(probs_ce, axis=1, keepdims=True)
+
+    z_ord = np.asarray(logits_ord, dtype=np.float64)
+    p_gt = 1.0 / (1.0 + np.exp(-np.clip(z_ord, -30.0, 30.0)))
+    probs_ord = ordinal_gt_to_probs(p_gt)
+
+    alpha = float(blend_alpha)
+    probs_blend = alpha * probs_ce + (1.0 - alpha) * probs_ord
+    probs_blend = np.clip(probs_blend, 1e-6, None)
+    probs_blend /= np.sum(probs_blend, axis=1, keepdims=True)
+    return probs_blend, probs_ce, probs_ord
+
+
+def _probs_to_centered_logits(probs: np.ndarray) -> np.ndarray:
+    """Convert probabilities (N, 5) to centered log-probabilities for Stage-2 logit stacking."""
+    log_p = np.log(np.clip(np.asarray(probs, dtype=np.float64), 1e-7, 1.0))
+    return log_p - np.mean(log_p, axis=1, keepdims=True)
+
+
+def _eval_model_batches(
+    model: MultiTaskPaperRankerModel,
+    ids_t: torch.Tensor,
+    mask_t: torch.Tensor,
+    *,
+    batch_size: int,
+    device: torch.device,
+    use_cuda: bool,
+    use_bf16: bool = False,
+    precision_mode: str | None = None,
+    num_workers: int = 0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Run inference and return `(logits_ce, logits_ord, mu_head)` as float64 numpy arrays."""
+    if precision_mode is not None:
+        pm = str(precision_mode).strip().lower()
+        autocast_enabled = bool(use_cuda and pm in ("bf16", "fp16"))
+        autocast_dtype = torch.float16 if pm == "fp16" else torch.bfloat16
+    else:
+        autocast_enabled = bool(use_cuda and use_bf16)
+        autocast_dtype = torch.bfloat16
+
+    eval_ds = TensorDataset(ids_t, mask_t)
+    eval_loader = DataLoader(
+        eval_ds,
+        batch_size=max(16, int(batch_size) * 2),
+        shuffle=False,
+        num_workers=int(num_workers),
+    )
+    ce_chunks: list[np.ndarray] = []
+    ord_chunks: list[np.ndarray] = []
+    mu_chunks: list[np.ndarray] = []
+    was_training = model.training
+    model.eval()
+    with torch.inference_mode():
+        for b_ids, b_mask in eval_loader:
+            b_ids = b_ids.to(device)
+            b_mask = b_mask.to(device)
+            max_len = max(1, int(b_mask.sum(dim=1).max().item()))
+            b_ids = b_ids[:, :max_len]
+            b_mask = b_mask[:, :max_len]
+            with torch.amp.autocast("cuda", dtype=autocast_dtype, enabled=autocast_enabled):
+                out = model(b_ids, b_mask)
+            ce_chunks.append(out.ce_logits.float().cpu().numpy())
+            ord_chunks.append(out.ord_logits.float().cpu().numpy())
+            mu_chunks.append(out.aux_gain.float().cpu().numpy())
+    if was_training:
+        model.train()
+    return np.vstack(ce_chunks), np.vstack(ord_chunks), np.concatenate(mu_chunks)
+
+
+def _train_predict_encoder_core(
+    *,
+    sub_tr_ids: torch.Tensor,
+    sub_tr_mask: torch.Tensor,
+    y_sub_tr: np.ndarray,
+    sub_tr_w: np.ndarray,
+    sub_va_ids: torch.Tensor,
+    sub_va_mask: torch.Tensor,
+    y_sub_va: np.ndarray,
+    va_ids: torch.Tensor,
+    va_mask: torch.Tensor,
+    te_ids: torch.Tensor | None,
+    te_mask: torch.Tensor | None,
+    profile: RuntimeProfile,
+    model_cfg: dict[str, Any],
+    seed: int,
+    eval_test: bool = True,
+    encoder_factory: Callable[[], nn.Module] | None = None,
+) -> tuple[FoldPredictions, FoldPredictions | None]:
+    """Core multi-task Full-LLRD fold training loop shared by Session 5 and Session 7."""
+    from transformers import get_cosine_schedule_with_warmup
+
+    set_global_determinism(seed, use_gpu=profile.use_gpu)
+    use_cuda = bool(profile.use_gpu and profile.device == "cuda" and torch.cuda.is_available())
+    device = torch.device("cuda" if use_cuda else "cpu")
+
+    backbone_id = str(model_cfg["backbone"])
+    fallback_backbone = model_cfg.get("fallback_backbone")
+    prec = resolve_encoder_precision(backbone_id, model_cfg, use_cuda=use_cuda)
+    precision_mode = str(prec["precision_mode"])
+    autocast_enabled = bool(prec["autocast_enabled"])
+    autocast_dtype = prec["autocast_dtype"] or torch.bfloat16
+    use_grad_scaler = bool(prec["use_grad_scaler"])
+
+    use_tf32 = bool(model_cfg.get("use_tf32", True))
+    if use_cuda and use_tf32:
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+
+    lr_encoder = float(model_cfg["lr_encoder"])
+    lr_head = float(model_cfg["lr_head"])
+    llrd_decay = float(model_cfg["llrd_decay"])
+    weight_decay = float(model_cfg["weight_decay"])
+    warmup_ratio = float(model_cfg["warmup_ratio"])
+    grad_clip = float(model_cfg["grad_clip"])
+    label_smoothing = float(model_cfg["label_smoothing"])
+    dropout_ps = [float(p) for p in model_cfg["multi_sample_dropouts"]]
+    loss_weights = {k: float(v) for k, v in dict(model_cfg["loss_weights"]).items()}
+    pairwise_margin = float(model_cfg["pairwise_margin"])
+    pairwise_high_low_weight = float(model_cfg["pairwise_high_low_weight"])
+    pairwise_queue_size = max(0, int(model_cfg.get("pairwise_queue_size", 0)))
+    batch_size = int(model_cfg["batch_size"])
+    grad_accum_steps = max(1, int(model_cfg["grad_accum_steps"]))
+    epochs = int(model_cfg["epochs"])
+    grad_checkpointing = bool(model_cfg["grad_checkpointing"])
+    eval_per_epoch = max(1, int(model_cfg["eval_per_epoch"]))
+    patience_evals = max(1, int(model_cfg["patience_evals"]))
+    blend_alpha = float(model_cfg["ce_ord_blend_alpha"])
+    sel_nll_weight = float(model_cfg["sel_nll_weight"])
+    sel_auc_weight = float(model_cfg["sel_auc_weight"])
+    num_workers = int(model_cfg.get("num_workers", 0))
+
+    ds_tr = TensorDataset(
+        sub_tr_ids,
+        sub_tr_mask,
+        torch.from_numpy(np.asarray(y_sub_tr, dtype=np.int64)),
+        torch.from_numpy(np.asarray(sub_tr_w, dtype=np.float32)),
+    )
+    gen = torch.Generator()
+    gen.manual_seed(int(seed))
+    loader_tr = DataLoader(
+        ds_tr,
+        batch_size=min(batch_size, max(1, len(ds_tr))),
+        shuffle=True,
+        generator=gen,
+        drop_last=False,
+        num_workers=num_workers,
+    )
+
+    if encoder_factory is not None:
+        model = MultiTaskPaperRankerModel(
+            encoder=encoder_factory(),
+            dropout_ps=dropout_ps,
+            grad_checkpointing=grad_checkpointing,
+        ).to(device)
+    else:
+        try:
+            model = MultiTaskPaperRankerModel(
+                backbone_id=backbone_id,
+                dropout_ps=dropout_ps,
+                grad_checkpointing=grad_checkpointing,
+                local_files_only=bool(profile.offline_cache_first),
+            ).to(device)
+        except Exception as exc:
+            if fallback_backbone:
+                _LOGGER.warning(
+                    "Failed loading backbone '%s' (%s); falling back to '%s'.",
+                    backbone_id,
+                    exc,
+                    fallback_backbone,
+                )
+                model = MultiTaskPaperRankerModel(
+                    backbone_id=str(fallback_backbone),
+                    dropout_ps=dropout_ps,
+                    grad_checkpointing=grad_checkpointing,
+                    local_files_only=bool(profile.offline_cache_first),
+                ).to(device)
+            else:
+                raise
+
+    param_groups = build_llrd_param_groups(
+        model,
+        lr_encoder=lr_encoder,
+        lr_head=lr_head,
+        llrd_decay=llrd_decay,
+        weight_decay=weight_decay,
+    )
+    optimizer = torch.optim.AdamW(param_groups)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_grad_scaler)
+
+    n_batches = max(1, len(loader_tr))
+    n_opt_steps_epoch = max(1, math.ceil(n_batches / grad_accum_steps))
+    total_opt_steps = max(1, n_opt_steps_epoch * epochs)
+    warmup_steps = max(1, int(round(warmup_ratio * total_opt_steps)))
+    scheduler = get_cosine_schedule_with_warmup(
+        optimizer,
+        num_warmup_steps=warmup_steps,
+        num_training_steps=total_opt_steps,
+    )
+
+    eval_opt_steps_in_epoch = sorted(
+        {
+            max(1, min(n_opt_steps_epoch, round(k * n_opt_steps_epoch / eval_per_epoch)))
+            for k in range(1, eval_per_epoch + 1)
+        }
+    )
+
+    best_sel_score = float("inf")
+    best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+    no_improve = 0
+    stop_training = False
+
+    def _run_inner_val_check() -> bool:
+        nonlocal best_sel_score, best_state, no_improve
+        if len(y_sub_va) == 0:
+            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+            return False
+
+        va_ce, va_ord, _ = _eval_model_batches(
+            model,
+            sub_va_ids,
+            sub_va_mask,
+            batch_size=batch_size,
+            device=device,
+            use_cuda=use_cuda,
+            precision_mode=precision_mode,
+            num_workers=num_workers,
+        )
+        probs_blend, _, _ = _logits_to_ce_and_ord_probs(va_ce, va_ord, blend_alpha)
+        val_nll = float(log_loss(y_sub_va, probs_blend, labels=[1, 2, 3, 4, 5]))
+        y_worth = (y_sub_va > 1).astype(np.int64)
+        p_worth = np.clip(1.0 - probs_blend[:, 0], 0.0, 1.0)
+        val_auc = (
+            float(roc_auc_score(y_worth, p_worth)) if len(np.unique(y_worth)) > 1 else 0.5
+        )
+        sel_score = sel_nll_weight * val_nll - sel_auc_weight * val_auc
+        if sel_score < best_sel_score - 1e-6:
+            best_sel_score = sel_score
+            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+            no_improve = 0
+        else:
+            no_improve += 1
+        return no_improve >= patience_evals
+
+    for _epoch in range(epochs):
+        if stop_training:
+            break
+        model.train()
+        optimizer.zero_grad(set_to_none=True)
+        opt_step_in_epoch = 0
+        bank_g_q: torch.Tensor | None = None
+        bank_y_q: torch.Tensor | None = None
+        bank_w_q: torch.Tensor | None = None
+
+        for batch_idx, (b_ids, b_mask, b_y, b_w) in enumerate(loader_tr):
+            b_ids = b_ids.to(device)
+            b_mask = b_mask.to(device)
+            b_y = b_y.to(device)
+            b_w = b_w.to(device)
+
+            max_len = max(1, int(b_mask.sum(dim=1).max().item()))
+            b_ids = b_ids[:, :max_len]
+            b_mask = b_mask[:, :max_len]
+
+            chunk_start = (batch_idx // grad_accum_steps) * grad_accum_steps
+            chunk_len = min(grad_accum_steps, n_batches - chunk_start)
+
+            with torch.amp.autocast("cuda", dtype=autocast_dtype, enabled=autocast_enabled):
+                outputs = model(b_ids, b_mask)
+
+            loss = compute_multitask_loss(
+                outputs,
+                b_y,
+                b_w,
+                label_smoothing=label_smoothing,
+                loss_weights=loss_weights,
+                pairwise_margin=pairwise_margin,
+                pairwise_high_low_weight=pairwise_high_low_weight,
+                bank_gains=bank_g_q,
+                bank_y=bank_y_q,
+                bank_w=bank_w_q,
+            )
+            scaled_loss = loss / float(max(1, chunk_len))
+            if use_grad_scaler:
+                scaler.scale(scaled_loss).backward()
+            else:
+                scaled_loss.backward()
+
+            if pairwise_queue_size > 0:
+                cur_g = outputs.aux_gain.detach().float()
+                cur_y = b_y.detach().long()
+                cur_w = b_w.detach().float()
+                if bank_g_q is None:
+                    bank_g_q = cur_g[-pairwise_queue_size:]
+                    bank_y_q = cur_y[-pairwise_queue_size:]
+                    bank_w_q = cur_w[-pairwise_queue_size:]
+                else:
+                    bank_g_q = torch.cat([bank_g_q, cur_g], dim=0)[-pairwise_queue_size:]
+                    bank_y_q = torch.cat([bank_y_q, cur_y], dim=0)[-pairwise_queue_size:]
+                    bank_w_q = torch.cat([bank_w_q, cur_w], dim=0)[-pairwise_queue_size:]
+
+            is_step_boundary = ((batch_idx + 1) % grad_accum_steps == 0) or ((batch_idx + 1) == n_batches)
+            if is_step_boundary:
+                if use_grad_scaler:
+                    scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=grad_clip)
+                if use_grad_scaler:
+                    scaler.step(optimizer)
+                    scaler.update()
+                else:
+                    optimizer.step()
+                scheduler.step()
+                optimizer.zero_grad(set_to_none=True)
+                opt_step_in_epoch += 1
+
+                if opt_step_in_epoch in eval_opt_steps_in_epoch:
+                    if _run_inner_val_check():
+                        stop_training = True
+                        break
+
+    model.load_state_dict({k: v.to(device) for k, v in best_state.items()})
+
+    va_ce, va_ord, va_mu_head = _eval_model_batches(
+        model,
+        va_ids,
+        va_mask,
+        batch_size=batch_size,
+        device=device,
+        use_cuda=use_cuda,
+        precision_mode=precision_mode,
+        num_workers=num_workers,
+    )
+    va_blend, va_p_ce, va_p_ord = _logits_to_ce_and_ord_probs(va_ce, va_ord, blend_alpha)
+    val_preds = FoldPredictions(
+        probs_blend=va_blend,
+        probs_ce=va_p_ce,
+        probs_ord=va_p_ord,
+        logits_ce=va_ce,
+        logits_ord=va_ord,
+        mu_head=np.clip(va_mu_head, 0.0, 1.0),
+    )
+
+    test_preds: FoldPredictions | None = None
+    if eval_test and te_ids is not None and te_mask is not None:
+        te_ce, te_ord, te_mu_head = _eval_model_batches(
+            model,
+            te_ids,
+            te_mask,
+            batch_size=batch_size,
+            device=device,
+            use_cuda=use_cuda,
+            precision_mode=precision_mode,
+            num_workers=num_workers,
+        )
+        te_blend, te_p_ce, te_p_ord = _logits_to_ce_and_ord_probs(te_ce, te_ord, blend_alpha)
+        test_preds = FoldPredictions(
+            probs_blend=te_blend,
+            probs_ce=te_p_ce,
+            probs_ord=te_p_ord,
+            logits_ce=te_ce,
+            logits_ord=te_ord,
+            mu_head=np.clip(te_mu_head, 0.0, 1.0),
+        )
+
+    del model, optimizer, scheduler
+    gc.collect()
+    if use_cuda:
+        torch.cuda.empty_cache()
+
+    return val_preds, test_preds
+
+
+def _train_predict_session5_fold(
+    input_ids_tr: torch.Tensor,
+    attn_tr: torch.Tensor,
+    input_ids_te: torch.Tensor,
+    attn_te: torch.Tensor,
+    tr_idx: np.ndarray,
+    va_idx: np.ndarray,
+    w_tr: np.ndarray,
+    y_all: np.ndarray,
+    ids_all: np.ndarray,
+    profile: RuntimeProfile,
+    *,
+    model_cfg: dict[str, Any],
+    id_threshold: int,
+    inner_val_frac: float,
+    seed: int,
+    eval_test: bool = True,
+) -> tuple[FoldPredictions, FoldPredictions | None]:
+    """Fine-tune one Session 5 Full-LLRD fold and return `(val_preds, test_preds)`."""
+    sub_tr_pos, sub_va_pos, sub_tr_w = inner_train_val_split(
+        tr_idx,
+        w_tr,
+        y_all,
+        ids_all,
+        id_threshold=id_threshold,
+        val_frac=inner_val_frac,
+        seed=seed,
+    )
+    sub_tr_global = tr_idx[sub_tr_pos]
+    sub_va_global = tr_idx[sub_va_pos]
+
+    return _train_predict_encoder_core(
+        sub_tr_ids=input_ids_tr[sub_tr_global],
+        sub_tr_mask=attn_tr[sub_tr_global],
+        y_sub_tr=y_all[sub_tr_global],
+        sub_tr_w=sub_tr_w,
+        sub_va_ids=input_ids_tr[sub_va_global],
+        sub_va_mask=attn_tr[sub_va_global],
+        y_sub_va=y_all[sub_va_global],
+        va_ids=input_ids_tr[va_idx],
+        va_mask=attn_tr[va_idx],
+        te_ids=input_ids_te if eval_test else None,
+        te_mask=attn_te if eval_test else None,
+        profile=profile,
+        model_cfg=model_cfg,
+        seed=seed,
+        eval_test=eval_test,
+    )
+
+
+def _average_seed_predictions(seed_preds: Sequence[FoldPredictions]) -> FoldPredictions:
+    """Average multi-seed FoldPredictions cleanly across probabilities, logits, and gain head."""
+    probs_blend = np.mean(np.stack([p.probs_blend for p in seed_preds], axis=0), axis=0)
+    probs_blend = np.clip(probs_blend, 1e-6, None)
+    probs_blend /= np.sum(probs_blend, axis=1, keepdims=True)
+
+    probs_ce = np.mean(np.stack([p.probs_ce for p in seed_preds], axis=0), axis=0)
+    probs_ce = np.clip(probs_ce, 1e-6, None)
+    probs_ce /= np.sum(probs_ce, axis=1, keepdims=True)
+
+    probs_ord = np.mean(np.stack([p.probs_ord for p in seed_preds], axis=0), axis=0)
+    probs_ord = np.clip(probs_ord, 1e-6, None)
+    probs_ord /= np.sum(probs_ord, axis=1, keepdims=True)
+
+    logits_ce = np.mean(np.stack([p.logits_ce for p in seed_preds], axis=0), axis=0)
+    logits_ord = np.mean(np.stack([p.logits_ord for p in seed_preds], axis=0), axis=0)
+    mu_head = np.clip(np.mean(np.stack([p.mu_head for p in seed_preds], axis=0), axis=0), 0.0, 1.0)
+
+    return FoldPredictions(
+        probs_blend=probs_blend,
+        probs_ce=probs_ce,
+        probs_ord=probs_ord,
+        logits_ce=logits_ce,
+        logits_ord=logits_ord,
+        mu_head=mu_head,
+    )
+
+
+def _aggregate_fold_predictions_by_mask(
+    n_train: int,
+    row_mask: np.ndarray,
+    val_indices: Sequence[np.ndarray],
+    fold_preds: Sequence[FoldPredictions],
+) -> dict[str, np.ndarray]:
+    """Aggregate per-fold multi-head OOF arrays over all rows where `row_mask` is True."""
+    mask = np.asarray(row_mask, dtype=bool)
+    n_target = int(np.sum(mask))
+    if n_target == 0:
+        raise ValueError("No rows satisfy aggregation mask.")
+
+    probs_blend_sum = np.zeros((n_train, 5), dtype=np.float64)
+    probs_ce_sum = np.zeros((n_train, 5), dtype=np.float64)
+    probs_ord_sum = np.zeros((n_train, 5), dtype=np.float64)
+    logits_ce_sum = np.zeros((n_train, 5), dtype=np.float64)
+    logits_ord_sum = np.zeros((n_train, 4), dtype=np.float64)
+    mu_head_sum = np.zeros(n_train, dtype=np.float64)
+    counts = np.zeros(n_train, dtype=np.int64)
+
+    for va_idx, fp in zip(val_indices, fold_preds):
+        idx = np.asarray(va_idx, dtype=np.int64)
+        probs_blend_sum[idx] += fp.probs_blend
+        probs_ce_sum[idx] += fp.probs_ce
+        probs_ord_sum[idx] += fp.probs_ord
+        logits_ce_sum[idx] += fp.logits_ce
+        logits_ord_sum[idx] += fp.logits_ord
+        mu_head_sum[idx] += fp.mu_head
+        counts[idx] += 1
+
+    if not np.all(counts[mask] > 0):
+        missing = int(np.sum(counts[mask] == 0))
+        raise ValueError(f"{missing} target rows did not receive OOF predictions.")
+
+    cnt = counts[mask].astype(np.float64)
+
+    def _norm_p(arr_sum: np.ndarray) -> np.ndarray:
+        p = arr_sum[mask] / cnt[:, None]
+        p = np.clip(p, 1e-6, None)
+        p /= np.sum(p, axis=1, keepdims=True)
+        return p
+
+    probs_blend = _norm_p(probs_blend_sum)
+    probs_ce = _norm_p(probs_ce_sum)
+    probs_ord = _norm_p(probs_ord_sum)
+    logits_ce = logits_ce_sum[mask] / cnt[:, None]
+    logits_ord = logits_ord_sum[mask] / cnt[:, None]
+    mu_head = np.clip(mu_head_sum[mask] / cnt, 0.0, 1.0)
+    logits_blend = _probs_to_centered_logits(probs_blend)
+
+    return {
+        "probs_blend": probs_blend,
+        "probs_ce": probs_ce,
+        "probs_ord": probs_ord,
+        "logits_ce": logits_ce,
+        "logits_ord": logits_ord,
+        "logits_blend": logits_blend,
+        "mu_head": mu_head,
+    }
+
+
+def _aggregate_fold_predictions_ge713(
+    n_train: int,
+    ge713_mask: np.ndarray,
+    val_indices: Sequence[np.ndarray],
+    fold_preds: Sequence[FoldPredictions],
+) -> dict[str, np.ndarray]:
+    """Aggregate per-fold multi-head OOF arrays strictly over id >= id_threshold rows."""
+    return _aggregate_fold_predictions_by_mask(n_train, ge713_mask, val_indices, fold_preds)
+
+
+def save_session5_encoder_result(
+    res: ModelResult,
+    out_dir: Path,
+    extra_arrays: dict[str, np.ndarray] | None = None,
+) -> tuple[Path, Path]:
+    """Persist standard ModelResult fields plus Stage-2 stacking arrays in `<name>.npz` + `<name>.json`."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    npz_path, json_path = save_model_result(res, out_dir)
+
+    arrays: dict[str, np.ndarray] = {
+        "oof_probs_l1": np.asarray(res.oof_probs_l1, dtype=np.float64),
+        "oof_p_worth_l1": np.asarray(res.oof_p_worth_l1, dtype=np.float64),
+        "oof_mu_gain_l1": np.asarray(res.oof_mu_gain_l1, dtype=np.float64),
+        "test_probs_l1": np.asarray(res.test_probs_l1, dtype=np.float64),
+        "test_p_worth_l1": np.asarray(res.test_p_worth_l1, dtype=np.float64),
+        "test_mu_gain_l1": np.asarray(res.test_mu_gain_l1, dtype=np.float64),
+        "oof_probs_l2": np.asarray(res.oof_probs_l2, dtype=np.float64),
+        "oof_p_worth_l2": np.asarray(res.oof_p_worth_l2, dtype=np.float64),
+        "oof_mu_gain_l2": np.asarray(res.oof_mu_gain_l2, dtype=np.float64),
+    }
+    if extra_arrays:
+        for k, v in extra_arrays.items():
+            arrays[str(k)] = np.asarray(v, dtype=np.float64)
+
+    np.savez_compressed(npz_path, **arrays)
+    return npz_path, json_path
+
+
+def aggregate_and_save_session5_encoder_result(
+    *,
+    name: str,
+    family: str,
+    formulation: str,
+    train_df: pd.DataFrame,
+    id_threshold: int,
+    l1_val_idx: Sequence[np.ndarray],
+    l1_val_preds: Sequence[FoldPredictions],
+    l1_test_preds: Sequence[FoldPredictions],
+    l2_val_idx: Sequence[np.ndarray],
+    l2_val_preds: Sequence[FoldPredictions],
+    n_trials: int,
+    seed: int,
+    target_eval_n: int,
+    wall_seconds: float,
+    peak_rss_mb: float,
+    params: dict[str, Any] | None,
+    out_dir: Path,
+) -> ModelResult:
+    """Aggregate, evaluate, and persist standard ModelResult + Stage-2 stacking arrays."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    n_train = len(train_df)
+    ids_all = train_df["id"].to_numpy(dtype=np.int64)
+    y_all = train_df["Label"].to_numpy(dtype=np.int64)
+    ge713_mask = ids_all >= int(id_threshold)
+
+    ids_ge = ids_all[ge713_mask]
+    y_ge = y_all[ge713_mask]
+    force_zero_ge = (
+        (train_df["is_non_paper_header"].to_numpy()[ge713_mask] == 1)
+        if "is_non_paper_header" in train_df.columns
+        else np.zeros(len(ids_ge), dtype=bool)
+    )
+
+    l1_agg = _aggregate_fold_predictions_ge713(n_train, ge713_mask, l1_val_idx, l1_val_preds)
+    l2_agg = _aggregate_fold_predictions_ge713(n_train, ge713_mask, l2_val_idx, l2_val_preds)
+    te_agg = _average_seed_predictions(l1_test_preds)
+
+    oof_p_l1, oof_mu_l1 = probs_to_p_worth_and_mu(l1_agg["probs_blend"])
+    test_p_l1, test_mu_l1 = probs_to_p_worth_and_mu(te_agg.probs_blend)
+    oof_p_l2, oof_mu_l2 = probs_to_p_worth_and_mu(l2_agg["probs_blend"])
+
+    metrics_l1 = evaluate_model_predictions(
+        ids_ge=ids_ge,
+        y_ge=y_ge,
+        force_zero_ge=force_zero_ge,
+        probs=l1_agg["probs_blend"],
+        p_worth=oof_p_l1,
+        mu_gain=oof_mu_l1,
+        n_trials=n_trials,
+        seed=seed,
+        use_overrides=False,
+        target_eval_n=target_eval_n,
+    )
+    metrics_l2 = evaluate_model_predictions(
+        ids_ge=ids_ge,
+        y_ge=y_ge,
+        force_zero_ge=force_zero_ge,
+        probs=l2_agg["probs_blend"],
+        p_worth=oof_p_l2,
+        mu_gain=oof_mu_l2,
+        n_trials=n_trials,
+        seed=seed,
+        use_overrides=False,
+        target_eval_n=target_eval_n,
+    )
+
+    merged_params = dict(params or {})
+    merged_params["extra_stage2_keys"] = list(_EXTRA_STAGE2_ARRAY_KEYS)
+
+    res = ModelResult(
+        name=name,
+        family=family,
+        formulation=formulation,
+        oof_probs_l1=l1_agg["probs_blend"],
+        oof_p_worth_l1=oof_p_l1,
+        oof_mu_gain_l1=oof_mu_l1,
+        test_probs_l1=te_agg.probs_blend,
+        test_p_worth_l1=test_p_l1,
+        test_mu_gain_l1=test_mu_l1,
+        oof_probs_l2=l2_agg["probs_blend"],
+        oof_p_worth_l2=oof_p_l2,
+        oof_mu_gain_l2=oof_mu_l2,
+        metrics_l1=metrics_l1,
+        metrics_l2=metrics_l2,
+        wall_seconds=float(wall_seconds),
+        peak_rss_mb=float(peak_rss_mb),
+        params=merged_params,
+    )
+
+    extra_arrays = {
+        "oof_logits_l1": l1_agg["logits_blend"],
+        "test_logits_l1": _probs_to_centered_logits(te_agg.probs_blend),
+        "oof_logits_l2": l2_agg["logits_blend"],
+        "oof_logits_ce_l1": l1_agg["logits_ce"],
+        "oof_logits_ord_l1": l1_agg["logits_ord"],
+        "oof_probs_ce_l1": l1_agg["probs_ce"],
+        "oof_probs_ord_l1": l1_agg["probs_ord"],
+        "oof_mu_head_l1": l1_agg["mu_head"],
+        "test_logits_ce_l1": te_agg.logits_ce,
+        "test_logits_ord_l1": te_agg.logits_ord,
+        "test_probs_ce_l1": te_agg.probs_ce,
+        "test_probs_ord_l1": te_agg.probs_ord,
+        "test_mu_head_l1": te_agg.mu_head,
+        "oof_logits_ce_l2": l2_agg["logits_ce"],
+        "oof_logits_ord_l2": l2_agg["logits_ord"],
+        "oof_probs_ce_l2": l2_agg["probs_ce"],
+        "oof_probs_ord_l2": l2_agg["probs_ord"],
+        "oof_mu_head_l2": l2_agg["mu_head"],
+    }
+    save_session5_encoder_result(res, out_dir, extra_arrays=extra_arrays)
+    return res
+
+
+def load_session5_encoder_extras(name: str, out_dir: Path) -> dict[str, np.ndarray]:
+    """Load extra Stage-2 stacking arrays from `<name>.npz`."""
+    npz_path = Path(out_dir) / f"{name}.npz"
+    if not npz_path.exists():
+        raise FileNotFoundError(f"Missing Session 5 encoder .npz at {npz_path}")
+    extras: dict[str, np.ndarray] = {}
+    with np.load(npz_path, allow_pickle=False) as zf:
+        for key in _EXTRA_STAGE2_ARRAY_KEYS:
+            if key in zf.files:
+                extras[key] = zf[key].astype(np.float64)
+    return extras
+
+
+def load_session7_encoder_extras(name: str, out_dir: Path) -> dict[str, np.ndarray]:
+    """Load all Session 7 stacking + full-2494 OOF arrays from `<name>.npz`."""
+    npz_path = Path(out_dir) / f"{name}.npz"
+    if not npz_path.exists():
+        raise FileNotFoundError(f"Missing Session 7 encoder .npz at {npz_path}")
+    extras: dict[str, np.ndarray] = {}
+    with np.load(npz_path, allow_pickle=False) as zf:
+        for key in _EXTRA_S7_ARRAY_KEYS:
+            if key in zf.files:
+                extras[key] = zf[key].astype(np.float64)
+    return extras
+
+
+def train_or_load_session5_single_encoder(
+    model_name: str,
+    model_cfg: dict[str, Any],
+    *,
+    s5_cfg: dict[str, Any],
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    cache_l1: dict[str, Any],
+    cache_l2: dict[str, Any],
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    doi_train_df: pd.DataFrame,
+    doi_test_df: pd.DataFrame,
+    enr_tr: pd.DataFrame,
+    enr_te: pd.DataFrame,
+    out_dir: Path,
+    force_rebuild: bool = False,
+) -> ModelResult:
+    """Train or offline-load one Session 5 Full-LLRD multi-task encoder."""
+    save_dir = Path(out_dir)
+    save_dir.mkdir(parents=True, exist_ok=True)
+    if (
+        (not profile.use_gpu)
+        and (not force_rebuild)
+        and (save_dir / f"{model_name}.json").exists()
+        and (save_dir / f"{model_name}.npz").exists()
+    ):
+        _LOGGER.info("Offline CPU profile: loading cached %s from %s", model_name, save_dir)
+        return load_model_result(model_name, save_dir)
+
+    from transformers import AutoTokenizer
+
+    backbone_id = str(model_cfg["backbone"])
+    prompt_mode = str(model_cfg["prompt_mode"])
+    max_length = int(model_cfg["max_length"])
+    l1_seeds = [int(s) for s in model_cfg["l1_seeds"]]
+    l2_seeds = [int(s) for s in model_cfg["l2_seeds"]]
+
+    id_thresh = int(s5_cfg["id_threshold"])
+    inner_val_frac = float(s5_cfg["inner_val_frac"])
+    n_trials = int(s5_cfg["n_sim_trials"])
+    target_eval_n = int(s5_cfg["target_eval_n"])
+    base_seed = int(s5_cfg["seed"])
+
+    if profile.offline_cache_first:
+        tokenizer = AutoTokenizer.from_pretrained(backbone_id, local_files_only=True)
+    else:
+        try:
+            tokenizer = AutoTokenizer.from_pretrained(backbone_id, local_files_only=True)
+        except Exception:
+            try:
+                tokenizer = AutoTokenizer.from_pretrained(backbone_id)
+            except Exception:
+                tokenizer = AutoTokenizer.from_pretrained(backbone_id, use_fast=False)
+
+    sep_token = str(getattr(tokenizer, "sep_token", None) or "[SEP]")
+    texts_tr, texts_te = build_session5_encoder_texts(
+        train_df=train_df,
+        test_df=test_df,
+        doi_train_df=doi_train_df,
+        doi_test_df=doi_test_df,
+        enr_tr=enr_tr,
+        enr_te=enr_te,
+        prompt_mode=prompt_mode,
+        sep_token=sep_token,
+    )
+
+    enc_tr = tokenizer(
+        texts_tr,
+        padding="max_length",
+        truncation=True,
+        max_length=max_length,
+        return_tensors="pt",
+        return_token_type_ids=False,
+    )
+    enc_te = tokenizer(
+        texts_te,
+        padding="max_length",
+        truncation=True,
+        max_length=max_length,
+        return_tensors="pt",
+        return_token_type_ids=False,
+    )
+
+    input_ids_tr = enc_tr["input_ids"]
+    attn_tr = enc_tr["attention_mask"]
+    input_ids_te = enc_te["input_ids"]
+    attn_te = enc_te["attention_mask"]
+
+    y_all = train_df["Label"].to_numpy(dtype=np.int64)
+    ids_all = train_df["id"].to_numpy(dtype=np.int64)
+
+    splits_l1_rep0 = [sp for sp in cache_l1["splits"] if int(getattr(sp, "repeat_idx", 0)) == 0]
+    splits_l2 = list(cache_l2["splits"])
+
+    l1_va_idx: list[np.ndarray] = []
+    l1_va_preds: list[FoldPredictions] = []
+    l1_te_preds: list[FoldPredictions] = []
+    l2_va_idx: list[np.ndarray] = []
+    l2_va_preds: list[FoldPredictions] = []
+
+    use_cuda_model = bool(profile.use_gpu and profile.device == "cuda" and torch.cuda.is_available())
+    if use_cuda_model:
+        torch.cuda.reset_peak_memory_stats()
+
+    with resource_monitor(f"session5_encoder:{model_name}", logger=_LOGGER) as st:
+        for fold_k, sp in enumerate(splits_l1_rep0):
+            va_seed_list: list[FoldPredictions] = []
+            te_seed_list: list[FoldPredictions] = []
+            for s_idx, run_seed in enumerate(l1_seeds):
+                t_f = time.perf_counter()
+                va_p, te_p = _train_predict_session5_fold(
+                    input_ids_tr,
+                    attn_tr,
+                    input_ids_te,
+                    attn_te,
+                    tr_idx=np.asarray(sp.train_idx, dtype=np.int64),
+                    va_idx=np.asarray(sp.val_idx, dtype=np.int64),
+                    w_tr=np.asarray(sp.train_weights, dtype=np.float32),
+                    y_all=y_all,
+                    ids_all=ids_all,
+                    profile=profile,
+                    model_cfg=model_cfg,
+                    id_threshold=id_thresh,
+                    inner_val_frac=inner_val_frac,
+                    seed=int(run_seed) + fold_k * 10 + s_idx,
+                    eval_test=True,
+                )
+                assert te_p is not None
+                _LOGGER.info(
+                    "[%s] L1 rep0 fold=%d seed=%d finished in %.2fs",
+                    model_name,
+                    fold_k,
+                    run_seed,
+                    time.perf_counter() - t_f,
+                )
+                va_seed_list.append(va_p)
+                te_seed_list.append(te_p)
+
+            va_idx_arr = np.asarray(sp.val_idx, dtype=np.int64)
+            va_avg = _average_seed_predictions(va_seed_list)
+            te_avg = _average_seed_predictions(te_seed_list)
+            for arr in (va_avg.probs_blend, va_avg.logits_ce, va_avg.logits_ord, te_avg.probs_blend):
+                if not np.all(np.isfinite(arr)):
+                    raise ValueError(f"[{model_name}] Non-finite values in L1 fold {fold_k} predictions.")
+            ge_f = ids_all[va_idx_arr] >= id_thresh
+            if np.any(ge_f):
+                y_f = y_all[va_idx_arr[ge_f]]
+                p_f = va_avg.probs_blend[ge_f]
+                f_nll = float(log_loss(y_f, p_f, labels=[1, 2, 3, 4, 5]))
+                yw_f = (y_f > 1).astype(np.int64)
+                f_auc = float(roc_auc_score(yw_f, 1.0 - p_f[:, 0])) if len(np.unique(yw_f)) > 1 else 0.5
+                _LOGGER.info(
+                    "[%s] L1 rep0 fold=%d summary: AUC=%.4f NLL=%.4f (0 NaN/Inf)",
+                    model_name,
+                    fold_k,
+                    f_auc,
+                    f_nll,
+                )
+
+            l1_va_idx.append(va_idx_arr)
+            l1_va_preds.append(va_avg)
+            l1_te_preds.append(te_avg)
+
+        for fold_k, sp in enumerate(splits_l2):
+            va_seed_list = []
+            for s_idx, run_seed in enumerate(l2_seeds):
+                t_f = time.perf_counter()
+                va_p, _ = _train_predict_session5_fold(
+                    input_ids_tr,
+                    attn_tr,
+                    input_ids_te,
+                    attn_te,
+                    tr_idx=np.asarray(sp.train_idx, dtype=np.int64),
+                    va_idx=np.asarray(sp.val_idx, dtype=np.int64),
+                    w_tr=np.asarray(sp.train_weights, dtype=np.float32),
+                    y_all=y_all,
+                    ids_all=ids_all,
+                    profile=profile,
+                    model_cfg=model_cfg,
+                    id_threshold=id_thresh,
+                    inner_val_frac=inner_val_frac,
+                    seed=int(run_seed) + 500 + fold_k * 10 + s_idx,
+                    eval_test=False,
+                )
+                _LOGGER.info(
+                    "[%s] L2 fold=%d seed=%d finished in %.2fs",
+                    model_name,
+                    fold_k,
+                    run_seed,
+                    time.perf_counter() - t_f,
+                )
+                va_seed_list.append(va_p)
+
+            va_idx_arr = np.asarray(sp.val_idx, dtype=np.int64)
+            va_avg = _average_seed_predictions(va_seed_list)
+            for arr in (va_avg.probs_blend, va_avg.logits_ce, va_avg.logits_ord):
+                if not np.all(np.isfinite(arr)):
+                    raise ValueError(f"[{model_name}] Non-finite values in L2 fold {fold_k} predictions.")
+            ge_f = ids_all[va_idx_arr] >= id_thresh
+            if np.any(ge_f):
+                y_f = y_all[va_idx_arr[ge_f]]
+                p_f = va_avg.probs_blend[ge_f]
+                f_nll = float(log_loss(y_f, p_f, labels=[1, 2, 3, 4, 5]))
+                yw_f = (y_f > 1).astype(np.int64)
+                f_auc = float(roc_auc_score(yw_f, 1.0 - p_f[:, 0])) if len(np.unique(yw_f)) > 1 else 0.5
+                _LOGGER.info(
+                    "[%s] L2 fold=%d summary: AUC=%.4f NLL=%.4f (0 NaN/Inf)",
+                    model_name,
+                    fold_k,
+                    f_auc,
+                    f_nll,
+                )
+
+            l2_va_idx.append(va_idx_arr)
+            l2_va_preds.append(va_avg)
+
+    peak_vram_mb = (
+        round(float(torch.cuda.max_memory_allocated()) / (1024.0 ** 2), 2)
+        if use_cuda_model
+        else 0.0
+    )
+    _LOGGER.info("[%s] Completed: peak_vram=%.2f MB, wall=%.2fs", model_name, peak_vram_mb, float(st["wall_seconds"]))
+
+    return aggregate_and_save_session5_encoder_result(
+        name=model_name,
+        family="finetuned_encoder_s5",
+        formulation=f"{prompt_mode}_full_llrd_attn_mean_msd_multitask",
+        train_df=train_df,
+        id_threshold=id_thresh,
+        l1_val_idx=l1_va_idx,
+        l1_val_preds=l1_va_preds,
+        l1_test_preds=l1_te_preds,
+        l2_val_idx=l2_va_idx,
+        l2_val_preds=l2_va_preds,
+        n_trials=n_trials,
+        seed=base_seed,
+        target_eval_n=target_eval_n,
+        wall_seconds=float(st["wall_seconds"]),
+        peak_rss_mb=float(st["rss_peak_mb"]),
+        params={
+            "backbone": backbone_id,
+            "prompt_mode": prompt_mode,
+            "max_length": max_length,
+            "unfrozen_layers": "all",
+            "pooling": "attn_mean_concat",
+            "multi_sample_dropouts": [float(p) for p in model_cfg["multi_sample_dropouts"]],
+            "lr_encoder": float(model_cfg["lr_encoder"]),
+            "lr_head": float(model_cfg["lr_head"]),
+            "llrd_decay": float(model_cfg["llrd_decay"]),
+            "weight_decay": float(model_cfg["weight_decay"]),
+            "batch_size": int(model_cfg["batch_size"]),
+            "grad_accum_steps": int(model_cfg["grad_accum_steps"]),
+            "epochs": int(model_cfg["epochs"]),
+            "grad_checkpointing": bool(model_cfg["grad_checkpointing"]),
+            "loss_weights": dict(model_cfg["loss_weights"]),
+            "ce_ord_blend_alpha": float(model_cfg["ce_ord_blend_alpha"]),
+            "l1_folds": len(splits_l1_rep0),
+            "l1_seeds": l1_seeds,
+            "l2_folds": len(splits_l2),
+            "l2_seeds": l2_seeds,
+            "device": profile.device,
+            "dtype": "bfloat16" if (profile.use_gpu and bool(model_cfg["use_bf16"])) else "float32",
+            "peak_vram_mb": peak_vram_mb,
+        },
+        out_dir=save_dir,
+    )
+
+
+def build_joint_2494_l1_splits(
+    train_df: pd.DataFrame,
+    n_splits: int = 5,
+    seed: int = 42,
+    w_lt713: float = 0.75,
+    dup_weight: float = 0.5,
+    id_threshold: int = 713,
+) -> list[FoldSplit]:
+    """Build zero-leakage 5-fold joint splits covering all 2,494 rows exactly once.
+
+    Matches `build_layer1_splits(..., n_repeats=1)` identically on `id >= id_threshold`,
+    partitions `id < id_threshold` via `build_lt713_internal_splits`, moves any `lt713` row
+    whose `dup_group_id` appears in `ge_splits[k].val_idx` deterministically to the first
+    matching fold `k`, and assigns sample weights with duplicate down-weighting.
+    """
+    n_rows = len(train_df)
+    ids = train_df["id"].to_numpy(dtype=np.int64)
+    dup_groups = build_duplicate_group_ids(train_df)
+    lt713_idx = np.flatnonzero(ids < id_threshold).astype(np.int64)
+
+    ge_splits = build_layer1_splits(
+        train_df,
+        n_splits=n_splits,
+        n_repeats=1,
+        seed=seed,
+        w_lt713=w_lt713,
+        id_threshold=id_threshold,
+    )
+    lt_splits = build_lt713_internal_splits(
+        train_df,
+        n_splits=n_splits,
+        seed=seed,
+        id_threshold=id_threshold,
+    )
+
+    assigned_lt_fold: dict[int, int] = {}
+    for k, (_, va_lt_k) in enumerate(lt_splits):
+        for idx in np.asarray(va_lt_k, dtype=np.int64).tolist():
+            assigned_lt_fold[int(idx)] = k
+
+    ge_val_dup_sets = [
+        set(dup_groups[np.asarray(sp.val_idx, dtype=np.int64)].tolist()) for sp in ge_splits
+    ]
+    for idx in lt713_idx.tolist():
+        gid = int(dup_groups[int(idx)])
+        for k in range(n_splits):
+            if gid in ge_val_dup_sets[k]:
+                assigned_lt_fold[int(idx)] = k
+                break
+
+    joint_splits: list[FoldSplit] = []
+    for k in range(n_splits):
+        va_lt_k = np.array(
+            [idx for idx in lt713_idx.tolist() if assigned_lt_fold[int(idx)] == k],
+            dtype=np.int64,
+        )
+        va_ge_k = np.asarray(ge_splits[k].val_idx, dtype=np.int64)
+        val_idx_k = np.concatenate([va_lt_k, va_ge_k]).astype(np.int64)
+
+        tr_lt_k = np.array(
+            [idx for idx in lt713_idx.tolist() if assigned_lt_fold[int(idx)] != k],
+            dtype=np.int64,
+        )
+        ge_tr_raw = np.asarray(ge_splits[k].train_idx, dtype=np.int64)
+        tr_ge_k = ge_tr_raw[ids[ge_tr_raw] >= id_threshold].astype(np.int64)
+        train_idx_k = np.concatenate([tr_lt_k, tr_ge_k]).astype(np.int64)
+
+        train_weights_k = np.where(
+            ids[train_idx_k] < id_threshold,
+            float(w_lt713),
+            1.0,
+        ).astype(np.float32)
+        if float(dup_weight) < 1.0:
+            seen_gids: dict[int, int] = {}
+            for pos, r_idx in enumerate(train_idx_k.tolist()):
+                gid = int(dup_groups[r_idx])
+                cnt = seen_gids.get(gid, 0)
+                if cnt > 0:
+                    train_weights_k[pos] *= np.float32(dup_weight)
+                seen_gids[gid] = cnt + 1
+
+        joint_splits.append(
+            FoldSplit(
+                repeat_idx=0,
+                fold_idx=k,
+                train_idx=train_idx_k,
+                val_idx=val_idx_k,
+                train_weights=train_weights_k,
+            )
+        )
+
+    # Strict zero-leakage & exact coverage assertions
+    val_counts = np.zeros(n_rows, dtype=np.int64)
+    for k, sp in enumerate(joint_splits):
+        val_counts[sp.val_idx] += 1
+        assert np.array_equal(
+            sp.val_idx[ids[sp.val_idx] >= id_threshold],
+            np.asarray(ge_splits[k].val_idx, dtype=np.int64),
+        ), f"Fold {k} ge713 val_idx diverged from build_layer1_splits."
+        overlap = set(dup_groups[sp.train_idx].tolist()) & set(dup_groups[sp.val_idx].tolist())
+        assert overlap == set(), f"Fold {k} duplicate group leakage detected: {overlap}"
+    assert np.all(val_counts == 1), (
+        f"Every row 0..{n_rows - 1} must appear in val_idx strictly once; "
+        f"min={int(val_counts.min())}, max={int(val_counts.max())}."
+    )
+    return joint_splits
+
+
+def _l2_normalize_rows(mat: np.ndarray) -> np.ndarray:
+    """Row-wise L2 normalization in float32."""
+    arr = np.asarray(mat, dtype=np.float32)
+    if arr.ndim != 2:
+        raise ValueError(f"Expected 2D embedding matrix, got shape {arr.shape}.")
+    norms = np.linalg.norm(arr, axis=1, keepdims=True)
+    return arr / np.maximum(norms, np.float32(1e-12))
+
+
+def retrieve_fold_rag_neighbors(
+    emb_tr: np.ndarray,
+    emb_te: np.ndarray | None,
+    pool_idx: np.ndarray,
+    query_idx: np.ndarray,
+    is_test_query: bool,
+    y_all: np.ndarray,
+    venues_all: Sequence[str] | np.ndarray,
+    titles_all: Sequence[str] | np.ndarray,
+    dup_groups: np.ndarray,
+    top_k_l5: int = 2,
+    top_k_l1: int = 2,
+) -> list[tuple[list[str], list[str]]]:
+    """Retrieve fold-local L5/L1 RAG neighbor titles strictly from `pool_idx`.
+
+    Inspects ONLY `y_all[pool_idx]`, excludes self and duplicate-group matches for train
+    queries, and prefers same-venue pool rows with global pool fallback.
+    """
+    pool_arr = np.asarray(pool_idx, dtype=np.int64)
+    query_arr = np.asarray(query_idx, dtype=np.int64)
+    y_arr = np.asarray(y_all, dtype=np.int64)
+    dup_arr = np.asarray(dup_groups, dtype=np.int64)
+
+    emb_tr_norm = _l2_normalize_rows(emb_tr)
+    n_tr = emb_tr_norm.shape[0]
+    if is_test_query:
+        if emb_te is None:
+            raise ValueError("emb_te must be provided when is_test_query=True.")
+        emb_te_norm = _l2_normalize_rows(emb_te)
+        q_emb = emb_te_norm[query_arr]
+        n_te = emb_te_norm.shape[0]
+    else:
+        q_emb = emb_tr_norm[query_arr]
+        n_te = 0
+
+    venues_seq = [str(v).strip().lower() for v in venues_all]
+    titles_seq = [str(t).strip() for t in titles_all]
+
+    pool_y = y_arr[pool_arr]
+    pool_l5 = pool_arr[pool_y == 5]
+    pool_l1 = pool_arr[pool_y == 1]
+
+    sims_l5 = (q_emb @ emb_tr_norm[pool_l5].T) if (len(pool_l5) > 0 and len(query_arr) > 0) else np.empty((len(query_arr), 0), dtype=np.float32)
+    sims_l1 = (q_emb @ emb_tr_norm[pool_l1].T) if (len(pool_l1) > 0 and len(query_arr) > 0) else np.empty((len(query_arr), 0), dtype=np.float32)
+
+    pool_l5_venues = [venues_seq[int(r)] for r in pool_l5.tolist()]
+    pool_l1_venues = [venues_seq[int(r)] for r in pool_l1.tolist()]
+    pool_l5_dups = dup_arr[pool_l5] if len(pool_l5) > 0 else np.empty(0, dtype=np.int64)
+    pool_l1_dups = dup_arr[pool_l1] if len(pool_l1) > 0 else np.empty(0, dtype=np.int64)
+
+    def _select_top_k(
+        q_row: int,
+        q_venue: str | None,
+        pool_cands: np.ndarray,
+        pool_venues: list[str],
+        pool_dups: np.ndarray,
+        sim_row: np.ndarray,
+        k: int,
+    ) -> list[str]:
+        if k <= 0 or len(pool_cands) == 0:
+            return []
+        scores = sim_row.astype(np.float64, copy=True)
+        if not is_test_query:
+            q_dup = int(dup_arr[q_row])
+            invalid = (pool_cands == q_row) | (pool_dups == q_dup)
+            scores[invalid] = -np.inf
+
+        valid_pos = np.flatnonzero(np.isfinite(scores))
+        if len(valid_pos) == 0:
+            return []
+
+        if q_venue:
+            same_pos = [pos for pos in valid_pos.tolist() if pool_venues[pos] == q_venue]
+            other_pos = [pos for pos in valid_pos.tolist() if pool_venues[pos] != q_venue]
+        else:
+            same_pos = []
+            other_pos = valid_pos.tolist()
+
+        same_pos.sort(key=lambda pos: (-scores[pos], int(pool_cands[pos])))
+        other_pos.sort(key=lambda pos: (-scores[pos], int(pool_cands[pos])))
+        chosen = (same_pos + other_pos)[:k]
+        return [titles_seq[int(pool_cands[pos])] for pos in chosen]
+
+    results: list[tuple[list[str], list[str]]] = []
+    for i, q_row in enumerate(query_arr.tolist()):
+        if is_test_query:
+            q_venue = venues_seq[n_tr + q_row] if len(venues_seq) >= (n_tr + n_te) else None
+        else:
+            q_venue = venues_seq[q_row]
+        loved = _select_top_k(q_row, q_venue, pool_l5, pool_l5_venues, pool_l5_dups, sims_l5[i], top_k_l5)
+        skipped = _select_top_k(q_row, q_venue, pool_l1, pool_l1_venues, pool_l1_dups, sims_l1[i], top_k_l1)
+        results.append((loved, skipped))
+    return results
+
+
+def aggregate_and_save_session7_encoder_result(
+    *,
+    name: str,
+    family: str,
+    formulation: str,
+    train_df: pd.DataFrame,
+    id_threshold: int,
+    l1_val_idx: Sequence[np.ndarray],
+    l1_val_preds: Sequence[FoldPredictions],
+    l1_test_preds: Sequence[FoldPredictions],
+    l2_val_idx: Sequence[np.ndarray],
+    l2_val_preds: Sequence[FoldPredictions],
+    n_trials: int,
+    seed: int,
+    target_eval_n: int,
+    wall_seconds: float,
+    peak_rss_mb: float,
+    params: dict[str, Any] | None,
+    out_dir: Path,
+) -> ModelResult:
+    """Aggregate, evaluate (on ge713), validate full-2494 OOF parity, and persist Session 7 artifacts."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    n_train = len(train_df)
+    ids_all = train_df["id"].to_numpy(dtype=np.int64)
+    y_all = train_df["Label"].to_numpy(dtype=np.int64)
+    ge713_mask = ids_all >= int(id_threshold)
+    all_mask = np.ones(n_train, dtype=bool)
+
+    ids_ge = ids_all[ge713_mask]
+    y_ge = y_all[ge713_mask]
+    force_zero_ge = (
+        (train_df["is_non_paper_header"].to_numpy()[ge713_mask] == 1)
+        if "is_non_paper_header" in train_df.columns
+        else np.zeros(len(ids_ge), dtype=bool)
+    )
+
+    l1_agg = _aggregate_fold_predictions_ge713(n_train, ge713_mask, l1_val_idx, l1_val_preds)
+    l1_all_agg = _aggregate_fold_predictions_by_mask(n_train, all_mask, l1_val_idx, l1_val_preds)
+    l2_agg = _aggregate_fold_predictions_ge713(n_train, ge713_mask, l2_val_idx, l2_val_preds)
+    te_agg = _average_seed_predictions(l1_test_preds)
+
+    oof_p_l1, oof_mu_l1 = probs_to_p_worth_and_mu(l1_agg["probs_blend"])
+    oof_p_all, oof_mu_all = probs_to_p_worth_and_mu(l1_all_agg["probs_blend"])
+    test_p_l1, test_mu_l1 = probs_to_p_worth_and_mu(te_agg.probs_blend)
+    oof_p_l2, oof_mu_l2 = probs_to_p_worth_and_mu(l2_agg["probs_blend"])
+
+    if not np.allclose(l1_all_agg["probs_blend"][ge713_mask], l1_agg["probs_blend"], atol=1e-12):
+        raise AssertionError(f"[{name}] Full-2494 OOF mismatch against ge713 OOF probabilities.")
+
+    metrics_l1 = evaluate_model_predictions(
+        ids_ge=ids_ge,
+        y_ge=y_ge,
+        force_zero_ge=force_zero_ge,
+        probs=l1_agg["probs_blend"],
+        p_worth=oof_p_l1,
+        mu_gain=oof_mu_l1,
+        n_trials=n_trials,
+        seed=seed,
+        use_overrides=False,
+        target_eval_n=target_eval_n,
+    )
+    metrics_l2 = evaluate_model_predictions(
+        ids_ge=ids_ge,
+        y_ge=y_ge,
+        force_zero_ge=force_zero_ge,
+        probs=l2_agg["probs_blend"],
+        p_worth=oof_p_l2,
+        mu_gain=oof_mu_l2,
+        n_trials=n_trials,
+        seed=seed,
+        use_overrides=False,
+        target_eval_n=target_eval_n,
+    )
+
+    merged_params = dict(params or {})
+    merged_params["extra_stage2_keys"] = list(_EXTRA_STAGE2_ARRAY_KEYS)
+    merged_params["extra_s7_keys"] = list(_EXTRA_S7_ARRAY_KEYS)
+
+    res = ModelResult(
+        name=name,
+        family=family,
+        formulation=formulation,
+        oof_probs_l1=l1_agg["probs_blend"],
+        oof_p_worth_l1=oof_p_l1,
+        oof_mu_gain_l1=oof_mu_l1,
+        test_probs_l1=te_agg.probs_blend,
+        test_p_worth_l1=test_p_l1,
+        test_mu_gain_l1=test_mu_l1,
+        oof_probs_l2=l2_agg["probs_blend"],
+        oof_p_worth_l2=oof_p_l2,
+        oof_mu_gain_l2=oof_mu_l2,
+        metrics_l1=metrics_l1,
+        metrics_l2=metrics_l2,
+        wall_seconds=float(wall_seconds),
+        peak_rss_mb=float(peak_rss_mb),
+        params=merged_params,
+    )
+
+    extra_arrays: dict[str, np.ndarray] = {
+        "oof_logits_l1": l1_agg["logits_blend"],
+        "test_logits_l1": _probs_to_centered_logits(te_agg.probs_blend),
+        "oof_logits_l2": l2_agg["logits_blend"],
+        "oof_logits_ce_l1": l1_agg["logits_ce"],
+        "oof_logits_ord_l1": l1_agg["logits_ord"],
+        "oof_probs_ce_l1": l1_agg["probs_ce"],
+        "oof_probs_ord_l1": l1_agg["probs_ord"],
+        "oof_mu_head_l1": l1_agg["mu_head"],
+        "test_logits_ce_l1": te_agg.logits_ce,
+        "test_logits_ord_l1": te_agg.logits_ord,
+        "test_probs_ce_l1": te_agg.probs_ce,
+        "test_probs_ord_l1": te_agg.probs_ord,
+        "test_mu_head_l1": te_agg.mu_head,
+        "oof_logits_ce_l2": l2_agg["logits_ce"],
+        "oof_logits_ord_l2": l2_agg["logits_ord"],
+        "oof_probs_ce_l2": l2_agg["probs_ce"],
+        "oof_probs_ord_l2": l2_agg["probs_ord"],
+        "oof_mu_head_l2": l2_agg["mu_head"],
+        "oof_probs_all2494_l1": l1_all_agg["probs_blend"],
+        "oof_logits_all2494_l1": l1_all_agg["logits_blend"],
+        "oof_logits_ce_all2494_l1": l1_all_agg["logits_ce"],
+        "oof_logits_ord_all2494_l1": l1_all_agg["logits_ord"],
+        "oof_probs_ce_all2494_l1": l1_all_agg["probs_ce"],
+        "oof_probs_ord_all2494_l1": l1_all_agg["probs_ord"],
+        "oof_mu_head_all2494_l1": l1_all_agg["mu_head"],
+        "oof_p_worth_all2494_l1": oof_p_all,
+        "oof_mu_gain_all2494_l1": oof_mu_all,
+    }
+    for key, arr in extra_arrays.items():
+        if not np.all(np.isfinite(arr)):
+            raise ValueError(f"[{name}] Non-finite values in saved array '{key}'.")
+
+    save_session5_encoder_result(res, out_dir, extra_arrays=extra_arrays)
+    return res
+
+
+def _tokenize_texts(tokenizer: Any, texts: Sequence[str], max_length: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """Tokenize text list into `(input_ids, attention_mask)` tensors."""
+    enc = tokenizer(
+        list(texts),
+        padding="max_length",
+        truncation=True,
+        max_length=int(max_length),
+        return_tensors="pt",
+        return_token_type_ids=False,
+    )
+    return enc["input_ids"], enc["attention_mask"]
+
+
+def _train_predict_session7_fold(
+    *,
+    tr_idx: np.ndarray,
+    va_idx: np.ndarray,
+    w_tr: np.ndarray,
+    y_all: np.ndarray,
+    ids_all: np.ndarray,
+    profile: RuntimeProfile,
+    model_cfg: dict[str, Any],
+    id_threshold: int,
+    inner_val_frac: float,
+    seed: int,
+    eval_test: bool = True,
+    input_ids_tr: torch.Tensor | None = None,
+    attn_tr: torch.Tensor | None = None,
+    input_ids_te: torch.Tensor | None = None,
+    attn_te: torch.Tensor | None = None,
+    tokenizer: Any | None = None,
+    rag_prefixes_tr: Sequence[str] | None = None,
+    rag_prefixes_te: Sequence[str] | None = None,
+    rag_emb_tr: np.ndarray | None = None,
+    rag_emb_te: np.ndarray | None = None,
+    venues_all: Sequence[str] | None = None,
+    titles_all: Sequence[str] | None = None,
+    dup_groups: np.ndarray | None = None,
+    encoder_factory: Callable[[], nn.Module] | None = None,
+) -> tuple[FoldPredictions, FoldPredictions | None]:
+    """Fine-tune one Session 7 fold (with optional fold-local RAG retrieval)."""
+    sub_tr_pos, sub_va_pos, sub_tr_w = inner_train_val_split(
+        tr_idx,
+        w_tr,
+        y_all,
+        ids_all,
+        id_threshold=id_threshold,
+        val_frac=inner_val_frac,
+        seed=seed,
+    )
+    sub_tr_global = tr_idx[sub_tr_pos]
+    sub_va_global = tr_idx[sub_va_pos]
+
+    prompt_mode = str(model_cfg["prompt_mode"])
+    max_length = int(model_cfg["max_length"])
+
+    if prompt_mode == "rag_rich_v3":
+        if (
+            tokenizer is None
+            or rag_prefixes_tr is None
+            or rag_prefixes_te is None
+            or rag_emb_tr is None
+            or venues_all is None
+            or titles_all is None
+            or dup_groups is None
+        ):
+            raise ValueError("Missing RAG inputs for prompt_mode='rag_rich_v3'.")
+
+        top_k_l5 = int(model_cfg.get("rag_top_k_l5", 2))
+        top_k_l1 = int(model_cfg.get("rag_top_k_l1", 2))
+
+        sub_tr_rag = retrieve_fold_rag_neighbors(
+            rag_emb_tr,
+            rag_emb_te,
+            pool_idx=sub_tr_global,
+            query_idx=sub_tr_global,
+            is_test_query=False,
+            y_all=y_all,
+            venues_all=venues_all,
+            titles_all=titles_all,
+            dup_groups=dup_groups,
+            top_k_l5=top_k_l5,
+            top_k_l1=top_k_l1,
+        )
+        sub_va_rag = retrieve_fold_rag_neighbors(
+            rag_emb_tr,
+            rag_emb_te,
+            pool_idx=sub_tr_global,
+            query_idx=sub_va_global,
+            is_test_query=False,
+            y_all=y_all,
+            venues_all=venues_all,
+            titles_all=titles_all,
+            dup_groups=dup_groups,
+            top_k_l5=top_k_l5,
+            top_k_l1=top_k_l1,
+        )
+        va_rag = retrieve_fold_rag_neighbors(
+            rag_emb_tr,
+            rag_emb_te,
+            pool_idx=tr_idx,
+            query_idx=va_idx,
+            is_test_query=False,
+            y_all=y_all,
+            venues_all=venues_all,
+            titles_all=titles_all,
+            dup_groups=dup_groups,
+            top_k_l5=top_k_l5,
+            top_k_l1=top_k_l1,
+        )
+
+        sub_tr_texts = [
+            rag_prefixes_tr[int(idx)] + _format_rag_suffix(lv, sk)
+            for idx, (lv, sk) in zip(sub_tr_global.tolist(), sub_tr_rag)
+        ]
+        sub_va_texts = [
+            rag_prefixes_tr[int(idx)] + _format_rag_suffix(lv, sk)
+            for idx, (lv, sk) in zip(sub_va_global.tolist(), sub_va_rag)
+        ]
+        va_texts = [
+            rag_prefixes_tr[int(idx)] + _format_rag_suffix(lv, sk)
+            for idx, (lv, sk) in zip(va_idx.tolist(), va_rag)
+        ]
+
+        sub_tr_ids, sub_tr_mask = _tokenize_texts(tokenizer, sub_tr_texts, max_length)
+        if len(sub_va_texts) > 0:
+            sub_va_ids, sub_va_mask = _tokenize_texts(tokenizer, sub_va_texts, max_length)
+        else:
+            sub_va_ids = torch.empty((0, max_length), dtype=torch.long)
+            sub_va_mask = torch.empty((0, max_length), dtype=torch.long)
+        va_ids, va_mask = _tokenize_texts(tokenizer, va_texts, max_length)
+
+        if eval_test:
+            te_q = np.arange(len(rag_prefixes_te), dtype=np.int64)
+            te_rag = retrieve_fold_rag_neighbors(
+                rag_emb_tr,
+                rag_emb_te,
+                pool_idx=tr_idx,
+                query_idx=te_q,
+                is_test_query=True,
+                y_all=y_all,
+                venues_all=venues_all,
+                titles_all=titles_all,
+                dup_groups=dup_groups,
+                top_k_l5=top_k_l5,
+                top_k_l1=top_k_l1,
+            )
+            te_texts = [
+                rag_prefixes_te[int(idx)] + _format_rag_suffix(lv, sk)
+                for idx, (lv, sk) in zip(te_q.tolist(), te_rag)
+            ]
+            te_ids, te_mask = _tokenize_texts(tokenizer, te_texts, max_length)
+        else:
+            te_ids, te_mask = None, None
+    else:
+        if input_ids_tr is None or attn_tr is None:
+            raise ValueError("Pre-tokenized input_ids_tr and attn_tr are required for non-RAG modes.")
+        sub_tr_ids = input_ids_tr[sub_tr_global]
+        sub_tr_mask = attn_tr[sub_tr_global]
+        sub_va_ids = input_ids_tr[sub_va_global]
+        sub_va_mask = attn_tr[sub_va_global]
+        va_ids = input_ids_tr[va_idx]
+        va_mask = attn_tr[va_idx]
+        te_ids = input_ids_te if eval_test else None
+        te_mask = attn_te if eval_test else None
+
+    return _train_predict_encoder_core(
+        sub_tr_ids=sub_tr_ids,
+        sub_tr_mask=sub_tr_mask,
+        y_sub_tr=y_all[sub_tr_global],
+        sub_tr_w=sub_tr_w,
+        sub_va_ids=sub_va_ids,
+        sub_va_mask=sub_va_mask,
+        y_sub_va=y_all[sub_va_global],
+        va_ids=va_ids,
+        va_mask=va_mask,
+        te_ids=te_ids,
+        te_mask=te_mask,
+        profile=profile,
+        model_cfg=model_cfg,
+        seed=seed,
+        eval_test=eval_test,
+        encoder_factory=encoder_factory,
+    )
+
+
+def _load_tokenizer_with_fallback(
+    backbone_id: str,
+    fallback_backbone: str | None,
+    *,
+    offline_cache_first: bool,
+) -> tuple[Any, str]:
+    """Load HuggingFace tokenizer with local-first cache and optional fallback backbone."""
+    from transformers import AutoTokenizer
+
+    def _try_load(bid: str) -> Any:
+        if offline_cache_first:
+            return AutoTokenizer.from_pretrained(bid, local_files_only=True)
+        try:
+            return AutoTokenizer.from_pretrained(bid, local_files_only=True)
+        except Exception:
+            try:
+                return AutoTokenizer.from_pretrained(bid)
+            except Exception:
+                return AutoTokenizer.from_pretrained(bid, use_fast=False)
+
+    try:
+        return _try_load(backbone_id), backbone_id
+    except Exception as exc:
+        if fallback_backbone:
+            _LOGGER.warning(
+                "Tokenizer load failed for '%s' (%s); falling back to '%s'.",
+                backbone_id,
+                exc,
+                fallback_backbone,
+            )
+            return _try_load(str(fallback_backbone)), str(fallback_backbone)
+        raise
+
+
+def _load_rag_embeddings_aligned(
+    npz_path: Path,
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Load precomputed RAG embedding `.npz` and align rows cleanly to train_df / test_df."""
+    if not npz_path.exists():
+        raise FileNotFoundError(f"RAG embedding .npz not found at {npz_path}")
+    with np.load(npz_path, allow_pickle=False) as zf:
+        x_tr = np.asarray(zf["X_train"], dtype=np.float32)
+        x_te = np.asarray(zf["X_test"], dtype=np.float32)
+        tr_ids_npz = zf["train_ids"].astype(np.int64) if "train_ids" in zf.files else None
+        te_ids_npz = zf["test_ids"].astype(np.int64) if "test_ids" in zf.files else None
+
+    if tr_ids_npz is not None and "id" in train_df.columns:
+        df_tr_ids = train_df["id"].to_numpy(dtype=np.int64)
+        if not np.array_equal(tr_ids_npz, df_tr_ids):
+            pos_map = {int(pid): idx for idx, pid in enumerate(tr_ids_npz.tolist())}
+            x_tr = np.stack([x_tr[pos_map[int(pid)]] for pid in df_tr_ids.tolist()], axis=0)
+
+    if te_ids_npz is not None and "id" in test_df.columns:
+        df_te_ids = test_df["id"].to_numpy(dtype=np.int64)
+        if not np.array_equal(te_ids_npz, df_te_ids):
+            pos_map = {int(pid): idx for idx, pid in enumerate(te_ids_npz.tolist())}
+            x_te = np.stack([x_te[pos_map[int(pid)]] for pid in df_te_ids.tolist()], axis=0)
+
+    return x_tr, x_te
+
+
+def train_or_load_session7_single_encoder(
+    model_name: str,
+    model_cfg: dict[str, Any],
+    *,
+    s7_cfg: dict[str, Any],
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    doi_train_df: pd.DataFrame,
+    doi_test_df: pd.DataFrame,
+    enr_tr: pd.DataFrame,
+    enr_te: pd.DataFrame,
+    deep_v3_tr: pd.DataFrame | None = None,
+    deep_v3_te: pd.DataFrame | None = None,
+    splits_l1: Sequence[FoldSplit] | None = None,
+    splits_l2: Sequence[FoldSplit] | None = None,
+    rag_emb_tr: np.ndarray | None = None,
+    rag_emb_te: np.ndarray | None = None,
+    out_dir: Path | None = None,
+    force_rebuild: bool = False,
+    tokenizer: Any | None = None,
+    encoder_factory: Callable[[], nn.Module] | None = None,
+) -> ModelResult:
+    """Train or offline-load one Session 7 full-2494 multi-task encoder."""
+    save_dir = Path(out_dir) if out_dir is not None else Path(s7_cfg["models_s7_dir"])
+    save_dir.mkdir(parents=True, exist_ok=True)
+    if (
+        (not profile.use_gpu)
+        and (not force_rebuild)
+        and (save_dir / f"{model_name}.json").exists()
+        and (save_dir / f"{model_name}.npz").exists()
+    ):
+        _LOGGER.info("Offline CPU profile: loading cached %s from %s", model_name, save_dir)
+        return load_model_result(model_name, save_dir)
+
+    active_model_cfg = dict(model_cfg)
+    backbone_id = str(active_model_cfg["backbone"])
+    fallback_backbone = active_model_cfg.get("fallback_backbone")
+    prompt_mode = str(active_model_cfg["prompt_mode"])
+    max_length = int(active_model_cfg["max_length"])
+    l1_seeds = [int(s) for s in active_model_cfg["l1_seeds"]]
+    l2_seeds = [int(s) for s in active_model_cfg["l2_seeds"]]
+
+    id_thresh = int(s7_cfg["id_threshold"])
+    n_splits = int(s7_cfg.get("n_splits", 5))
+    w_lt713 = float(s7_cfg["w_lt713"])
+    dup_weight = float(s7_cfg["dup_weight"])
+    inner_val_frac = float(s7_cfg["inner_val_frac"])
+    n_trials = int(s7_cfg["n_sim_trials"])
+    target_eval_n = int(s7_cfg["target_eval_n"])
+    base_seed = int(s7_cfg["seed"])
+
+    if tokenizer is None:
+        tokenizer, effective_backbone = _load_tokenizer_with_fallback(
+            backbone_id,
+            str(fallback_backbone) if fallback_backbone else None,
+            offline_cache_first=bool(profile.offline_cache_first),
+        )
+        active_model_cfg["backbone"] = effective_backbone
+    else:
+        effective_backbone = backbone_id
+
+    sep_token = str(getattr(tokenizer, "sep_token", None) or "[SEP]")
+    max_authors = int(active_model_cfg.get("max_authors_prompt", 6))
+    max_topics = int(active_model_cfg.get("max_topics_prompt", 5))
+    max_venues = int(active_model_cfg.get("max_venues_prompt", 4))
+    rag_abs_words = int(active_model_cfg.get("rag_abstract_max_words", 180))
+
+    y_all = train_df["Label"].to_numpy(dtype=np.int64)
+    ids_all = train_df["id"].to_numpy(dtype=np.int64)
+
+    if splits_l1 is None:
+        splits_l1_use = build_joint_2494_l1_splits(
+            train_df,
+            n_splits=n_splits,
+            seed=base_seed,
+            w_lt713=w_lt713,
+            dup_weight=dup_weight,
+            id_threshold=id_thresh,
+        )
+    else:
+        splits_l1_use = list(splits_l1)
+
+    if splits_l2 is None:
+        raw_l2 = build_layer2_author_group_splits(
+            train_df,
+            n_splits=n_splits,
+            seed=base_seed,
+            w_lt713=w_lt713,
+            id_threshold=id_thresh,
+        )
+        dup_groups_l2 = build_duplicate_group_ids(train_df)
+        splits_l2_use: list[FoldSplit] = []
+        for sp in raw_l2:
+            w = np.asarray(sp.train_weights, dtype=np.float32).copy()
+            if dup_weight < 1.0:
+                seen_g: dict[int, int] = {}
+                for pos, r_idx in enumerate(np.asarray(sp.train_idx, dtype=np.int64).tolist()):
+                    gid = int(dup_groups_l2[r_idx])
+                    cnt = seen_g.get(gid, 0)
+                    if cnt > 0:
+                        w[pos] *= np.float32(dup_weight)
+                    seen_g[gid] = cnt + 1
+            splits_l2_use.append(
+                FoldSplit(
+                    repeat_idx=sp.repeat_idx,
+                    fold_idx=sp.fold_idx,
+                    train_idx=np.asarray(sp.train_idx, dtype=np.int64),
+                    val_idx=np.asarray(sp.val_idx, dtype=np.int64),
+                    train_weights=w,
+                )
+            )
+    else:
+        splits_l2_use = list(splits_l2)
+
+    input_ids_tr: torch.Tensor | None = None
+    attn_tr: torch.Tensor | None = None
+    input_ids_te: torch.Tensor | None = None
+    attn_te: torch.Tensor | None = None
+    rag_prefixes_tr: list[str] | None = None
+    rag_prefixes_te: list[str] | None = None
+    venues_all: list[str] | None = None
+    titles_all: list[str] | None = None
+    dup_groups_tr: np.ndarray | None = None
+
+    if prompt_mode == "rag_rich_v3":
+        eff_enr_tr = enr_tr if enr_tr is not None else pd.DataFrame(index=range(len(train_df)))
+        eff_enr_te = enr_te if enr_te is not None else pd.DataFrame(index=range(len(test_df)))
+        v3_tr_al = _align_v3_split(train_df, deep_v3_tr, "train")
+        v3_te_al = _align_v3_split(test_df, deep_v3_te, "test")
+        _, _, buckets_tr, buckets_te = compute_within_vy_citation_buckets(
+            train_df=train_df,
+            test_df=test_df,
+            enr_tr=eff_enr_tr,
+            enr_te=eff_enr_te,
+        )
+        rag_prefixes_tr = _format_v3_prompts_for_split(
+            df=train_df,
+            doi_df=doi_train_df,
+            enr_df=eff_enr_tr,
+            deep_v3_df=v3_tr_al,
+            cit_buckets=buckets_tr,
+            prompt_mode="rag_rich_v3",
+            max_authors=max_authors,
+            max_topics=max_topics,
+            max_venues=max_venues,
+            rag_abstract_max_words=rag_abs_words,
+            include_rag_suffix=False,
+        )
+        rag_prefixes_te = _format_v3_prompts_for_split(
+            df=test_df,
+            doi_df=doi_test_df,
+            enr_df=eff_enr_te,
+            deep_v3_df=v3_te_al,
+            cit_buckets=buckets_te,
+            prompt_mode="rag_rich_v3",
+            max_authors=max_authors,
+            max_topics=max_topics,
+            max_venues=max_venues,
+            rag_abstract_max_words=rag_abs_words,
+            include_rag_suffix=False,
+        )
+
+        if rag_emb_tr is None or rag_emb_te is None:
+            raw_rag_npz = active_model_cfg.get("rag_embedding_npz")
+            if raw_rag_npz is not None:
+                p_rag = Path(str(raw_rag_npz))
+                rag_npz_path = p_rag if p_rag.is_absolute() else (Path(s7_cfg["project_root"]) / p_rag)
+            else:
+                rag_npz_path = Path(s7_cfg["rag_embedding_npz"])
+            rag_emb_tr, rag_emb_te = _load_rag_embeddings_aligned(rag_npz_path, train_df, test_df)
+
+        venues_tr = train_df["venue"].fillna("").astype(str).str.strip().tolist()
+        venues_te = test_df["venue"].fillna("").astype(str).str.strip().tolist()
+        venues_all = venues_tr + venues_te
+        titles_all = (
+            train_df["clean_title"].fillna("").astype(str).str.strip().tolist()
+            if "clean_title" in train_df.columns
+            else train_df["title"].fillna("").astype(str).str.strip().tolist()
+        )
+        dup_groups_tr = build_duplicate_group_ids(train_df)
+    else:
+        texts_tr, texts_te = build_session7_encoder_texts(
+            train_df=train_df,
+            test_df=test_df,
+            doi_train_df=doi_train_df,
+            doi_test_df=doi_test_df,
+            enr_tr=enr_tr,
+            enr_te=enr_te,
+            deep_v3_tr=deep_v3_tr,
+            deep_v3_te=deep_v3_te,
+            prompt_mode=prompt_mode,
+            sep_token=sep_token,
+            max_authors=max_authors,
+            max_topics=max_topics,
+            max_venues=max_venues,
+            rag_abstract_max_words=rag_abs_words,
+        )
+        input_ids_tr, attn_tr = _tokenize_texts(tokenizer, texts_tr, max_length)
+        input_ids_te, attn_te = _tokenize_texts(tokenizer, texts_te, max_length)
+
+    use_cuda_model = bool(profile.use_gpu and profile.device == "cuda" and torch.cuda.is_available())
+    if use_cuda_model:
+        torch.cuda.reset_peak_memory_stats()
+
+    prec_info = resolve_encoder_precision(effective_backbone, active_model_cfg, use_cuda=use_cuda_model)
+    effective_lr_encoder = float(active_model_cfg["lr_encoder"])
+    fold0_min_auc = active_model_cfg.get("fold0_min_auc")
+    fallback_lr_encoder = active_model_cfg.get("fallback_lr_encoder")
+
+    l1_va_idx: list[np.ndarray] = []
+    l1_va_preds: list[FoldPredictions] = []
+    l1_te_preds: list[FoldPredictions] = []
+    l2_va_idx: list[np.ndarray] = []
+    l2_va_preds: list[FoldPredictions] = []
+
+    def _run_l1_fold_seeds(fold_k: int, sp: FoldSplit, m_cfg: dict[str, Any]) -> tuple[FoldPredictions, FoldPredictions, float]:
+        va_seed_list: list[FoldPredictions] = []
+        te_seed_list: list[FoldPredictions] = []
+        for s_idx, run_seed in enumerate(l1_seeds):
+            t_f = time.perf_counter()
+            va_p, te_p = _train_predict_session7_fold(
+                tr_idx=np.asarray(sp.train_idx, dtype=np.int64),
+                va_idx=np.asarray(sp.val_idx, dtype=np.int64),
+                w_tr=np.asarray(sp.train_weights, dtype=np.float32),
+                y_all=y_all,
+                ids_all=ids_all,
+                profile=profile,
+                model_cfg=m_cfg,
+                id_threshold=id_thresh,
+                inner_val_frac=inner_val_frac,
+                seed=int(run_seed) + fold_k * 10 + s_idx,
+                eval_test=True,
+                input_ids_tr=input_ids_tr,
+                attn_tr=attn_tr,
+                input_ids_te=input_ids_te,
+                attn_te=attn_te,
+                tokenizer=tokenizer,
+                rag_prefixes_tr=rag_prefixes_tr,
+                rag_prefixes_te=rag_prefixes_te,
+                rag_emb_tr=rag_emb_tr,
+                rag_emb_te=rag_emb_te,
+                venues_all=venues_all,
+                titles_all=titles_all,
+                dup_groups=dup_groups_tr,
+                encoder_factory=encoder_factory,
+            )
+            assert te_p is not None
+            _LOGGER.info(
+                "[%s] L1 fold=%d seed=%d lr_enc=%.2e finished in %.2fs",
+                model_name,
+                fold_k,
+                run_seed,
+                float(m_cfg["lr_encoder"]),
+                time.perf_counter() - t_f,
+            )
+            va_seed_list.append(va_p)
+            te_seed_list.append(te_p)
+
+        va_idx_arr = np.asarray(sp.val_idx, dtype=np.int64)
+        va_avg = _average_seed_predictions(va_seed_list)
+        te_avg = _average_seed_predictions(te_seed_list)
+        for arr in (va_avg.probs_blend, va_avg.logits_ce, va_avg.logits_ord, te_avg.probs_blend):
+            if not np.all(np.isfinite(arr)):
+                raise ValueError(f"[{model_name}] Non-finite values in L1 fold {fold_k} predictions.")
+
+        ge_f = ids_all[va_idx_arr] >= id_thresh
+        f_auc = 0.5
+        if np.any(ge_f):
+            y_f = y_all[va_idx_arr[ge_f]]
+            p_f = va_avg.probs_blend[ge_f]
+            f_nll = float(log_loss(y_f, p_f, labels=[1, 2, 3, 4, 5]))
+            yw_f = (y_f > 1).astype(np.int64)
+            f_auc = float(roc_auc_score(yw_f, 1.0 - p_f[:, 0])) if len(np.unique(yw_f)) > 1 else 0.5
+            _LOGGER.info(
+                "[%s] L1 fold=%d ge713 summary: AUC=%.4f NLL=%.4f (0 NaN/Inf)",
+                model_name,
+                fold_k,
+                f_auc,
+                f_nll,
+            )
+        return va_avg, te_avg, f_auc
+
+    with resource_monitor(f"session7_encoder:{model_name}", logger=_LOGGER) as st:
+        for fold_k, sp in enumerate(splits_l1_use):
+            va_avg, te_avg, f_auc = _run_l1_fold_seeds(fold_k, sp, active_model_cfg)
+            va_idx_arr = np.asarray(sp.val_idx, dtype=np.int64)
+            ge_f = ids_all[va_idx_arr] >= id_thresh
+
+            if (
+                fold_k == 0
+                and fold0_min_auc is not None
+                and fallback_lr_encoder is not None
+                and np.any(ge_f)
+                and f_auc < float(fold0_min_auc)
+                and abs(float(fallback_lr_encoder) - effective_lr_encoder) > 1e-12
+            ):
+                _LOGGER.warning(
+                    "[%s] Fold-0 collapse guard triggered: ge713 AUC=%.4f < fold0_min_auc=%.4f. "
+                    "Retrying fold 0 (and remaining folds) with fallback lr_encoder=%.2e.",
+                    model_name,
+                    f_auc,
+                    float(fold0_min_auc),
+                    float(fallback_lr_encoder),
+                )
+                effective_lr_encoder = float(fallback_lr_encoder)
+                active_model_cfg["lr_encoder"] = effective_lr_encoder
+                va_avg, te_avg, f_auc = _run_l1_fold_seeds(fold_k, sp, active_model_cfg)
+
+            l1_va_idx.append(va_idx_arr)
+            l1_va_preds.append(va_avg)
+            l1_te_preds.append(te_avg)
+
+        for fold_k, sp in enumerate(splits_l2_use):
+            va_seed_list: list[FoldPredictions] = []
+            for s_idx, run_seed in enumerate(l2_seeds):
+                t_f = time.perf_counter()
+                va_p, _ = _train_predict_session7_fold(
+                    tr_idx=np.asarray(sp.train_idx, dtype=np.int64),
+                    va_idx=np.asarray(sp.val_idx, dtype=np.int64),
+                    w_tr=np.asarray(sp.train_weights, dtype=np.float32),
+                    y_all=y_all,
+                    ids_all=ids_all,
+                    profile=profile,
+                    model_cfg=active_model_cfg,
+                    id_threshold=id_thresh,
+                    inner_val_frac=inner_val_frac,
+                    seed=int(run_seed) + 500 + fold_k * 10 + s_idx,
+                    eval_test=False,
+                    input_ids_tr=input_ids_tr,
+                    attn_tr=attn_tr,
+                    input_ids_te=input_ids_te,
+                    attn_te=attn_te,
+                    tokenizer=tokenizer,
+                    rag_prefixes_tr=rag_prefixes_tr,
+                    rag_prefixes_te=rag_prefixes_te,
+                    rag_emb_tr=rag_emb_tr,
+                    rag_emb_te=rag_emb_te,
+                    venues_all=venues_all,
+                    titles_all=titles_all,
+                    dup_groups=dup_groups_tr,
+                    encoder_factory=encoder_factory,
+                )
+                _LOGGER.info(
+                    "[%s] L2 fold=%d seed=%d finished in %.2fs",
+                    model_name,
+                    fold_k,
+                    run_seed,
+                    time.perf_counter() - t_f,
+                )
+                va_seed_list.append(va_p)
+
+            va_idx_arr = np.asarray(sp.val_idx, dtype=np.int64)
+            va_avg = _average_seed_predictions(va_seed_list)
+            for arr in (va_avg.probs_blend, va_avg.logits_ce, va_avg.logits_ord):
+                if not np.all(np.isfinite(arr)):
+                    raise ValueError(f"[{model_name}] Non-finite values in L2 fold {fold_k} predictions.")
+            ge_f = ids_all[va_idx_arr] >= id_thresh
+            if np.any(ge_f):
+                y_f = y_all[va_idx_arr[ge_f]]
+                p_f = va_avg.probs_blend[ge_f]
+                f_nll = float(log_loss(y_f, p_f, labels=[1, 2, 3, 4, 5]))
+                yw_f = (y_f > 1).astype(np.int64)
+                f_auc = float(roc_auc_score(yw_f, 1.0 - p_f[:, 0])) if len(np.unique(yw_f)) > 1 else 0.5
+                _LOGGER.info(
+                    "[%s] L2 fold=%d summary: AUC=%.4f NLL=%.4f (0 NaN/Inf)",
+                    model_name,
+                    fold_k,
+                    f_auc,
+                    f_nll,
+                )
+
+            l2_va_idx.append(va_idx_arr)
+            l2_va_preds.append(va_avg)
+
+    peak_vram_mb = (
+        round(float(torch.cuda.max_memory_allocated()) / (1024.0 ** 2), 2)
+        if use_cuda_model
+        else 0.0
+    )
+    _LOGGER.info("[%s] Completed: peak_vram=%.2f MB, wall=%.2fs", model_name, peak_vram_mb, float(st["wall_seconds"]))
+
+    return aggregate_and_save_session7_encoder_result(
+        name=model_name,
+        family="finetuned_encoder_s7",
+        formulation=f"{prompt_mode}_full2494_llrd_attn_mean_msd_multitask",
+        train_df=train_df,
+        id_threshold=id_thresh,
+        l1_val_idx=l1_va_idx,
+        l1_val_preds=l1_va_preds,
+        l1_test_preds=l1_te_preds,
+        l2_val_idx=l2_va_idx,
+        l2_val_preds=l2_va_preds,
+        n_trials=n_trials,
+        seed=base_seed,
+        target_eval_n=target_eval_n,
+        wall_seconds=float(st["wall_seconds"]),
+        peak_rss_mb=float(st["rss_peak_mb"]),
+        params={
+            "backbone": effective_backbone,
+            "configured_backbone": backbone_id,
+            "prompt_mode": prompt_mode,
+            "max_length": max_length,
+            "unfrozen_layers": "all",
+            "pooling": "attn_mean_concat",
+            "multi_sample_dropouts": [float(p) for p in active_model_cfg["multi_sample_dropouts"]],
+            "lr_encoder": float(model_cfg["lr_encoder"]),
+            "effective_lr_encoder": float(effective_lr_encoder),
+            "lr_head": float(active_model_cfg["lr_head"]),
+            "llrd_decay": float(active_model_cfg["llrd_decay"]),
+            "weight_decay": float(active_model_cfg["weight_decay"]),
+            "pairwise_queue_size": int(active_model_cfg.get("pairwise_queue_size", 0)),
+            "batch_size": int(active_model_cfg["batch_size"]),
+            "grad_accum_steps": int(active_model_cfg["grad_accum_steps"]),
+            "epochs": int(active_model_cfg["epochs"]),
+            "grad_checkpointing": bool(active_model_cfg["grad_checkpointing"]),
+            "loss_weights": dict(active_model_cfg["loss_weights"]),
+            "ce_ord_blend_alpha": float(active_model_cfg["ce_ord_blend_alpha"]),
+            "l1_folds": len(splits_l1_use),
+            "l1_seeds": l1_seeds,
+            "l2_folds": len(splits_l2_use),
+            "l2_seeds": l2_seeds,
+            "device": profile.device,
+            "precision_mode": prec_info["precision_mode"],
+            "dtype": prec_info["precision_mode"],
+            "peak_vram_mb": peak_vram_mb,
+        },
+        out_dir=save_dir,
+    )
+
+
+def _resolve_session7_datasets(
+    cfg: ProjectConfig,
+    s7_cfg: dict[str, Any],
+    *,
+    train_df: pd.DataFrame | None = None,
+    test_df: pd.DataFrame | None = None,
+    doi_train_df: pd.DataFrame | None = None,
+    doi_test_df: pd.DataFrame | None = None,
+    enrichment_df: pd.DataFrame | None = None,
+    deep_v3_df: pd.DataFrame | None = None,
+) -> tuple[
+    pd.DataFrame,
+    pd.DataFrame,
+    pd.DataFrame,
+    pd.DataFrame,
+    pd.DataFrame,
+    pd.DataFrame,
+    pd.DataFrame,
+    pd.DataFrame,
+]:
+    """Load Session 1 clean DataFrames, DOI forensics, v2 enrichment, and v3 deep enrichment."""
+    from src.features.doi_forensics import build_doi_forensic_features
+    from src.features.scientific_embeddings import _align_enrichment_split
+    from src.utils.io_cleaner import clean_dataframe, load_raw_datasets
+
+    s1_dir = Path(getattr(cfg, "artifacts_dir", cfg.project_root / "artifacts" / "session1"))
+    id_thresh = int(s7_cfg["id_threshold"])
+
+    if train_df is None:
+        p_tr = s1_dir / "train_clean.parquet"
+        if p_tr.exists():
+            train_df = pd.read_parquet(p_tr)
+        else:
+            raw_tr, _, _ = load_raw_datasets(cfg)
+            train_df = clean_dataframe(raw_tr, is_train=True, id_threshold=id_thresh)
+
+    if test_df is None:
+        p_te = s1_dir / "test_clean.parquet"
+        if p_te.exists():
+            test_df = pd.read_parquet(p_te)
+        else:
+            _, raw_te, _ = load_raw_datasets(cfg)
+            test_df = clean_dataframe(raw_te, is_train=False, id_threshold=id_thresh)
+
+    if doi_train_df is None or doi_test_df is None:
+        p_dtr = s1_dir / "doi_forensics_train.parquet"
+        p_dte = s1_dir / "doi_forensics_test.parquet"
+        if p_dtr.exists() and p_dte.exists():
+            doi_train_df = pd.read_parquet(p_dtr) if doi_train_df is None else doi_train_df
+            doi_test_df = pd.read_parquet(p_dte) if doi_test_df is None else doi_test_df
+        else:
+            d_tr, d_te = build_doi_forensic_features(train_df, test_df, cfg)
+            doi_train_df = d_tr if doi_train_df is None else doi_train_df
+            doi_test_df = d_te if doi_test_df is None else doi_test_df
+
+    if enrichment_df is None:
+        enr_path = Path(s7_cfg["external_enrichment_path"])
+        if not enr_path.exists():
+            raise FileNotFoundError(f"Scholarly enrichment parquet not found at {enr_path}")
+        enrichment_df = pd.read_parquet(enr_path)
+
+    if deep_v3_df is None:
+        v3_path = Path(s7_cfg["deep_enrichment_v3_path"])
+        if not v3_path.exists():
+            raise FileNotFoundError(f"Deep scholarly v3 parquet not found at {v3_path}")
+        deep_v3_df = pd.read_parquet(v3_path)
+
+    enr_tr, enr_te = _align_enrichment_split(train_df, test_df, enrichment_df)
+    v3_tr = _align_v3_split(train_df, deep_v3_df, "train")
+    v3_te = _align_v3_split(test_df, deep_v3_df, "test")
+    return train_df, test_df, doi_train_df, doi_test_df, enr_tr, enr_te, v3_tr, v3_te
+
+
+def train_or_load_session7_all_encoders(
+    cfg: ProjectConfig | None = None,
+    profile: RuntimeProfile | None = None,
+    *,
+    config_path: str | Path | None = None,
+    train_df: pd.DataFrame | None = None,
+    test_df: pd.DataFrame | None = None,
+    doi_train_df: pd.DataFrame | None = None,
+    doi_test_df: pd.DataFrame | None = None,
+    enrichment_df: pd.DataFrame | None = None,
+    deep_v3_df: pd.DataFrame | None = None,
+    out_dir: Path | None = None,
+    models_to_run: Sequence[str] | None = None,
+    force_rebuild: bool = False,
+    skip_existing_on_gpu: bool = True,
+) -> list[ModelResult]:
+    """Train or offline-load all Session 7 full-2494 multi-task encoders from configs/session7.yaml."""
+    eff_cfg = cfg or load_config(config_path or "configs/session7.yaml")
+    active_profile = profile or detect_hardware_profile()
+    s7_cfg = load_session7_encoder_config(cfg=eff_cfg, config_path=config_path)
+
+    save_dir = Path(out_dir) if out_dir is not None else Path(s7_cfg["models_s7_dir"])
+    save_dir.mkdir(parents=True, exist_ok=True)
+
+    model_specs = dict(s7_cfg["models"])
+    selected_names = (
+        [str(m) for m in models_to_run] if models_to_run is not None else list(model_specs.keys())
+    )
+    unknown = [m for m in selected_names if m not in model_specs]
+    if unknown:
+        raise KeyError(f"Unknown Session 7 encoder model(s): {unknown}. Available: {list(model_specs)}")
+
+    def _has_cache(name: str) -> bool:
+        return (save_dir / f"{name}.json").exists() and (save_dir / f"{name}.npz").exists()
+
+    if (not force_rebuild) and (not active_profile.use_gpu) and all(_has_cache(m) for m in selected_names):
+        _LOGGER.info(
+            "Offline CPU profile: loading %d cached Session 7 encoders from %s",
+            len(selected_names),
+            save_dir,
+        )
+        return [load_model_result(name, save_dir) for name in selected_names]
+
+    tr_df, te_df, d_tr, d_te, enr_tr, enr_te, v3_tr, v3_te = _resolve_session7_datasets(
+        eff_cfg,
+        s7_cfg,
+        train_df=train_df,
+        test_df=test_df,
+        doi_train_df=doi_train_df,
+        doi_test_df=doi_test_df,
+        enrichment_df=enrichment_df,
+        deep_v3_df=deep_v3_df,
+    )
+
+    splits_l1 = build_joint_2494_l1_splits(
+        tr_df,
+        n_splits=int(s7_cfg["n_splits"]),
+        seed=int(s7_cfg["seed"]),
+        w_lt713=float(s7_cfg["w_lt713"]),
+        dup_weight=float(s7_cfg["dup_weight"]),
+        id_threshold=int(s7_cfg["id_threshold"]),
+    )
+
+    results: list[ModelResult] = []
+    for name in selected_names:
+        if (not force_rebuild) and ((not active_profile.use_gpu) or skip_existing_on_gpu) and _has_cache(name):
+            _LOGGER.info("Loading cached Session 7 encoder %s from %s", name, save_dir)
+            results.append(load_model_result(name, save_dir))
+            continue
+
+        res = train_or_load_session7_single_encoder(
+            model_name=name,
+            model_cfg=model_specs[name],
+            s7_cfg=s7_cfg,
+            cfg=eff_cfg,
+            profile=active_profile,
+            train_df=tr_df,
+            test_df=te_df,
+            doi_train_df=d_tr,
+            doi_test_df=d_te,
+            enr_tr=enr_tr,
+            enr_te=enr_te,
+            deep_v3_tr=v3_tr,
+            deep_v3_te=v3_te,
+            splits_l1=splits_l1,
+            out_dir=save_dir,
+            force_rebuild=force_rebuild,
+        )
+        results.append(res)
+    return results
+
+
+def _cli_main(argv: Sequence[str] | None = None) -> None:
+    """CLI entry point supporting Session 7 (`configs/session7.yaml`) and Session 5 configs."""
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    )
+    parser = argparse.ArgumentParser(description="Train or load Session 7 / Session 5 fine-tuned encoders.")
+    parser.add_argument("--config", type=str, default="configs/session7.yaml", help="Path to YAML config.")
+    parser.add_argument(
+        "--models",
+        nargs="*",
+        default=None,
+        help="Optional list (space- or comma-separated) of encoder model names to run.",
+    )
+    parser.add_argument("--force-rebuild", action="store_true", help="Retrain even if cached artifacts exist.")
+    parser.add_argument("--force-cpu", action="store_true", help="Force offline CPU profile.")
+    parser.add_argument(
+        "--no-skip-existing",
+        action="store_true",
+        help="Do not skip existing cached models on GPU.",
+    )
+    args = parser.parse_args(argv)
+
+    selected: list[str] | None = None
+    if args.models:
+        selected = []
+        for item in args.models:
+            selected.extend([part.strip() for part in str(item).split(",") if part.strip()])
+
+    cfg = load_config(args.config)
+    profile = detect_hardware_profile(force_cpu=bool(args.force_cpu))
+
+    yaml_path = Path(args.config)
+    if not yaml_path.is_absolute():
+        yaml_path = cfg.project_root / yaml_path
+    with yaml_path.open("r", encoding="utf-8") as fh:
+        raw_yaml = yaml.safe_load(fh) or {}
+
+    if "finetuned_encoders_s7" in raw_yaml:
+        results = train_or_load_session7_all_encoders(
+            cfg=cfg,
+            profile=profile,
+            config_path=yaml_path,
+            models_to_run=selected,
+            force_rebuild=bool(args.force_rebuild),
+            skip_existing_on_gpu=not bool(args.no_skip_existing),
+        )
+    else:
+        from src.models.finetuned_encoder import run_session5_all_finetuned_encoders
+
+        results = run_session5_all_finetuned_encoders(
+            cfg=cfg,
+            profile=profile,
+            config_path=yaml_path,
+            models_to_run=selected,
+            force_rebuild=bool(args.force_rebuild),
+            skip_existing_on_gpu=not bool(args.no_skip_existing),
+        )
+
+    for res in results:
+        _LOGGER.info(
+            "Model %s: L1 mean_298=%.4f AUC=%.4f | L2 mean_298=%.4f AUC=%.4f",
+            res.name,
+            float(res.metrics_l1.get("mean_298", 0.0)),
+            float(res.metrics_l1.get("binary_auc", 0.0)),
+            float(res.metrics_l2.get("mean_298", 0.0)),
+            float(res.metrics_l2.get("binary_auc", 0.0)),
+        )
+
+
+if __name__ == "__main__":
+    _cli_main()

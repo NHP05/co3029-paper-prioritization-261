@@ -25,6 +25,7 @@ scratch/
 artifacts/
 data/external/*.cache
 data/external/enrichment_checkpoint.jsonl
+data/external/v3_cache/
 *.safetensors
 *.pt
 *.pth

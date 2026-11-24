@@ -324,8 +324,8 @@ def _merge_openalex_payload(state: dict[str, Any], work: dict[str, Any]) -> None
 
     abs_txt = decode_openalex_inverted_index(work.get("abstract_inverted_index"))
     if abs_txt:
-        # Prefer OpenAlex full abstract if missing or replace shorter snippet cleanly
-        if not state["abstract"] or state["abstract_source"] in {"none", "crossref"}:
+        # Preserve existing non-empty abstracts in v2 gap-fill; in v1 prefer OpenAlex over crossref snippet
+        if not state["abstract"] or (not state.get("preserve_existing", False) and state["abstract_source"] in {"none", "crossref"}):
             state["abstract"] = abs_txt
             state["abstract_source"] = "openalex"
 
@@ -1102,6 +1102,7 @@ def _finalize_row(st: dict[str, Any]) -> dict[str, Any]:
         "work_type": str(st.get("work_type") or ""),
         "match_sources_json": json.dumps(_dedup_preserve(list(st.get("match_sources") or [])), ensure_ascii=False),
         "fetched_utc": str(st.get("fetched_utc") or _utc_now_iso()),
+        "cited_ai_ml_ratio": np.float32(np.clip(float(st.get("cited_ai_ml_ratio", 0.0) or 0.0), 0.0, 1.0)),
     }
 
 
@@ -1467,15 +1468,530 @@ def run_enrichment_pipeline(cfg_path: str | Path = "configs/session3.yaml") -> p
     return out_df
 
 
+_AI_ML_REF_KEYWORDS = (
+    "artificial intelligence",
+    "machine learning",
+    "deep learning",
+    "neural network",
+    "neural",
+    "explainable",
+    "xai",
+    "probabilistic",
+    "bayesian",
+    "reinforcement",
+    "natural language",
+    "language model",
+    "computer vision",
+    "data mining",
+    "pattern recognition",
+    "statistical learning",
+    "generative",
+    "transformer",
+    "adversarial",
+    "clustering",
+    "recommender",
+    "decision tree",
+    "random forest",
+    "support vector",
+    "representation learning",
+    "graph neural",
+)
+
+_LOGIC_FM_REF_KEYWORDS = (
+    "formal methods",
+    "formal verification",
+    "model checking",
+    "automata",
+    "automaton",
+    "temporal logic",
+    "modal logic",
+    "first-order logic",
+    "description logic",
+    "propositional logic",
+    "boolean satisfiability",
+    "sat solver",
+    "smt",
+    "theorem proving",
+    "proof assistant",
+    "type theory",
+    "lambda calculus",
+    "petri net",
+    "process algebra",
+    "hardware verification",
+    "circuit",
+    "vlsi",
+    "fpga",
+    "static analysis",
+    "program verification",
+    "abstract interpretation",
+    "answer set programming",
+    "logic programming",
+    "computability",
+    "decidability",
+    "complexity theory",
+)
+
+
+def _safe_json_loads_list(raw: Any) -> list[str]:
+    if raw is None or (isinstance(raw, float) and np.isnan(raw)):
+        return []
+    if isinstance(raw, list):
+        return [str(x) for x in raw if x is not None]
+    s = str(raw).strip()
+    if not s or s == "[]":
+        return []
+    try:
+        val = json.loads(s)
+        return [str(x) for x in val if x is not None] if isinstance(val, list) else []
+    except json.JSONDecodeError:
+        return []
+
+
+def _safe_json_loads_dict(raw: Any) -> dict[str, int]:
+    if raw is None or (isinstance(raw, float) and np.isnan(raw)):
+        return {}
+    if isinstance(raw, dict):
+        return {str(k): int(v) for k, v in raw.items()}
+    s = str(raw).strip()
+    if not s or s == "{}":
+        return {}
+    try:
+        val = json.loads(s)
+        if isinstance(val, dict):
+            return {str(k): int(v) for k, v in val.items()}
+    except (json.JSONDecodeError, TypeError, ValueError):
+        pass
+    return {}
+
+
+def _load_existing_parquet_into_states(
+    parquet_path: Path,
+    states: dict[str, dict[str, Any]],
+) -> int:
+    """Populate states from existing scholarly_enrichment.parquet preserving all non-empty fields."""
+    if not parquet_path.exists():
+        raise FileNotFoundError(f"Existing enrichment parquet not found: {parquet_path}")
+    df = pd.read_parquet(parquet_path)
+    loaded = 0
+    for row in df.to_dict(orient="records"):
+        key = f"{row['split']}:{int(row['row_idx'])}"
+        st = states.get(key)
+        if st is None:
+            continue
+        if int(row["id"]) != int(st["id"]):
+            raise ValueError(f"ID mismatch for {key}: parquet={row['id']} vs clean={st['id']}")
+        st["preserve_existing"] = True
+        st["openalex_id"] = str(row.get("openalex_id") or "") or st["openalex_id"]
+        st["s2_paper_id"] = str(row.get("s2_paper_id") or "") or st["s2_paper_id"]
+        st["resolved_doi"] = str(row.get("resolved_doi") or "") or st["resolved_doi"]
+        st["abstract"] = str(row.get("abstract") or "")
+        st["tldr"] = str(row.get("tldr") or "")
+        st["abstract_source"] = str(row.get("abstract_source") or "none")
+        st["refs_raw"] = _dedup_preserve(_safe_json_loads_list(row.get("canonical_refs_json")))
+        st["s2_reference_count"] = int(row.get("reference_count_api") or 0)
+        st["oa_cited_by_count"] = int(row.get("cited_by_count") or 0)
+        st["s2_citation_count"] = int(row.get("cited_by_count") or 0)
+        st["influential_citation_count"] = int(row.get("influential_citation_count") or 0)
+        st["counts_by_year"] = _safe_json_loads_dict(row.get("counts_by_year_json"))
+        st["topics"] = _dedup_preserve([x.strip().lower() for x in _safe_json_loads_list(row.get("topics_json")) if x.strip()])
+        st["institutions"] = _dedup_preserve([x.strip().lower() for x in _safe_json_loads_list(row.get("institutions_json")) if x.strip()])
+        st["recovered_authors"] = _dedup_preserve([x.strip().lower() for x in _safe_json_loads_list(row.get("recovered_authors_json")) if x.strip()])
+        bp = int(row.get("biblio_pages", -1))
+        st["biblio_pages"] = bp
+        st["work_type"] = str(row.get("work_type") or "")
+        st["match_sources"] = _dedup_preserve(_safe_json_loads_list(row.get("match_sources_json")))
+        st["fetched_utc"] = str(row.get("fetched_utc") or "")
+        if "cited_ai_ml_ratio" in row and row["cited_ai_ml_ratio"] is not None:
+            st["cited_ai_ml_ratio"] = float(row["cited_ai_ml_ratio"])
+        loaded += 1
+    return loaded
+
+
+def _own_forbidden_ref_ids(st: dict[str, Any]) -> set[str]:
+    self_oa = f"OA:{st['openalex_id']}" if st.get("openalex_id") else ""
+    self_s2 = f"S2:{st['s2_paper_id'].lower()}" if st.get("s2_paper_id") else ""
+    self_doi = f"DOI:{st['resolved_doi'].lower()}" if st.get("resolved_doi") else ""
+    self_init_doi = f"DOI:{st['init_doi'].lower()}" if st.get("init_doi") else ""
+    self_init_s2 = f"S2:{st['init_s2_id'].lower()}" if st.get("init_s2_id") else ""
+    return {x for x in (self_oa, self_s2, self_doi, self_init_doi, self_init_s2) if x}
+
+
+def _score_ref_topics_ai_ml(topic_list: list[str]) -> float | None:
+    """Score a cited work's topics/concepts in [0, 1] (AI/ML vs Logic/FM), or None if uninformative."""
+    if not topic_list:
+        return None
+    ai_hits = 0
+    logic_hits = 0
+    for t in topic_list:
+        tl = t.lower()
+        if any(kw in tl for kw in _AI_ML_REF_KEYWORDS):
+            ai_hits += 1
+        if any(kw in tl for kw in _LOGIC_FM_REF_KEYWORDS):
+            logic_hits += 1
+    tot = ai_hits + logic_hits
+    if tot == 0:
+        return None
+    return float(ai_hits / tot)
+
+
+def _compute_cited_ai_ml_ratios(
+    states: dict[str, dict[str, Any]],
+    ordered_keys: list[str],
+    client: httpx.Client,
+    api_stats: dict[str, int],
+    *,
+    mailto: str,
+    batch_size: int = 50,
+    parallel_workers: int = 4,
+    fetch_ref_concepts_batch: bool = True,
+    max_ref_concept_queries: int = 60,
+) -> None:
+    """Populate `cited_ai_ml_ratio` in [0, 1] on every state using OpenAlex ref concepts + internal corpus topics."""
+    from collections import Counter
+
+    ref_topics_map: dict[str, list[str]] = {}
+    for k in ordered_keys:
+        st = states[k]
+        tops = [str(t).strip().lower() for t in (st.get("topics") or []) if str(t).strip()]
+        if not tops:
+            continue
+        if st.get("openalex_id"):
+            ref_topics_map.setdefault(f"OA:{st['openalex_id']}", tops)
+        if st.get("resolved_doi"):
+            ref_topics_map.setdefault(f"DOI:{st['resolved_doi'].lower()}", tops)
+        if st.get("s2_paper_id"):
+            ref_topics_map.setdefault(f"S2:{st['s2_paper_id'].lower()}", tops)
+
+    oa_ref_counts: Counter[str] = Counter()
+    for k in ordered_keys:
+        st = states[k]
+        forbidden = _own_forbidden_ref_ids(st)
+        for r in st.get("refs_raw") or []:
+            if not r or r in forbidden:
+                continue
+            if r.startswith("OA:W"):
+                oa_ref_counts[r[3:]] += 1
+
+    if fetch_ref_concepts_batch and max_ref_concept_queries > 0 and oa_ref_counts:
+        top_n = max_ref_concept_queries * max(1, batch_size)
+        target_wids = [
+            wid for wid, _ in oa_ref_counts.most_common(top_n * 2)
+            if f"OA:{wid}" not in ref_topics_map
+        ][:top_n]
+        chunks = [target_wids[i : i + batch_size] for i in range(0, len(target_wids), batch_size)]
+        chunks = chunks[:max_ref_concept_queries]
+
+        def _fetch_concepts(wids: list[str]) -> list[dict[str, Any]]:
+            resp = _request_with_backoff(
+                client,
+                "GET",
+                "https://api.openalex.org/works",
+                params={
+                    "filter": "openalex:" + "|".join(wids),
+                    "select": "id,topics,concepts",
+                    "per-page": min(200, max(50, len(wids))),
+                    "mailto": mailto,
+                },
+                max_retries=4,
+                base_delay=1.0,
+            )
+            if resp is not None and resp.status_code == 200:
+                return resp.json().get("results") or []
+            return []
+
+        with ThreadPoolExecutor(max_workers=max(1, parallel_workers)) as pool:
+            futures = [pool.submit(_fetch_concepts, ch) for ch in chunks]
+            for fut in as_completed(futures):
+                api_stats["ref_concepts_batch_queries"] += 1
+                results = fut.result()
+                for w in results:
+                    if not isinstance(w, dict):
+                        continue
+                    wid = normalize_openalex_id(w.get("id"))
+                    if not wid:
+                        continue
+                    t_list: list[str] = []
+                    for t in w.get("topics") or []:
+                        if isinstance(t, dict) and t.get("display_name"):
+                            t_list.append(str(t["display_name"]).strip().lower())
+                    for c in w.get("concepts") or []:
+                        if isinstance(c, dict) and c.get("display_name"):
+                            if float(c.get("score") or 0.0) >= 0.20 or len(t_list) < 6:
+                                t_list.append(str(c["display_name"]).strip().lower())
+                    if t_list:
+                        ref_topics_map[f"OA:{wid}"] = _dedup_preserve(t_list)
+                        api_stats["ref_concepts_matched_works"] += 1
+
+    for k in ordered_keys:
+        st = states[k]
+        forbidden = _own_forbidden_ref_ids(st)
+        scores: list[float] = []
+        for r in st.get("refs_raw") or []:
+            if not r or r in forbidden:
+                continue
+            r_norm = r
+            if r.startswith("DOI:") or r.startswith("S2:"):
+                r_norm = r[:4] + r[4:].lower() if r.startswith("DOI:") else "S2:" + r[3:].lower()
+            t_list = ref_topics_map.get(r_norm) or ref_topics_map.get(r)
+            if not t_list:
+                continue
+            sc = _score_ref_topics_ai_ml(t_list)
+            if sc is not None:
+                scores.append(sc)
+        st["cited_ai_ml_ratio"] = float(np.clip(float(np.mean(scores)), 0.0, 1.0)) if scores else 0.0
+
+
+def run_enrichment_v2_gap_fill(cfg_path: str | Path = "configs/session5.yaml") -> pd.DataFrame:
+    """Incrementally gap-fill existing scholarly_enrichment.parquet without overwriting non-empty fields."""
+    root = resolve_project_root()
+    cfg_file = Path(cfg_path)
+    if not cfg_file.is_absolute():
+        cfg_file = root / cfg_file
+    with cfg_file.open("r", encoding="utf-8") as fh:
+        raw_cfg = yaml.safe_load(fh) or {}
+
+    enr_v2 = raw_cfg.get("enrichment_v2", {}) or {}
+    mailto = str(enr_v2.get("mailto", "co3029-research@hcmut.edu.vn"))
+    cr_thresh = float(enr_v2.get("crossref_title_threshold", 0.90))
+    arxiv_thresh = float(enr_v2.get("arxiv_title_threshold", 0.92))
+    oa_batch_size = int(enr_v2.get("openalex_batch_size", 50))
+    parallel_workers = int(enr_v2.get("parallel_workers", 4))
+    fetch_ref_concepts = bool(enr_v2.get("fetch_ref_concepts_batch", True))
+    max_ref_concept_queries = int(enr_v2.get("max_ref_concept_queries", 60))
+
+    out_parquet = root / str(raw_cfg.get("external_enrichment_path", "data/external/scholarly_enrichment.parquet"))
+    out_audit = root / str(raw_cfg.get("enrichment_audit_path", "data/external/enrichment_audit.json"))
+    ckpt_path = root / str(raw_cfg.get("enrichment_checkpoint_path", "data/external/enrichment_checkpoint.jsonl"))
+
+    train_clean = pd.read_parquet(root / "artifacts/session1/train_clean.parquet").reset_index(drop=True)
+    test_clean = pd.read_parquet(root / "artifacts/session1/test_clean.parquet").reset_index(drop=True)
+    doi_train = pd.read_parquet(root / "artifacts/session1/doi_forensics_train.parquet").reset_index(drop=True)
+    doi_test = pd.read_parquet(root / "artifacts/session1/doi_forensics_test.parquet").reset_index(drop=True)
+
+    rows_meta: list[dict[str, Any]] = []
+    for split_name, df_c, df_d in [("train", train_clean, doi_train), ("test", test_clean, doi_test)]:
+        for idx in range(len(df_c)):
+            r = df_c.iloc[idx]
+            d = df_d.iloc[idx]
+            rows_meta.append(
+                {
+                    "split": split_name,
+                    "row_idx": idx,
+                    "id": int(r["id"]),
+                    "venue": str(r["venue"]).strip().lower(),
+                    "year": int(r["year"]),
+                    "title": str(r["title"]),
+                    "clean_title": str(r["clean_title"]),
+                    "clean_doi": str(r["clean_doi"]),
+                    "is_non_paper_header": int(d["is_non_paper_header"]),
+                    "is_corrupted_ceur": int(d["is_corrupted_ceur"]),
+                    "is_author_missing_raw": int(r["is_author_missing"]),
+                }
+            )
+
+    ordered_keys = [f"{r['split']}:{r['row_idx']}" for r in rows_meta]
+    states: dict[str, dict[str, Any]] = {f"{r['split']}:{r['row_idx']}": _empty_state(r) for r in rows_meta}
+    n_loaded = _load_existing_parquet_into_states(out_parquet, states)
+    logger.info("[v2 Gap-Fill] Loaded %d existing rows from %s", n_loaded, out_parquet)
+
+    def _is_gap_row(st: dict[str, Any]) -> bool:
+        return st["is_non_paper_header"] == 0 and (not st["abstract"] or len(st["refs_raw"]) == 0)
+
+    def _venue_priority_key(k: str) -> tuple[int, int, str]:
+        st = states[k]
+        v_prio = 0 if st["venue"] in {"lpnmr", "kr"} else (1 if st["id"] >= 713 else 2)
+        split_prio = 0 if st["split"] == "test" else 1
+        return (v_prio, split_prio, k)
+
+    gap_keys = sorted([k for k in ordered_keys if _is_gap_row(states[k])], key=_venue_priority_key)
+    logger.info("[v2 Gap-Fill] Target gap rows (missing abstract or 0 canonical refs): %d", len(gap_keys))
+
+    api_stats: dict[str, int] = {
+        "s2_batch_queries": 0,
+        "s2_batch_failures": 0,
+        "openalex_batch_queries": 0,
+        "openalex_batch_failures": 0,
+        "crossref_doi_queries": 0,
+        "openalex_search_queries": 0,
+        "s2_title_match_queries": 0,
+        "crossref_search_queries": 0,
+        "arxiv_queries": 0,
+        "dblp_queries": 0,
+        "dblp_antibot_skipped": 0,
+        "ref_concepts_batch_queries": 0,
+        "ref_concepts_matched_works": 0,
+    }
+
+    headers = {"User-Agent": f"CO3029-PaperRanking/1.0 (mailto:{mailto})"}
+    with httpx.Client(timeout=30.0, headers=headers, follow_redirects=True) as client:
+        if gap_keys:
+            # 1. OpenAlex DOI & W-ID batch for gap rows missing abstract or refs
+            oa_doi_keys = [
+                k for k in gap_keys
+                if states[k]["resolved_doi"] and ("openalex" not in states[k]["match_sources"] or not states[k]["abstract"] or not states[k]["refs_raw"])
+            ]
+            if oa_doi_keys:
+                logger.info("[v2] OpenAlex DOI batch on %d gap rows", len(oa_doi_keys))
+                _run_openalex_batch(
+                    oa_doi_keys,
+                    {k: f"https://doi.org/{states[k]['resolved_doi']}" for k in oa_doi_keys},
+                    "doi",
+                    states,
+                    client,
+                    ckpt_path,
+                    api_stats,
+                    mailto=mailto,
+                    batch_size=oa_batch_size,
+                    parallel_workers=parallel_workers,
+                    tier_tag=None,
+                )
+
+            oa_wid_keys = [
+                k for k in gap_keys
+                if states[k]["openalex_id"] and (not states[k]["abstract"] or not states[k]["refs_raw"]) and "openalex" not in states[k]["match_sources"]
+            ]
+            if oa_wid_keys:
+                logger.info("[v2] OpenAlex W-ID batch on %d gap rows", len(oa_wid_keys))
+                _run_openalex_batch(
+                    oa_wid_keys,
+                    {k: states[k]["openalex_id"] for k in oa_wid_keys},
+                    "ids.openalex",
+                    states,
+                    client,
+                    ckpt_path,
+                    api_stats,
+                    mailto=mailto,
+                    batch_size=oa_batch_size,
+                    parallel_workers=parallel_workers,
+                    tier_tag=None,
+                )
+
+            # 2. CrossRef /works/{doi} for gap rows with DOI still missing abstract or refs
+            cr_doi_keys = [
+                k for k in gap_keys
+                if states[k]["resolved_doi"] and (not states[k]["abstract"] or not states[k]["refs_raw"])
+            ]
+            if cr_doi_keys:
+                logger.info("[v2] CrossRef DOI lookup on %d gap rows", len(cr_doi_keys))
+                _tier3_crossref_doi_enrich(cr_doi_keys, states, client, ckpt_path, api_stats, mailto, parallel_workers)
+
+            # 3. CrossRef bibliographic strict search ONLY for gap rows missing resolved_doi
+            cr_search_keys = [
+                k for k in gap_keys
+                if not states[k]["resolved_doi"]
+            ]
+            if cr_search_keys:
+                logger.info("[v2] CrossRef bibliographic search on %d gap rows (missing DOI)", len(cr_search_keys))
+                _tier3_crossref_search(cr_search_keys, states, client, ckpt_path, api_stats, mailto, cr_thresh, min(2, parallel_workers))
+
+            # 4. OpenAlex strict title+year search ONLY for gap rows not yet matched in OpenAlex
+            oa_search_keys = [
+                k for k in gap_keys
+                if _is_gap_row(states[k]) and "openalex" not in states[k]["match_sources"]
+            ]
+            if oa_search_keys:
+                logger.info("[v2] OpenAlex title+year search on %d gap rows (unmatched in OpenAlex)", len(oa_search_keys))
+                _tier3_openalex_search(oa_search_keys, states, client, ckpt_path, api_stats, mailto, cr_thresh, parallel_workers)
+
+            # 5. OpenAlex batch backfill for newly resolved DOIs
+            new_oa_keys = [
+                k for k in gap_keys
+                if states[k]["resolved_doi"] and "openalex" not in states[k]["match_sources"]
+            ]
+            if new_oa_keys:
+                logger.info("[v2] OpenAlex backfill on %d newly discovered DOIs", len(new_oa_keys))
+                _run_openalex_batch(
+                    new_oa_keys,
+                    {k: f"https://doi.org/{states[k]['resolved_doi']}" for k in new_oa_keys},
+                    "doi",
+                    states,
+                    client,
+                    ckpt_path,
+                    api_stats,
+                    mailto=mailto,
+                    batch_size=oa_batch_size,
+                    parallel_workers=parallel_workers,
+                    tier_tag=None,
+                )
+
+            # 6. S2 batch lookup on remaining missing-abstract gap rows with s2_paper_id to harvest ArXiv IDs/abstracts
+            s2_gap_keys = [
+                k for k in gap_keys
+                if (not states[k]["abstract"] or not states[k]["refs_raw"]) and states[k]["s2_paper_id"]
+            ]
+            if s2_gap_keys:
+                logger.info("[v2] S2 batch lookup on %d gap rows for ArXiv IDs/abstracts", len(s2_gap_keys))
+                _run_s2_batch_for_keys(
+                    s2_gap_keys,
+                    {k: states[k]["s2_paper_id"] for k in s2_gap_keys},
+                    states,
+                    client,
+                    ckpt_path,
+                    api_stats,
+                    batch_size=200,
+                    tier_tag=None,
+                )
+
+            # 7. arXiv ID batch + title search (focused on lpnmr & kr + any with arxiv_id)
+            arxiv_keys = [
+                k for k in gap_keys
+                if not states[k]["abstract"] and (states[k].get("arxiv_id") or states[k]["venue"] in {"lpnmr", "kr"})
+            ]
+            if arxiv_keys:
+                logger.info("[v2] arXiv ID/title enrichment on %d focused gap rows", len(arxiv_keys))
+                _tier4_arxiv_enrich(arxiv_keys, states, client, ckpt_path, api_stats, threshold=arxiv_thresh)
+
+        # 8. Compute cited_ai_ml_ratio across all 3,090 rows
+        logger.info("[v2] Computing cited_ai_ml_ratio via OpenAlex ref concepts + internal topics...")
+        _compute_cited_ai_ml_ratios(
+            states,
+            ordered_keys,
+            client,
+            api_stats,
+            mailto=mailto,
+            batch_size=oa_batch_size,
+            parallel_workers=parallel_workers,
+            fetch_ref_concepts_batch=fetch_ref_concepts,
+            max_ref_concept_queries=max_ref_concept_queries,
+        )
+
+    final_rows = [_finalize_row(states[k]) for k in ordered_keys]
+    out_df = pd.DataFrame(final_rows).sort_values(["split", "row_idx"]).reset_index(drop=True)
+    out_parquet.parent.mkdir(parents=True, exist_ok=True)
+    out_df.to_parquet(out_parquet, index=False)
+
+    audit = build_audit_report(out_df, api_stats, _utc_now_iso())
+    audit["enrichment_version"] = "v2_gap_fill"
+    audit["cited_ai_ml_ratio_stats"] = {
+        "mean": round(float(out_df["cited_ai_ml_ratio"].mean()), 4),
+        "nonzero_pct": round(100.0 * float((out_df["cited_ai_ml_ratio"] > 0).mean()), 2),
+        "by_venue_mean": {
+            str(v): round(float(sub["cited_ai_ml_ratio"].mean()), 4)
+            for v, sub in out_df.groupby("venue")
+        },
+    }
+    out_audit.parent.mkdir(parents=True, exist_ok=True)
+    with out_audit.open("w", encoding="utf-8") as fh:
+        json.dump(audit, fh, indent=2, ensure_ascii=False)
+
+    logger.info("Saved %d rows to %s", len(out_df), out_parquet)
+    logger.info("Parity gate: %s", json.dumps(audit["parity_gate"]))
+    return out_df
+
+
 def main() -> None:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
     parser = argparse.ArgumentParser(description="Run symmetric multi-source scholarly enrichment.")
-    parser.add_argument("--config", default="configs/session3.yaml", help="Path to Session 3 YAML config.")
+    parser.add_argument("--config", default="configs/session3.yaml", help="Path to YAML config.")
+    parser.add_argument("--v2-gap-fill", action="store_true", help="Run Session 5 v2 incremental gap-fill.")
     args = parser.parse_args()
-    run_enrichment_pipeline(args.config)
+    if args.v2_gap_fill:
+        run_enrichment_v2_gap_fill(args.config)
+    else:
+        run_enrichment_pipeline(args.config)
 
 
 if __name__ == "__main__":

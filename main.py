@@ -1,4 +1,4 @@
-"""Production single-command CLI for the CO3029 Paper Ranking Pipeline (Sessions 1–4)."""
+"""Production single-command CLI for the CO3029 Paper Ranking Pipeline (Sessions 1–8)."""
 
 from __future__ import annotations
 
@@ -18,6 +18,10 @@ from scripts.generate_session2_audit_xlsx import generate_session2_audit_workboo
 from scripts.generate_session2_figures import generate_all_session2_figures
 from scripts.generate_session4_audit_xlsx import generate_session4_audit_workbook
 from scripts.generate_session4_figures import generate_all_session4_figures
+from scripts.generate_session6_audit_xlsx import generate_session6_audit_workbook
+from scripts.generate_session6_figures import generate_session6_figures
+from scripts.generate_session8_audit_xlsx import generate_session8_audit_workbook
+from scripts.generate_session8_figures import generate_session8_figures
 from src.features.pipeline import run_session1_feature_pipeline
 from src.utils.config import ProjectConfig, load_config
 from src.utils.doc_synchronizer import sync_all_docs
@@ -73,8 +77,38 @@ def _resolve_config(
     return cfg, cfg_file, raw_yaml
 
 
+def _is_session8_mode(cfg_file: Path | None, raw_yaml: dict[str, Any]) -> bool:
+    if cfg_file is not None and cfg_file.name in {
+        "session1.yaml",
+        "session2.yaml",
+        "session3.yaml",
+        "session4.yaml",
+        "session5.yaml",
+        "session6.yaml",
+        "session7.yaml",
+    }:
+        return False
+    return bool("artifacts_s8_dir" in raw_yaml or "optimization_s8" in raw_yaml)
+
+
+def _is_session6_mode(cfg_file: Path | None, raw_yaml: dict[str, Any]) -> bool:
+    if _is_session8_mode(cfg_file, raw_yaml):
+        return False
+    if cfg_file is not None and cfg_file.name in {
+        "session1.yaml",
+        "session2.yaml",
+        "session3.yaml",
+        "session4.yaml",
+        "session5.yaml",
+    }:
+        return False
+    return bool("artifacts_s6_dir" in raw_yaml or "optimization_s6" in raw_yaml)
+
+
 def _is_session4_mode(cfg_file: Path | None, raw_yaml: dict[str, Any]) -> bool:
     if cfg_file is not None and cfg_file.name in {"session1.yaml", "session2.yaml", "session3.yaml"}:
+        return False
+    if _is_session8_mode(cfg_file, raw_yaml) or _is_session6_mode(cfg_file, raw_yaml):
         return False
     return bool("artifacts_s4_dir" in raw_yaml or "optimization_s4" in raw_yaml)
 
@@ -375,6 +409,298 @@ def _run_session4_report_generation(
     return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
 
 
+def _run_session6_train(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    force_rebuild: bool = False,
+) -> dict[str, Any]:
+    from src.models.catboost_models import run_session6_catboost_v3_models
+    from src.models.embedding_learners import run_session6_dual_view_embedding_learner
+    from src.models.graph_lp_model import run_session6_graph_lp_v3_model
+    from src.models.harmonic_dcg_net import run_session6_harmonic_dcg_net
+    from src.models.lgbm_models import run_session6_lgbm_v3_models
+    from src.models.sparse_linear import run_session6_sparse_v3_models
+    from src.models.xgb_models import run_session6_xgb_v3_models
+    from src.optimization.iterative_search import run_session6_optimization_loop
+
+    _ensure_session1_cache(cfg, profile, logger, force_rebuild=force_rebuild)
+
+    with resource_monitor("session6_wp1_lgbm_v3", logger=logger):
+        run_session6_lgbm_v3_models(
+            cfg=cfg, profile=profile, config_path=config_path, force_rebuild=force_rebuild
+        )
+    with resource_monitor("session6_wp1_xgb_v3", logger=logger):
+        run_session6_xgb_v3_models(
+            cfg=cfg, profile=profile, config_path=config_path, force_rebuild=force_rebuild
+        )
+    with resource_monitor("session6_wp1_catboost_v3", logger=logger):
+        run_session6_catboost_v3_models(
+            cfg=cfg, profile=profile, config_path=config_path, force_rebuild=force_rebuild
+        )
+
+    with resource_monitor("session6_wp2_harmonic_dcg_net", logger=logger):
+        run_session6_harmonic_dcg_net(
+            cfg=cfg, profile=profile, config_path=config_path, force_rebuild=force_rebuild
+        )
+    with resource_monitor("session6_wp2_sparse_v3", logger=logger):
+        run_session6_sparse_v3_models(cfg=cfg, profile=profile, config_path=config_path)
+    with resource_monitor("session6_wp2_graph_lp_v3", logger=logger):
+        run_session6_graph_lp_v3_model(cfg=cfg, profile=profile, config_path=config_path)
+    with resource_monitor("session6_wp2_dual_view_emb", logger=logger):
+        run_session6_dual_view_embedding_learner(cfg=cfg, profile=profile, config_path=config_path)
+
+    with resource_monitor("session6_wp3_optimization_train", logger=logger):
+        summary = run_session6_optimization_loop(
+            cfg=cfg, profile=profile, config_path=config_path, eval_only=False
+        )
+    return summary
+
+
+def _run_session6_evaluate(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+) -> dict[str, Any]:
+    from src.optimization.iterative_search import run_session6_optimization_loop
+
+    _ensure_session1_cache(cfg, profile, logger, force_rebuild=False)
+    with resource_monitor("session6_wp3_evaluate_only", logger=logger):
+        return run_session6_optimization_loop(
+            cfg=cfg, profile=profile, config_path=config_path, eval_only=True
+        )
+
+
+def _run_session6_report_generation(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    skip_docs: bool = False,
+) -> dict[str, Any]:
+    s6_dir = cfg.project_root / "artifacts" / "session6"
+    ens_path = s6_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session6_ensemble_and_report"}
+    if ens_path.exists():
+        summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    with resource_monitor("generate_session6_figures", logger=logger):
+        fig_paths = generate_session6_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 6 figures.", len(fig_paths))
+
+    with resource_monitor("generate_session6_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session6_audit_workbook(
+            cfg=cfg, config_path=config_path, recalculate=True
+        )
+        logger.info(
+            "Generated %s (formulas=%s, errors=%s, none=%s)",
+            xlsx_path,
+            xlsx_info.get("formula_count"),
+            xlsx_info.get("error_count"),
+            xlsx_info.get("none_cached_count"),
+        )
+
+    pdf_info: dict[str, Any] = {}
+    report_md = cfg.project_root / "reports" / "REPORT.md"
+    if report_md.exists():
+        with resource_monitor("build_report_pdf", logger=logger):
+            pdf_info = build_report_pdf(
+                md_path=report_md, pdf_path=cfg.project_root / "reports" / "REPORT.pdf"
+            )
+            logger.info(
+                "Built REPORT.pdf (%s pages, %s chars)",
+                pdf_info.get("num_pages"),
+                pdf_info.get("total_chars"),
+            )
+    else:
+        logger.warning("Skipping REPORT.pdf build because %s does not exist.", report_md)
+
+    if not skip_docs:
+        sync_all_docs(cfg=cfg, summary=summary_payload, profile=profile)
+
+    return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
+
+
+_SESSION8_WP12_MODELS: tuple[str, ...] = (
+    "lgbm_v4_ordinal_full2494",
+    "lgbm_v4_hurdle_full2494",
+    "lgbm_v4_residual_bc",
+    "xgb_v4_ordinal_full2494",
+    "xgb_v4_multiclass_full2494",
+    "catboost_v4_ordinal_full2494",
+    "catboost_v4_multiclass_full2494",
+    "venue_specialist_routed_v4",
+    "harmonic_dcg_net_v4",
+    "graph_lp_v4_6layer",
+    "sparse_v4_ordinal_logreg",
+    "sparse_v4_ridge_nbsvm",
+)
+
+
+def _run_session8_report_generation(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    skip_docs: bool = False,
+    compile_pdf: bool = True,
+) -> dict[str, Any]:
+    s8_dir = cfg.project_root / "artifacts" / "session8"
+    ens_path = s8_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session8_ensemble_and_report"}
+    if ens_path.exists():
+        summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    with resource_monitor("generate_session8_figures", logger=logger):
+        fig_paths = generate_session8_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 8 figures.", len(fig_paths))
+
+    with resource_monitor("generate_session8_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session8_audit_workbook(
+            cfg=cfg, config_path=config_path, recalculate=True
+        )
+        logger.info(
+            "Generated %s (formulas=%s, errors=%s, none=%s)",
+            xlsx_path,
+            xlsx_info.get("formula_count"),
+            xlsx_info.get("error_count"),
+            xlsx_info.get("none_cached_count"),
+        )
+
+    pdf_info: dict[str, Any] = {}
+    if compile_pdf:
+        report_md = cfg.project_root / "reports" / "REPORT.md"
+        if report_md.exists():
+            with resource_monitor("build_report_pdf", logger=logger):
+                pdf_info = build_report_pdf(
+                    md_path=report_md, pdf_path=cfg.project_root / "reports" / "REPORT.pdf"
+                )
+                logger.info(
+                    "Built REPORT.pdf (%s pages, %s chars)",
+                    pdf_info.get("num_pages"),
+                    pdf_info.get("total_chars"),
+                )
+        else:
+            logger.warning("Skipping REPORT.pdf build because %s does not exist.", report_md)
+
+    if not skip_docs:
+        sync_all_docs(cfg=cfg, summary=summary_payload, profile=profile)
+
+    return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
+
+
+def _run_session8_mode(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    mode: str,
+    logger: logging.Logger,
+    skip_docs: bool,
+    config_path: str | Path,
+    force_rebuild: bool = False,
+) -> int:
+    from src.features.stage2_full2494_bridge import (
+        build_or_load_stage2_full2494_cache,
+        load_session8_settings,
+    )
+    from src.models.base import load_model_result
+    from src.models.catboost_models import run_session8_catboost_v4_models
+    from src.models.graph_lp_model import run_session8_graph_lp_v4_model
+    from src.models.harmonic_dcg_net import run_session8_harmonic_dcg_net_v4
+    from src.models.lgbm_models import run_session8_lgbm_v4_models
+    from src.models.sparse_linear import run_session8_sparse_v4_models
+    from src.models.venue_specialists import run_session8_venue_specialists
+    from src.models.xgb_models import run_session8_xgb_v4_models
+    from src.optimization.iterative_search import run_session8_optimization_loop
+
+    if mode == "report":
+        _run_session8_report_generation(
+            cfg=cfg,
+            profile=profile,
+            logger=logger,
+            config_path=config_path,
+            skip_docs=skip_docs,
+            compile_pdf=True,
+        )
+        return 0
+
+    _ensure_session1_cache(cfg, profile, logger, force_rebuild=force_rebuild)
+
+    if mode == "evaluate":
+        with resource_monitor("session8_wp3_evaluate_only", logger=logger):
+            summary = run_session8_optimization_loop(
+                cfg=cfg, profile=profile, config_path=config_path, eval_only=True
+            )
+        print(
+            f"Session 8 Evaluate complete | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"test_kept={summary['anti_drift_primary']['test_kept_pct']:.2f}% | "
+            f"hedge_kept={summary['anti_drift_hedge']['test_kept_pct']:.2f}% | "
+            f"cal_src={summary['calibration_source']}"
+        )
+        return 0
+
+    # --mode train / full
+    s8 = load_session8_settings(cfg, config_path=config_path)
+    models_s8_dir = Path(s8["models_s8_dir"])
+    with resource_monitor("session8_stage2_full2494_bridge", logger=logger):
+        build_or_load_stage2_full2494_cache(
+            cfg=cfg, profile=profile, layer="layer1", config_path=config_path, force_rebuild=force_rebuild
+        )
+        build_or_load_stage2_full2494_cache(
+            cfg=cfg, profile=profile, layer="layer2", config_path=config_path, force_rebuild=force_rebuild
+        )
+
+    cached_ok = all(
+        (models_s8_dir / f"{m}.json").exists() and (models_s8_dir / f"{m}.npz").exists()
+        for m in _SESSION8_WP12_MODELS
+    )
+    if (not force_rebuild) and (not profile.use_gpu) and cached_ok:
+        logger.info("CPU/Laptop profile: reloading all %d cached Session 8 models from %s", len(_SESSION8_WP12_MODELS), models_s8_dir)
+        for m in _SESSION8_WP12_MODELS:
+            load_model_result(m, models_s8_dir)
+    else:
+        with resource_monitor("session8_wp1_lgbm_v4", logger=logger):
+            run_session8_lgbm_v4_models(cfg=cfg, profile=profile, config_path=config_path, force_rebuild=force_rebuild)
+        with resource_monitor("session8_wp1_xgb_v4", logger=logger):
+            run_session8_xgb_v4_models(cfg=cfg, profile=profile, config_path=config_path, force_rebuild=force_rebuild)
+        with resource_monitor("session8_wp1_catboost_v4", logger=logger):
+            run_session8_catboost_v4_models(cfg=cfg, profile=profile, config_path=config_path, force_rebuild=force_rebuild)
+        with resource_monitor("session8_wp2_venue_specialists_v4", logger=logger):
+            run_session8_venue_specialists(cfg=cfg, profile=profile, config_path=config_path, force_rebuild=force_rebuild)
+        with resource_monitor("session8_wp2_harmonic_dcg_net_v4", logger=logger):
+            run_session8_harmonic_dcg_net_v4(cfg=cfg, profile=profile, config_path=config_path, force_rebuild=force_rebuild)
+        with resource_monitor("session8_wp2_graph_lp_v4", logger=logger):
+            run_session8_graph_lp_v4_model(cfg=cfg, profile=profile, config_path=config_path, force_rebuild=force_rebuild)
+        with resource_monitor("session8_wp2_sparse_v4", logger=logger):
+            run_session8_sparse_v4_models(cfg=cfg, profile=profile, config_path=config_path, force_rebuild=force_rebuild)
+
+    with resource_monitor("session8_wp3_optimization_train", logger=logger):
+        summary = run_session8_optimization_loop(
+            cfg=cfg, profile=profile, config_path=config_path, eval_only=False
+        )
+    print(
+        f"Session 8 {mode.capitalize()} complete | "
+        f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+        f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+        f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"test_kept={summary['anti_drift_primary']['test_kept_pct']:.2f}% | "
+        f"cal_src={summary['calibration_source']}"
+    )
+    _run_session8_report_generation(
+        cfg=cfg,
+        profile=profile,
+        logger=logger,
+        config_path=config_path,
+        skip_docs=skip_docs,
+        compile_pdf=(mode == "full"),
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="CO3029 Paper Ranking End-to-End Pipeline.")
     parser.add_argument(
@@ -391,7 +717,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--seed", type=int, default=42, help="Global deterministic random seed.")
     parser.add_argument("--config", type=str, default=None, help="Path to YAML config file.")
-    parser.add_argument("--force-cpu", action="store_true", help="Alias for --profile laptop.")
+    parser.add_argument(
+        "--force-cpu",
+        "--cpu",
+        dest="force_cpu",
+        action="store_true",
+        help="Alias for --profile laptop (force CPU execution).",
+    )
     parser.add_argument("--force-rebuild", action="store_true", help="Force rebuild feature/OOF caches.")
     parser.add_argument("--skip-docs", action="store_true", help="Skip README/Uptodate/requirement sync.")
     args = parser.parse_args(argv)
@@ -404,6 +736,88 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.mode == "session1":
         return _run_session1_mode(cfg=cfg, profile=profile, logger=logger, skip_docs=args.skip_docs)
+
+    if _is_session8_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session8.yaml"
+        return _run_session8_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+            force_rebuild=args.force_rebuild,
+        )
+
+    if _is_session6_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session6.yaml"
+        if args.mode == "train":
+            summary = _run_session6_train(
+                cfg=cfg,
+                profile=profile,
+                logger=logger,
+                config_path=cfg_path_str,
+                force_rebuild=args.force_rebuild,
+            )
+            print(
+                f"Session 6 Train complete | "
+                f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+                f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+                f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+                f"cal_src={summary['calibration_source']}"
+            )
+            return 0
+
+        if args.mode == "evaluate":
+            summary = _run_session6_evaluate(
+                cfg=cfg, profile=profile, logger=logger, config_path=cfg_path_str
+            )
+            print(
+                f"Session 6 Evaluate complete | "
+                f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+                f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+                f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+                f"test_kept={summary['anti_drift_primary']['test_kept_pct']:.2f}% | "
+                f"cal_src={summary['calibration_source']}"
+            )
+            return 0
+
+        if args.mode == "report":
+            _run_session6_report_generation(
+                cfg=cfg,
+                profile=profile,
+                logger=logger,
+                config_path=cfg_path_str,
+                skip_docs=args.skip_docs,
+            )
+            return 0
+
+        # --mode full (Session 6): train -> evaluate -> report
+        _run_session6_train(
+            cfg=cfg,
+            profile=profile,
+            logger=logger,
+            config_path=cfg_path_str,
+            force_rebuild=args.force_rebuild,
+        )
+        summary = _run_session6_evaluate(
+            cfg=cfg, profile=profile, logger=logger, config_path=cfg_path_str
+        )
+        print(
+            f"Session 6 Full pipeline complete | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_src={summary['calibration_source']}"
+        )
+        _run_session6_report_generation(
+            cfg=cfg,
+            profile=profile,
+            logger=logger,
+            config_path=cfg_path_str,
+            skip_docs=args.skip_docs,
+        )
+        return 0
 
     is_s4 = _is_session4_mode(cfg_file, raw_yaml)
 

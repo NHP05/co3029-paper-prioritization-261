@@ -8,7 +8,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 import pandas as pd
@@ -18,8 +18,6 @@ import yaml
 from torch.utils.data import DataLoader, TensorDataset
 
 from src.features.doi_forensics import build_doi_forensic_features
-from src.features.nested_oof_cache import build_or_load_session3_nested_oof_cache
-from src.features.scientific_embeddings import _align_enrichment_split
 from src.models.base import (
     ModelResult,
     inner_train_val_split,
@@ -448,6 +446,8 @@ def run_session4_finetuned_encoder(
         _LOGGER.info("Offline CPU profile: loading cached %s from %s", model_name, save_dir)
         return load_model_result(model_name, save_dir)
 
+    from src.features.nested_oof_cache import build_or_load_session3_nested_oof_cache
+    from src.features.scientific_embeddings import _align_enrichment_split
     from transformers import AutoTokenizer
 
     seed = int(getattr(eff_cfg, "seed", 42))
@@ -656,3 +656,107 @@ def run_session4_finetuned_encoder(
         },
         out_dir=save_dir,
     )
+
+
+def run_session5_all_finetuned_encoders(
+    cfg: ProjectConfig | None = None,
+    profile: RuntimeProfile | None = None,
+    *,
+    config_path: str | Path | None = None,
+    cache_l1: dict[str, Any] | None = None,
+    cache_l2: dict[str, Any] | None = None,
+    train_df: pd.DataFrame | None = None,
+    test_df: pd.DataFrame | None = None,
+    doi_train_df: pd.DataFrame | None = None,
+    doi_test_df: pd.DataFrame | None = None,
+    enrichment_df: pd.DataFrame | None = None,
+    out_dir: Path | None = None,
+    models_to_run: Sequence[str] | None = None,
+    force_rebuild: bool = False,
+    skip_existing_on_gpu: bool = True,
+) -> list[ModelResult]:
+    """Train or offline-load all Session 5 Full-LLRD multi-task encoders from configs/session5.yaml."""
+    from src.models.deberta_encoders import (
+        load_session5_encoder_config,
+        train_or_load_session5_single_encoder,
+    )
+
+    eff_cfg = cfg or load_config(config_path or "configs/session5.yaml")
+    active_profile = profile or detect_hardware_profile()
+    s5_cfg = load_session5_encoder_config(cfg=eff_cfg, config_path=config_path)
+
+    save_dir = Path(out_dir) if out_dir is not None else Path(s5_cfg["models_s5_dir"])
+    save_dir.mkdir(parents=True, exist_ok=True)
+
+    model_specs = dict(s5_cfg["models"])
+    selected_names = (
+        [str(m) for m in models_to_run] if models_to_run is not None else list(model_specs.keys())
+    )
+    unknown = [m for m in selected_names if m not in model_specs]
+    if unknown:
+        raise KeyError(f"Unknown Session 5 encoder model(s): {unknown}. Available: {list(model_specs)}")
+
+    def _has_cache(name: str) -> bool:
+        return (save_dir / f"{name}.json").exists() and (save_dir / f"{name}.npz").exists()
+
+    if (not force_rebuild) and (not active_profile.use_gpu) and all(_has_cache(m) for m in selected_names):
+        _LOGGER.info(
+            "Offline CPU profile: loading %d cached Session 5 encoders from %s",
+            len(selected_names),
+            save_dir,
+        )
+        return [load_model_result(name, save_dir) for name in selected_names]
+
+    w_lt713 = float(s5_cfg["w_lt713"])
+    dup_weight = float(s5_cfg["dup_weight"])
+
+    from src.features.nested_oof_cache import build_or_load_session3_nested_oof_cache
+    from src.features.scientific_embeddings import _align_enrichment_split
+
+    if cache_l1 is None:
+        cache_l1 = build_or_load_session3_nested_oof_cache(
+            eff_cfg, active_profile, w_lt713=w_lt713, dup_weight=dup_weight, layer="layer1"
+        )
+    if cache_l2 is None:
+        cache_l2 = build_or_load_session3_nested_oof_cache(
+            eff_cfg, active_profile, w_lt713=w_lt713, dup_weight=dup_weight, layer="layer2"
+        )
+
+    tr_df, te_df, d_tr, d_te, enr_df = _resolve_datasets(
+        eff_cfg,
+        train_df,
+        test_df,
+        doi_train_df,
+        doi_test_df,
+        enrichment_df,
+        Path(s5_cfg["external_enrichment_path"]),
+    )
+    enr_tr, enr_te = _align_enrichment_split(tr_df, te_df, enr_df)
+
+    results: list[ModelResult] = []
+    for name in selected_names:
+        if (not force_rebuild) and ((not active_profile.use_gpu) or skip_existing_on_gpu) and _has_cache(name):
+            _LOGGER.info("Loading cached Session 5 encoder %s from %s", name, save_dir)
+            results.append(load_model_result(name, save_dir))
+            continue
+
+        res = train_or_load_session5_single_encoder(
+            model_name=name,
+            model_cfg=model_specs[name],
+            s5_cfg=s5_cfg,
+            cfg=eff_cfg,
+            profile=active_profile,
+            cache_l1=cache_l1,
+            cache_l2=cache_l2,
+            train_df=tr_df,
+            test_df=te_df,
+            doi_train_df=d_tr,
+            doi_test_df=d_te,
+            enr_tr=enr_tr,
+            enr_te=enr_te,
+            out_dir=save_dir,
+            force_rebuild=force_rebuild,
+        )
+        results.append(res)
+    return results
+

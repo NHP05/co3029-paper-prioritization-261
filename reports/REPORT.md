@@ -1,6 +1,6 @@
 ---
 title: "Hệ thống Xếp hạng Ưu tiên Đọc Bài báo Khoa học (CO3029 — Khai phá Dữ liệu)"
-subtitle: "Làm giàu Tri thức Học thuật Đối xứng, 8 Họ Mô hình Đa góc nhìn, Hợp nhất Meta-Hybrid & Tối ưu Hóa Thứ hạng Ràng buộc n=298"
+subtitle: "Làm giàu Học thuật v3, Bộ mã hóa Full-2494 Phi-LLM, Stacking Hai Giai đoạn Full-2494, Chuyên gia Hội nghị & Chốt Chống Trôi Phân phối n=298 (Sessions 1–8)"
 lang: vi
 ---
 
@@ -13,379 +13,217 @@ lang: vi
 >   2. `[CẦN ĐIỀN: Họ và tên — MSSV — Vai trò & đóng góp]`
 > - **GitHub Repository URL:** `[CẦN ĐIỀN: https://github.com/<org>/<repo>]`
 > - **Final Commit Hash:** `[CẦN ĐIỀN: git rev-parse HEAD]`
-> - **Submission Chính (`meta_hybrid_50_50 / override_decoupled`):** `submissions/submission.csv` (`[CẦN ĐIỀN: Kaggle Submission ID]`)
-> - **Submission Dự phòng (`meta_hybrid_50_50 / prob_derived`):** `submissions/submission_hedge.csv` (`[CẦN ĐIỀN: Kaggle Submission ID]`)
+> - **Submission Chính (`l2_logit_stacker / override_decoupled`, `delta=-0.25`, Session 8 Primary):** `submissions/submission.csv` (`59.40%` kept)
+> - **Submission Dự phòng (`l2_logit_stacker / prob_derived`, `kappa=1.05`, `delta=-0.05`, Session 8 Hedge):** `submissions/submission_hedge.csv` (`57.89%` kept)
 
 ---
 
 ## 1. Tóm tắt Điều hành (Executive Summary)
 
-Bài toán đặt ra yêu cầu xây dựng hệ thống gán độ ưu tiên đọc (`priority >= 0`) cho **596 bài báo khoa học** trong tập kiểm tra (`Test.csv`) dựa trên **2,494 bài báo huấn luyện** (`train.csv`, nhãn `1..5`), sao cho thứ tự đọc vừa đưa các bài phù hợp lên đầu (**Relevance $Q$**) vừa bao phủ tốt các bài đáng đọc (**Coverage $R$**), tối đa hóa trung bình điều hòa $\text{Score} = \frac{2QR}{Q+R}$ trên từng phân hoạch ẩn **298 bài Public** và **298 bài Private**.
+Bài toán đặt ra yêu cầu gán độ ưu tiên đọc (`priority >= 0`, hữu hạn) cho **596 bài báo khoa học** trong tập kiểm tra (`Test.csv`) dựa trên **2,494 bài báo huấn luyện** (`train.csv`, nhãn cá nhân `1..5`), sao cho thứ tự đọc tối ưu đồng thời **Relevance ($Q$)** (đưa bài rất phù hợp lên đầu) và **Coverage ($R$)** (bao phủ các bài đáng đọc $y > 1$), tối đa hóa trung bình điều hòa $\text{HarmonicDCG@298} = \frac{2QR}{Q+R}$ trên từng phân hoạch ẩn **298 bài Public** và **298 bài Private**.
 
-Qua 4 giai đoạn phát triển tích lũy (Sessions 1–4), hệ thống đã giải quyết triệt để nút thắt cổ chai của siêu dữ liệu ngắn và đạt bước nhảy vọt về cả năng lực phân biệt, hiệu chỉnh xác suất lẫn khả năng tổng quát hóa qua tác giả mới:
+Qua **8 phiên phát triển tích lũy (Sessions 1–8)**, hệ thống đã tiến hóa từ đặc trưng bảng cơ bản lên kiến trúc **Full-2494 Hai Giai đoạn Không Rò rỉ** kết hợp làm giàu học thuật đa nguồn đối xứng v3, chuyên gia theo hội nghị và bộ bảo vệ trôi tiên nghiệm `(venue, year)`:
 
-1. **Giải mã dữ liệu & Khai phá chuyển dịch phân vùng (`id = 713`):** Giải mã tệp `data/raw/Test.csv` bị bọc định dạng RTF trong bộ nhớ (`596` dòng); nhận diện sự phân tách phân phối rõ rệt tại `id = 713` (`id < 713`: `713` bài `iclp/kr`, tỷ lệ đáng đọc `74.75%`; `id >= 713`: `1,781` bài `cav/lics/kr/lpnmr`, tỷ lệ `59.40%`, khớp hoàn toàn với phân bố hội nghị của Test).
-2. **Làm giàu Học thuật Công khai Đối xứng (`scholarly_enrichment.parquet`, 3,090 bài):** Truy xuất đối xứng hoàn toàn bằng siêu dữ liệu công khai (không sử dụng nhãn) từ **OpenAlex**, **Semantic Scholar**, **CrossRef**, **arXiv** và **DBLP** (truy xuất ngày `2026-11-22`), nâng tỷ lệ có Abstract/TL;DR lên **`93.26%`** trên `train_ge713` (`95.20%` bài thực) và **`95.13%`** trên `test` (`96.38%` bài thực), tỷ lệ có danh sách tài liệu tham khảo đạt **`92.59%` vs. `93.96%`**, và khôi phục tác giả đạt **`97.70%` vs. `98.83%`** — vượt qua Cổng Đối xứng (`|Δ| Abs/TLDR = 1.87% <= 3.0%`).
-3. **Kiến trúc 9 Trụ cột Đặc trưng Không Rò rỉ (`682` cột dày + `119,083` cột thưa đa trường):** Kết hợp 3 bộ mã hóa khoa học phi-LLM cục bộ (`allenai/specter2_base`, `BAAI/bge-large-en-v1.5`, `allenai/scibert_scivocab_uncased`, $\le 335\text{M}$ tham số) cùng đồ thị trích dẫn (Pillar 7), khai phá tóm tắt (Pillar 8), embedding consensus (Pillar 9) và 6 trụ cột gốc trong bộ nhớ đệm lồng nhau 2 lớp **Zero-Leakage Nested OOF Cache** (`355` cột rút gọn `view_compact_dense` và `682` cột đầy đủ `view_all_dense`).
-4. **Tích hợp đầy đủ 4 Nhóm Phương pháp CO3029 & 8 Họ Mô hình (`20` Mô hình):** Kết hợp thực chất **Classification**, **Regression & Learning-to-Rank**, **Clustering** (`SphericalKMeans`/SVD/NMF/LDA), **Frequent Itemsets & Class Association Rules** (`FP-Growth` trên từ khóa + OpenAlex Topics + Cited Works) cùng **4-Layer Graph Label Propagation**, **Fine-Tuned SciBERT CORAL** (chỉ mở khóa 4 tầng cuối, bfloat16) và bộ ba họ GBDT/Bagging/Linear.
-5. **Tiến trình Hiệu năng Tích lũy (Sessions 1 $\to$ 2 $\to$ 3 $\to$ 4) dưới Kiểm chứng Không Rò rỉ (`id >= 713`):**
-   - **Kaggle Public Baseline:** `0.60953` | **Prior Best Baseline (`submission_064833_baseline.csv`):** `0.64833` (trên 1 phân hoạch đơn Public, tồn tại các lỗi cấu trúc được phân tích ở Mục 6.5).
-   - **Session 1 Dense Baseline (`268` cols):** L1 `0.6139 ± 0.0195` (`AUC = 0.8098`, `Spearman rho = 0.6155`, `Cal LL = 1.2319`), L2 Author-GroupKFold `0.5952`.
-   - **Session 2 (7 Họ, 14 mô hình, chưa có enrichment):** Nested Primary `0.6201 ± 0.0191` (`AUC = 0.8108`, `Cal LL = 1.1939`), L2 `0.6078`, Hedge `0.6164` (Kaggle Hedge archive `0.63457`).
-   - **Session 3 Gate 3 (9 Trụ cột, Reference Blend):** Nested Primary `0.6196` (`AUC = 0.8161`, `Cal LL = 1.1803`), L2 `0.6154`.
-   - **Session 4 Final (`8` Họ, `20` mô hình, Round 2 `top_180` được chấp nhận, `meta_hybrid_50_50`):**
-     - **Nested Meta-CV Primary (`override_decoupled`):** **`0.62300 ± 0.01948`** (`P10 = 0.59743`, `Q = 0.51776`, `R = 0.78321`, `kept = 59.05%`, **`AUC = 0.81703`**, **`Spearman rho = 0.63185`**, **`Cal LL = 1.17118`**).
-     - **Nested Meta-CV Hedge (`prob_derived`):** **`0.62182 ± 0.01956`** (`P10 = 0.59603`, `Q = 0.52433`, `R = 0.76521`, `kept = 57.32%`, `AUC = 0.81649`, `rho = 0.63361`).
-     - **Full-Fit Primary / Hedge:** **`0.62424`** (`AUC = 0.82057`, `Cal LL = 1.15751`) / **`0.62474`** (`AUC = 0.82017`, `rho = 0.63847`).
-     - **Layer 2 Author-GroupKFold (`0%` chồng lặp tác giả đầu/cuối):** Primary **`0.61775`** (`AUC = 0.80904`, `rho = 0.61977`, tăng **`+0.02255`** so với Session 1 và **`+0.00995`** so với Session 2!), Hedge **`0.61545`** (`AUC = 0.80908`).
-     - **Oracle Ceiling (`id >= 713`):** Keep-All `0.5804` | Cut (`y > 1`) `0.7550`.
+1. **Giải mã Dữ liệu & Kiểm toán Forensic (`id = 713`):** Giải mã tệp `data/raw/Test.csv` bị bọc định dạng RTF trong bộ nhớ (`596` dòng); phát hiện ranh giới chuyển dịch phân vùng tại `id = 713` (`id < 713`: `713` bài `iclp/kr`, tỷ lệ đáng đọc `74.75%`; `id >= 713`: `1,781` bài `cav/lics/kr/lpnmr`, tỷ lệ `59.40%`, khớp phân bố hội nghị của Test); cô lập `16/596` tiêu đề phi-bài-báo (`non_paper_header`, ép `priority = 0.0`) và xử lý chính xác các ca bẫy như `ID 1372` (`lpnmr`, `2.9866`) và `ID 1626` (`cav_main`, `9.1924`).
+2. **Làm giàu Học thuật Công khai Đối xứng v2 & v3 (`3,090` bài, `<= 1.50pp` Parity):**
+   - **v2 (`scholarly_enrichment.parquet`):** Truy xuất đối xứng từ **OpenAlex**, **Semantic Scholar**, **CrossRef** và **arXiv**, đưa độ phủ `Abstract / TL;DR` lên `93.43%` (`train_ge713`) vs. `95.30%` (`test`), `|Δ| = 1.87% <= 3.0%`.
+   - **v3 (`deep_scholarly_v3.parquet` + `author_profiles.parquet`):** Bổ sung 3 nguồn tín hiệu phi-nhãn: **Source A** (trích dẫn 2 chiều *cited* & *citing venues*: `88.94% vs. 90.44%`, `89.22% vs. 88.59%`), **Source B** (hồ sơ sự nghiệp tác giả từ OpenAlex Authors: `97.36% vs. 98.83%`, biến `author_ai_minus_theory_share` đạt **univariate `AUC = 0.6278`**), và **Source C** (trích đoạn mở đầu từ **1,309 arXiv + 747 OpenAlex OA + 38 S2 OA PDFs**: `66.98% vs. 67.95%`). Tất cả vượt Cổng Đối xứng `<= 4.0%` (`Max |Δ| = 1.50pp`).
+3. **Tích hợp Thực chất Đầy đủ 4 Trụ cột CO3029:**
+   - **Classification:** Phân rã nhị phân có thứ tự 4 ngưỡng (`Ordinal 4-Threshold`), phân loại 5 lớp (`Softmax`), và tinh chỉnh toàn phần 5 bộ mã hóa phi-LLM với LLRD (`ft_bge_large_v3` đạt đơn lẻ **`L1 = 0.61992`**, **`AUC = 0.80983`**, **`lics_main = 0.73680`**).
+   - **Regression & Cross-Venue `298`-Batch Learning-to-Rank:** `Ridge`, `lgbm_v4_hurdle_full2494` (`0.65` Huber + `0.35` LambdaRank nhóm `298`), `xgb_v2_ordinal`, và **`HarmonicDCGNet v4`** tối ưu trực tiếp surrogate khả vi của $\text{HarmonicDCG@298}$ trên batch `298` phân tầng (`L2 = 0.61455`).
+   - **Clustering:** **Spherical K-Means** (`K=12` tiêu đề, `K=10` tóm tắt), **Multi-Prototype Clustering (`K=5` cho `L5` và `L1`)** trên không gian dual-view (`specter2`, `bge_large`, `e5_large_v2`), cộng phân cụm thành phần liên thông đồ thị tác giả.
+   - **Frequent Itemsets & Association Rules (`FP-Growth` CARs):** Khai phá luật kết hợp bằng `mlxtend.fpgrowth` cô lập nội fold, nâng cấp ở Session 8 với **`AUTHOR_AREA=`** và **`CITING_VENUE_GROUP=`** (`car_cols`, 7 đặc trưng).
+4. **Hành trình 8 Phiên & Kết quả Cuối cùng (Zero-Leakage + Prior-Shift Guard):**
+   - **Historical Kaggle Public LB Milestones:** `0.60953` Baseline $\to$ `S2 0.63457` $\to$ `S4 0.64702` $\to$ `S6 0.65023` (lưu ý điểm Kaggle S8 chưa được nộp chấm nên tuyệt đối không bịa đặt trên bảng Public LB).
+   - **Local Strict Nested CV (`1,000` phân hoạch `298`, `calibration_source = "nested_oof_raw"`):** `S1 0.61390` $\to$ `S2 0.62010` $\to$ `S3 0.61958` $\to$ `S4 0.62300` $\to$ `S5 0.62333` $\to$ `S6 0.62425` $\to$ `S7 Best Encoder 0.61992` $\to$ **`S8 Nested Primary = 0.62660 ± 0.01938`** (`P10 = 0.60142`, `Q = 0.53301`, `R = 0.76129`, **`AUC = 0.82538`**, **`lics_main = 0.75114`**, **`Cal LL = 1.15594`**) và **`Layer 2 Author-GroupKFold = 0.62362`** (`AUC = 0.82167`), trong khi `venue_specialist_routed_v4` đẩy **`cav_main = 0.79618`** và `lgbm_v4_residual_bc` đạt **`L2 = 0.62528`**.
+   - **S8 Primary (`submissions/submission.csv`) & S8 Hedge (`submissions/submission_hedge.csv`):** Đạt chuẩn toàn bộ **Anti-Drift Gate**: Primary giữ **`59.40%`** (`354/596`, `lics=41.71%`, `lpnmr=97.30% < 97.5%`), Hedge giữ **`57.89%`** (`345/596`, thấp hơn Primary `1.51pp`, `L1 = 0.62493 ± 0.01965`, `L2 = 0.62238`, `cav_main = 0.78328`, `Spearman = 0.65792`).
 
 ---
 
-## 2. Định nghĩa Bài toán & Hiểu biết Miền Nghiên cứu
+## 2. Định nghĩa Bài toán, Chủ thể & Độ đo `HarmonicDCG@298`
 
-### 2.1 Chủ thể sử dụng & Nhu cầu thực tế
+### 2.1 Chủ thể sử dụng & Ngữ nghĩa Nhãn
 
-Chủ thể (stakeholder) của hệ thống là **một nhà nghiên cứu cá nhân** làm việc trong các lĩnh vực Logic Lập trình, Biểu diễn Tri thức, Suy diễn Tập trả lời (ASP), Kiểm chứng Hình thức (Formal Verification / Model Checking) và Logic trong Khoa học Máy tính — phản ánh qua 5 hội nghị cốt lõi trong tập dữ liệu: **ICLP**, **KR**, **LPNMR**, **CAV**, và **LICS**.
+Chủ thể (stakeholder) của hệ thống là **một nhà nghiên cứu cá nhân** làm việc trong giao thoa của Logic Lập trình, Biểu diễn Tri thức, Suy diễn Tập trả lời (ASP), Kiểm chứng Hình thức (Model Checking / Formal Verification) và Logic trong Khoa học Máy tính — phản ánh qua 5 hội nghị: **ICLP**, **KR**, **LPNMR**, **CAV**, và **LICS**.
 
-Nhãn `Label` trong tập huấn luyện (`1..5`) biểu diễn **mức độ ưu tiên đọc cá nhân hóa**, không phải đánh giá chất lượng học thuật phổ quát:
-- `Label = 1`: **Không muốn đọc** (cần lọc bỏ khỏi danh sách đọc với `priority = 0.0`).
-- `Label = 2..5`: **Đáng đọc (worthwhile)** với mức độ quan tâm tăng dần (`5` là ưu tiên cao nhất).
+Nhãn `Label` (`1..5`) phản ánh mức độ ưu tiên đọc cá nhân:
+- `Label = 1`: Không muốn đọc $\implies$ cần gán `priority = 0.0` để loại khỏi danh sách đọc.
+- `Label = 2..5`: Đáng đọc (`worthwhile`, $y > 1$) với độ hữu ích tăng tuyến tính từ `0.25` đến `1.00`.
 
-Đầu vào gốc cho mỗi bài báo gồm siêu dữ liệu thư mục: `id`, `title`, `venue`, `year`, `authors`, `doi` (được bổ sung hợp lệ từ API học thuật công khai ở Session 3). Đầu ra bắt buộc là tệp CSV `id,priority` cho đủ **596** bài kiểm tra với `priority` hữu hạn, không âm (`>= 0`).
+### 2.2 Độ đo `HarmonicDCG@298` & Hệ quả Thiết kế
 
-### 2.2 Phân tích Độ đo Đánh giá & Hệ quả Thực tiễn
+Tập kiểm tra `596` bài được chia ẩn thành **298 bài Public** và **298 bài Private**, chấm độc lập trên từng phân hoạch $N = 298$:
 
-Tập kiểm tra 596 bài được chia ẩn thành **298 bài Public** và **298 bài Private**, chấm độc lập trên từng phân hoạch `N = 298`:
-
-1. Loại bỏ toàn bộ các bài có `priority = 0`.
-2. Sắp xếp các bài còn lại theo `priority` giảm dần; nếu hòa điểm, phá hòa theo **`str(id)` tăng dần theo thứ tự từ điển**.
-3. Với bài ở vị trí xếp hạng $r \in \{1, \dots, m\}$, định nghĩa độ hữu ích chuẩn hóa và trọng số vị trí:
+1. Loại bỏ toàn bộ bài có `priority = 0`.
+2. Sắp xếp các bài còn lại theo `priority` giảm dần; hòa điểm phá theo **`str(id)` tăng dần theo thứ tự từ điển**.
+3. Với bài ở hạng $r \in \{1, \dots, m\}$, định nghĩa độ hữu ích chuẩn hóa và trọng số suy giảm vị trí:
    $$g_r = \frac{y_r - 1}{4} \in \{0, 0.25, 0.50, 0.75, 1.0\}, \qquad w_r = \frac{1}{\log_2(r + 1)}$$
-4. **Relevance ($Q$)** và **Coverage ($R$)** được kết hợp bằng **Trung bình Điều hòa (Harmonic Mean)**:
+4. **Relevance ($Q$)**, **Coverage ($R$)** và **$\text{Score}$** tổng hợp:
    $$Q = \frac{\sum_{r=1}^{m} w_r g_r}{\sum_{r=1}^{m} w_r}, \qquad R = \frac{\sum_{r=1}^{m} \mathbb{I}(y_r > 1)}{\sum_{i=1}^{N} \mathbb{I}(y_i > 1)}, \qquad \text{Score} = \frac{2QR}{Q + R}$$
 
-**Hai hệ quả toán học chi phối thiết kế hệ thống:**
-- **Phạt kép với Dương tính giả (`y = 1` lọt vào danh sách):** Bài `Label = 1` đóng góp $g_r = 0$ vào tử số của $Q$ nhưng vẫn cộng $w_r$ vào mẫu số, làm loãng $Q$ mà không tăng $R$. Trên `id >= 713`, **Oracle Keep-All** chỉ đạt `0.5804` (`Q = 0.4090, R = 1.0000`), trong khi **Oracle Cut (`y > 1`)** đạt **`0.7550`** (`Q = 0.6066, R = 1.0000`, giữ `59.42%`) — **chênh lệch `+0.1746` điểm**.
-- **Độ dốc chậm của trọng số vị trí $w_r = 1/\log_2(r+1)$:** Tại $r=1$ có $w_1 = 1.0$ và tại $r=150$ vẫn có $w_{150} \approx 0.138$. Vì vậy hệ thống phải hiệu chỉnh xác suất chính xác trên toàn bộ dải ~`57%–63%` bài được giữ lại, và tách biệt rõ kênh *lọc đáng đọc* ($p_{\text{worth}} = P(y>1|x)$) khỏi kênh *xếp hạng độ hữu ích kỳ vọng* ($\mu = \mathbb{E}[g(y)|x]$).
+**Ba hệ quả định lượng:**
+- **Phạt kép với Dương tính giả (`y = 1`):** Trên `id >= 713`, **Oracle Keep-All** chỉ đạt `0.58039` (`Q = 0.40904, R = 1.0000`), còn **Oracle Cut (`y > 1`)** đạt **`0.75498`** (`Q = 0.60659, R = 1.0000`, giữ `59.42%`) — khoảng cách **`+0.17460`** đến từ quyết định cắt ngưỡng đúng.
+- **Độ dốc chậm của $w_r = 1/\log_2(r+1)$:** Thứ hạng ở giữa danh sách ($r \approx 100..180$) vẫn góp phần lớn vào $Q$, đòi hỏi tối ưu xếp hạng liên hội nghị theo batch `298` và hiệu chỉnh xác suất/gain chặt chẽ.
+- **Quy tắc Bayes tối ưu & Điều chỉnh Trôi Tiên nghiệm (`delta`):** Bài $i$ chỉ nên được giữ khi $p_{\text{worth},i}$ (đã hiệu chỉnh trôi $\Delta$) và $\mu_i$ vượt ngưỡng biên động $(Q, R)$ điều chỉnh bởi $(\kappa, \gamma)$.
 
 ---
 
-## 3. Phân tích Dữ liệu Khám phá (EDA), Làm sạch & Làm giàu Đối xứng
+## 3. Hành trình 8 Phiên: Từ Forensic Thô đến Hệ thống Hoàn chỉnh
 
-### 3.1 Làm sạch Dữ liệu & Bằng chứng Forensic
+### 3.1 Kiểm toán Dữ liệu & Forensic (`Sessions 1–2`)
 
 | Vấn đề Dữ liệu Phát hiện | Bằng chứng Định lượng (Train / Test) | Biện pháp Xử lý & Kiểm chứng |
 |---|---|---|
-| **Tệp `Test.csv` bị bọc RTF** | Dòng đầu `data/raw/Test.csv` là `{\rtf1\ansi\ansicpg1252...` kèm chuỗi thoát `\'hh` và `\uN`. | Giải mã trong bộ nhớ qua `decode_rtf_csv_bytes` (`src/utils/io_cleaner.py`), bảo toàn 596 dòng & khớp 100% ID với `Submission.csv`. Không chỉnh sửa file thô. |
-| **Chuyển dịch phân vùng tại `id = 713`** | `id < 713` (713 bài): chỉ có `iclp` (456), `kr` (257); `P(y>1) = 74.75%`. `id >= 713` (1,781 bài): `cav` (657), `lics` (604), `kr` (404), `lpnmr` (116); `P(y>1) = 59.40%`. | Test (596 bài) gồm `cav` (221), `lics` (187), `kr` (151), `lpnmr` (37) — **khớp hoàn toàn chế độ `id >= 713`**. Chỉ đánh giá CV trên `id >= 713`; đưa `id < 713` vào train với trọng số $w_{<713} = 0.75$. |
-| **Tiêu đề phi-bài-báo (`is_non_paper_header`)** | *Proceedings of...*, *Front Matter*, *Preface*, *Table of Contents*, *Introduction.*, *Krypto-Tag*: **73/73 bài Train có `Label = 1` (100%)** (`53` ở `id >= 713`). | Phát hiện **16/596 bài Test** thuộc nhóm này bằng biểu thức chính quy xác định và cưỡng bức `priority = 0.0` trước tối ưu tập chọn. |
-| **Thiếu tác giả (`is_author_missing`)** | `192` bài Train (`124` ở `id >= 713`) và `41` bài Test thiếu `authors`. Trên `id >= 713`, `P(y>1)` giảm từ **`60.65%`** xuống **`42.74%`**. | Ghi nhận cờ `is_author_missing` trước khi điền khuyết, đồng thời khôi phục `97.70%` / `98.83%` tác giả từ API học thuật công khai để nối lại đồ thị đồng tác giả. |
-| **URL CEUR bị hỏng dùng chung** | `https://ceur-ws.org/Vol-3799/abstract2GDE24.pdf` lặp ở **25 bài Train** và **2 bài Test** khác nhau. | Gắn cờ `is_corrupted_ceur_url` và xóa URL khỏi `clean_doi` để không gom nhầm vào cùng `dup_group`. |
-| **Bẫy phân loại `cavs` vs `cav_main`** | `ID 1626` (*"The Vehicle Tutorial: Neural Network Verification with Vehicle"*) chứa từ khóa `Vehicle` nhưng thuộc `cav_main`. | Hàm `parse_doi_forensics` kiểm tra kết hợp tiền tố DOI và ngữ cảnh hội nghị, giữ `is_cavs = 0.0` (kiểm thử trong `tests/test_cleaning_and_forensics.py`). |
+| **Tệp `Test.csv` bị bọc RTF** | Dòng đầu `data/raw/Test.csv` là `{\rtf1\ansi\ansicpg1252...` kèm chuỗi thoát `\'hh` và `\uN`. | Giải mã trong bộ nhớ qua `decode_rtf_csv_bytes`, bảo toàn `596` dòng & khớp `100%` ID với `Submission.csv`. Dữ liệu thô trong `data/raw/` bất biến. |
+| **Chuyển dịch phân vùng tại `id = 713`** | `id < 713` (`713` bài): `iclp` (`456`), `kr` (`257`), `P(y>1) = 74.75%`. `id >= 713` (`1,781` bài): `cav` (`657`), `lics` (`604`), `kr` (`404`), `lpnmr` (`116`), `P(y>1) = 59.40%`. | Test (`596` bài) gồm `cav` (`221`), `lics` (`187`), `kr` (`151`), `lpnmr` (`37`) — khớp `id >= 713`. Mọi đánh giá CV tính trên `id >= 713`; `id < 713` tham gia train với `w_lt713 = 0.75`. |
+| **Tiêu đề phi-bài-báo (`is_non_paper_header`)** | *Proceedings of...*, *Front Matter*, *Preface*, *Table of Contents*, *Introduction.*, *Krypto-Tag*: **73/73 bài Train có `Label = 1` (100%)** (`53` ở `id >= 713`). | Cô lập **16/596 bài Test** bằng luật xác định và ép `priority = 0.0` trước khi ghi file nộp. |
+| **Thiếu tác giả (`is_author_missing`)** | `192` bài Train (`124` ở `id >= 713`) và `41` bài Test thiếu `authors`. Trên `id >= 713`, `P(y>1)` giảm từ `60.65%` xuống `42.74%`. | Giữ cờ `is_author_missing` đồng thời khôi phục tên tác giả đối xứng (`97.70%` / `98.83%`). |
+| **Bẫy CEUR & Baseline cũ** | URL CEUR `abstract2GDE24.pdf` lặp ở `25` Train / `2` Test; `ID 1626` (*Vehicle Tutorial*) thuộc `cav_main`; `ID 1372` (`lpnmr`) bị baseline `064833` loại nhầm. | Gắn cờ `is_corrupted_ceur_url`, tách `parse_doi_forensics`, bảo toàn `ID 1372 > 0` (`2.9866`) và `ID 1626 > 0` (`9.1924`). |
 
-### 3.2 Làm giàu Học thuật Công khai Đối xứng (`Rules.txt` Mục 7)
+### 3.2 Làm giàu Học thuật v2 (`Session 3`) & Deep Enrichment v3 (`Session 7`)
 
-Để khắc phục trần thông tin khi chỉ nhìn tiêu đề ngắn (đặc biệt trên `lics` và `cav`), Session 3 thực hiện truy xuất đối xứng bằng kịch bản xác định (ngày `2026-11-22T05:38:17Z`) cho toàn bộ **3,090 bài (2,494 Train + 596 Test)** chỉ dựa trên DOI/tiêu đề công khai (tuyệt đối không chạm nhãn), kết hợp từ:
-- **Semantic Scholar Academic Graph API** (`1,886` abstract + `419` TL;DR-only),
-- **OpenAlex Works API** (`575` abstract bổ sung, đồng thời cung cấp chủ đề `topics_json`, tổ chức `institutions_json`, tài liệu tham khảo `canonical_refs_json`, và tác giả khôi phục `recovered_authors_json`),
-- **CrossRef API** (`2` abstract bổ sung), **arXiv API** (`6` truy vấn), và **DBLP** (`1` truy vấn).
+Sau **v2** (`scholarly_enrichment.parquet`, `3,090` dòng, `93.43%` vs. `95.30%` `Abstract/TLDR`, `|Δ| = 1.87%`), Session 7 xây dựng **Deep Enrichment v3** (`data/external/deep_scholarly_v3.parquet`, `44` cột; `data/external/author_profiles.parquet`) hoàn toàn không chạm nhãn, khai thác 3 nguồn tín hiệu mới:
 
-| Phân tập | Số dòng | Bài thực | Có Abstract | Có TL;DR | Có Abs/TLDR | Bài thực Abs/TLDR | Có Tài liệu TK (`Refs`) | Khôi phục Tác giả |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Tổng (`train+test`)** | `3,090` | `3,001` | `79.71%` | `73.75%` | `93.27%` | `95.13%` | `88.48%` | `97.77%` |
-| **Train (`id >= 713`)** | `1,781` | `1,728` | `82.03%` | `72.26%` | `93.26%` | `95.20%` | `92.59%` | `97.70%` |
-| **Test (`596`)** | `596` | `580` | `81.88%` | `74.83%` | `95.13%` | `96.38%` | `93.96%` | `98.83%` |
+| Nguồn v3 | Tín hiệu Khai thác | Train (`id >= 713`) | Train (`id < 713`) | Test (`596`) | `|Δ|` (`<= 4.0%`) | Univariate AUC (`id>=713`) |
+|---|---|---:|---:|---:|---:|---|
+| **Source A1** | `has_cited_venues` (OpenAlex `referenced_works`) | `88.94%` | `71.95%` | `90.44%` | `1.50pp` (**PASS**) | `cited_ai_ml_venue_ratio = 0.6266` |
+| **Source A2** | `has_citing_venues` (OpenAlex `cites:` + S2) | `89.22%` | `60.59%` | `88.59%` | `0.63pp` (**PASS**) | `citing_ai_minus_theory = 0.6058` |
+| **Source B** | `has_author_profile` (OpenAlex Authors career) | `97.36%` | `96.63%` | `98.83%` | `1.47pp` (**PASS**) | `author_ai_minus_theory = 0.6278` |
+| **Source C1** | `has_oa_intro` (`1,309` arXiv + `747` OA + `38` S2 PDF) | `66.98%` | `69.57%` | `67.95%` | `0.97pp` (**PASS**) | `has_oa_intro = 0.5132` (`cav_main 0.5236`) |
+| **Source C2** | `has_abstract_v3` (Abstract bổ sung từ OA/arXiv) | `83.27%` | `73.07%` | `82.89%` | `0.38pp` (**PASS**) | `kr_main has_abstract_v3 = 0.5783` |
 
-- **Kiểm định Cổng Đối xứng (Parity Gate):** `|Train_ge713 - Test| Abs/TLDR = 1.87% <= 3.0%` và `|Train_ge713 - Test| Refs = 1.37%`, không có sai lệch nguồn giữa Train và Test, `0` giá trị null trên cột trọng yếu, và **`0` tự tham chiếu (self-citation leak)**.
+![Kiểm toán đối xứng Source A/B/C và tín hiệu tách nhãn Deep Enrichment v3 trên lics_main và cav_main](figures/fig1_session8_deep_enrichment_v3_signal.png)
 
-![Chuyển dịch phân vùng hội nghị và kiểm toán đối xứng làm giàu dữ liệu](figures/fig1_distribution_shift_and_enrichment_parity.png)
+Như minh họa ở **Hình 1B**, trên `cav_main` và `lics_main`, các bài có `Label = 4..5` mang tỷ lệ trích dẫn AI/ML cao hơn hẳn các bài lý thuyết thuần (`cited_ai_minus_theory_ratio` tăng từ `-0.129` ở `L1` lên `+0.123` ở `L5` trên `cav_main`, và từ `-0.369` lên `-0.266` trên `lics_main`), đồng thời tỷ trọng công bố AI/ML trong sự nghiệp tác giả (`mean_auth_ai_ml_share`) tăng rõ rệt lên `0.155` ở `L5` của `lics_main`.
 
-### 3.3 Phân bố Nhãn & Chênh lệch Tiên nghiệm
+### 3.3 Lộ trình Tiến hóa Kiến trúc Qua 8 Phiên (`S1 -> S8`)
 
-Trên toàn tập Train (`2,494` bài), phân bố nhãn là `{1: 903, 2: 514, 3: 438, 4: 367, 5: 272}` (`63.79%` đáng đọc). Khi tách hai chế độ:
-- `id < 713` (`n = 713`): `{1: 180, 2: 143, 3: 121, 4: 124, 5: 145}` — `Label = 5` chiếm **20.34%**.
-- `id >= 713` (`n = 1,781`): `{1: 723, 2: 371, 3: 317, 4: 243, 5: 127}` — `Label = 1` chiếm **40.60%**, `Label = 5` chỉ còn **7.13%**.
+- **Session 1 (5 Pillars Feature Foundation):** `268` đặc trưng dày + thưa, chuẩn hóa thiết kế kiểm chứng 2 tầng (`L1 = 0.61390`, `L2 = 0.5952`).
+- **Session 2 (7 Classical ML Families):** Kết hợp 7 họ mô hình cổ điển (`Sparse Linear`, `CatBoost`, `LightGBM`, `XGBoost`, `Neural/Kernel`, `Bagging`, `Graph LP`) — Nested `0.62010`, Historical Kaggle Public LB `0.63234` / `0.63457`.
+- **Session 3–4 (Enrichment v2 & 8-Family Pipeline):** Bổ sung `SciBERT`/`SPECTER2`/`BGE`/`E5` embeddings & 20 mô hình 8 họ — `S3 Gate3 = 0.61958`, `S4 Nested = 0.62300`, Historical Kaggle Public LB `0.64299` / `0.64702`.
+- **Session 5 (Full-LLRD Encoders & Stage-1 Blend):** Tinh chỉnh toàn tầng 4 encoders (`ft_bge_large_full` đạt `0.61226`) và Stage-1 Blend `0.62333`.
+- **Session 6 (Stage-2 Neural-to-GBDT & Strictly Nested Calibration):** Cầu nối `220` cột (trên `id >= 713`), `HarmonicDCGNet v3`, `lgbm_v3_residual_boost` và hiệu chỉnh lồng nhau nghiêm ngặt (`S6 Nested Primary = 0.62425`, `L2 = 0.62082`, Historical Kaggle Public LB `0.64975` / `0.65023`).
+- **Session 7 (Deep Enrichment v3, Clean Dual-View & Full-2494 Title-First Encoders v3):** Mở rộng tập train Stage 1 lên trọn vẹn `2,494` bài, đổi prompt đặt `Title:` lên đầu + tên tác giả tự nhiên (`ft_bge_large_v3` đạt `0.61992`, `lics_main = 0.73680`), tinh chỉnh `ft_rag_contrastive_bge_v3` (`L2 = 0.61297`), và khắc phục hoàn toàn rò rỉ in-sample ở `dual_view_clean` (`24` cột).
+- **Session 8 (Full-2494 Stage-2 Bridge v4, Venue Specialists & Prior-Shift Guard):** Xây dựng cầu nối Stage 2 `210` cột trên toàn bộ `2,494` bài (`2,138` dòng/fold L1, `1,995` dòng/fold L2, `0%` chồng lặp nhóm/tác giả), huấn luyện 7 mô hình WP1 (`lgbm_v4`, `xgb_v4`, `catboost_v4`) và 5 mô hình WP2 (`venue_specialist_routed_v4`, `harmonic_dcg_net_v4`, `graph_lp_v4_6layer`, `sparse_v4`), chọn lọc hồ `top_pruned_cross_family` (`12` mô hình) + `l2_logit_stacker` + Bộ bảo vệ Trôi Tiên nghiệm `(venue, year)`, nâng kết quả lên **`0.62660`** (`L2 = 0.62362`).
 
----
-
-## 4. Tri thức Miền & Phát hiện Dữ liệu (Quan sát vs. Giả định)
-
-| Chủ đề | Quan sát Thực chứng (Observation) | Giả định Thiết kế (Assumption) | Kiểm chứng & Hệ quả Trong Hệ thống |
-|---|---|---|---|
-| **Chuyển dịch `id = 713`** | `id < 713` chỉ có `iclp/kr` (`74.75%` worth); `id >= 713` và `Test` cùng chứa `cav/lics/kr/lpnmr` (`59.40%` worth). | `Test` lấy mẫu từ cùng phân phối với `id >= 713`; dữ liệu `id < 713` vẫn cung cấp thông tin ngữ nghĩa bổ trợ ở trọng số thấp. | Mọi điểm CV chỉ tính trên `id >= 713`; kiểm chứng cặp `(w_lt713, dup_weight)` ở **Round 1** xác nhận `(0.75, 0.5)` tối ưu nhất (`(0.75, 1.0)` làm `L2` giảm `-0.00231` nên bị từ chối). |
-| **Khôi phục tác giả & `auth_missing`** | `is_author_missing=1` trên `id >= 713` có tỷ lệ worth thấp hơn (`42.74% < 60.65%`), nhưng API khôi phục được tên tác giả cho `97.70%` Train và `98.83%` Test. | Cờ `is_author_missing` phản ánh lỗi biên mục nguồn/chủ đề hẹp, còn tên tác giả khôi phục giúp nối đồ thị đồng tác giả cho các bài khuyết. | Giữ `is_author_missing` làm đặc trưng gốc đồng thời dùng `recovered_authors` trong đồ thị đồng tác giả (`98.68%/99.33%`) và mô hình cây. |
-| **Tóm tắt & Tài liệu tham khảo** | Bổ sung `abstract_text` giúp mô hình tuyến tính và LightGBM tăng vọt từ `0.6126/0.6147` lên `0.6151/0.6179` (`AUC` tăng `+0.0024`–`+0.0036`); bộ nhớ rút gọn `355` cột (`07_compact`) đạt `L2 = 0.6127`. | Khi có tóm tắt + trích dẫn, các mô hình tuyến tính dày và GBDT có thể phân biệt chính xác bài lý thuyết `lics/cav` ngắn tiêu đề. | Đưa thêm 3 mô hình `dense_v2_ord_*` và tối ưu tập đặc trưng `top_180` ở **Round 2**, giúp Nested L1 nhảy lên **`0.62300`** (`AUC = 0.81703`, `L2 = 0.61775`). |
-| **Bất đồng pha ở bộ nhớ `682` cột** | Đưa trực tiếp toàn bộ `682` cột vào `LogReg` hoặc `XGB/LGBM` gây cộng tuyến nhẹ ở một số mô hình (`L1 = 0.6187` vs. `top_180` / `compact`). | Giảm chiều cục bộ theo từng fold (Gain selection hoặc L2 mạnh `C=0.005–0.015`) giúp giữ tín hiệu mượt mà không quá khớp. | Kiểm chứng trực tiếp trong **Round 2**: `top_180` trên `lgbm_v2_ordinal` và `xgb_v2_multiclass` đạt `dL1 = +0.00072, dP10 = +0.00068, dL2 = +0.00034` (**ACCEPTED**). |
-| **Sai sót của Baseline `0.64833` & `0.63457`** | `0.64833` loại nhầm `ID 1372` (`lpnmr`), gán priority cao cho `auth_missing=1` (`2.8304 > 2.5316`), và tạo đuôi bước `0.0864`; Session 2 Hedge (`0.63457`) bỏ sót nhiều bài ngắn `lics/cav` chưa có abstract. | Kết hợp biểu diễn đa góc nhìn (Semantic + Biblio + Dense + Multimodal GBDT) với hiệu chỉnh nhiệt độ Platt+Affine sẽ sửa cả hai nhóm lỗi một cách tự nhiên không cần gán cứng. | Xác thực định lượng trên Test `596`: `ID 1372` được khôi phục (`3.3762`), `60` bài `lics/cav` được giải cứu so với `063457`/`064833`, `lpnmr` giữ tự nhiên `36/37 (97.30% < 100%)`. |
+![Tiến trình hiệu năng 8 phiên từ Session 1 đến Session 8: Local Nested CV vs Historical Kaggle Public LB và Oracle Ceiling](figures/fig2_session8_eight_session_progression.png)
 
 ---
 
-## 5. Thiết kế Giải pháp & Cài đặt
+## 4. Tích hợp Đầy đủ 4 Nhóm Phương pháp Trọng tâm CO3029
 
-### 5.1 Tích hợp Thực chất 4 Nhóm Phương pháp Trọng tâm CO3029
+Hệ thống Session 8 tích hợp thực chất cả 4 nhóm phương pháp cốt lõi của môn **CO3029 — Khai phá Dữ liệu** ngay trong chuỗi sinh đặc trưng không rò rỉ và các họ mô hình cơ sở:
 
-Hệ thống khai thác trực tiếp cả **4 nhóm phương pháp** trong chương trình CO3029 như nền tảng tính điểm ưu tiên:
-
-1. **Classification (Phân loại có thứ tự & đa lớp):**
-   - Áp dụng đồng thời hai công thức: (i) **4-threshold Ordinal Binary Decomposition** ($P(y>1..4)$ kết hợp tích lũy đơn điệu `np.minimum.accumulate`) trong `lgbm_v2_ordinal`, `xgb_v2_ordinal`, `catboost_v2_ordinal`, `dense_v2_ord_*`, `sparse_v2_ordinal_logreg`, `sparse_v2_calibrated_svc`, `emb_ordinal_logreg_ridge`, `emb_rbf_svm_ordinal`, `extratrees_v2_ordinal`, cùng **CORAL Ordinal Loss** trong `ft_scibert_coral` và `emb_coral_mlp`; và (ii) **5-class Softmax** trong `catboost_v2_multiclass`, `xgb_v2_multiclass`, `rf_v2_multiclass`.
-2. **Regression & Learning-to-Rank (Hồi quy & Xếp hạng):**
-   - `Ridge` hồi quy trực tiếp độ hữu ích $g(y) = (y-1)/4$ trong `sparse_v2_ridge_nbsvm` và `emb_ordinal_logreg_ridge`.
-   - `lgbm_v2_hurdle` kết hợp phân loại $p_{\text{worth}}$ với **Huber Regressor** (`0.65`) + **LGBMRanker (`lambdarank`)** (`0.35`) nhóm theo `(venue, year)` trên $y \ge 2$ và hiệu chỉnh Isotonic trên `inner_val`.
-   - `xgb_v2_rank_ndcg` tối ưu trực tiếp **`XGBRanker(objective="rank:ndcg")`** nhóm theo `(venue, year)` trên mức liên quan `y - 1`, hiệu chỉnh kênh $\mu$ qua Isotonic Regression và xác suất 5 lớp qua Logistic 4 ngưỡng nội bộ.
-3. **Clustering & Giảm chiều Ngữ nghĩa (Clustering / Latent Topic Structure):**
-   - Trong `src/features/text_mining.py`, `abstract_mining.py`, và `scientific_embeddings.py`: áp dụng **Spherical K-Means ($K=12$)** trên TF-IDF tiêu đề (`cosine silhouette = 0.1507`), **Spherical K-Means ($K=10$)** trên tóm tắt + chủ đề, **Spherical K-Means ($K=12$)** trên 3 không gian embedding khoa học, cùng **TruncatedSVD**, **NMF**, **LDA** để tạo đặc trưng khoảng cách tới tâm cụm nghiên cứu và cụm chủ đề tiềm ẩn.
-4. **Frequent Itemsets & Association Rules (`FP-Growth` CARs):**
-   - Trong `src/features/itemset_rules.py`, sử dụng `mlxtend.frequent_patterns.fpgrowth` và `association_rules` (`min_support = 0.008`, `min_lift = 1.4`, `max_len = 3`) **chạy hoàn toàn bên trong từng fold huấn luyện** trên các giao dịch kết hợp thuộc tính gốc (`VENUE`, `SUBVENUE`, `DOI_PREFIX`, `AUTH_MISS`, `top-80 TERM`) với **60 `TOPIC=`** từ OpenAlex và **80 `REF=`** từ tài liệu tham khảo chuẩn hóa (`181` mục ứng viên), tổng hợp thành 7 đặc trưng xác suất/confidence/lift lớp High ($y \ge 4$) và Low ($y = 1$) không rò rỉ nhãn (`car_net_score` đạt `AUC = 0.6966` đơn lẻ).
-
-### 5.2 Kiến trúc 9 Trụ cột, Encoder Khoa học Phi-LLM & Kiểm toán Tuân thủ (`Rules.txt`)
-
-- **3 Bộ mã hóa khoa học cục bộ (Pretrained Non-LLM Scientific Encoders, $\le 335\text{M}$ tham số):**
-  1. `allenai/specter2_base` (`768`-d, `[CLS]` pooling, `53.74s` GPU, `819.2 MB` VRAM)
-  2. `BAAI/bge-large-en-v1.5` (`1024`-d, `[CLS]` pooling, `123.87s` GPU, `1,434.0 MB` VRAM)
-  3. `allenai/scibert_scivocab_uncased` (`768`-d, mean pooling, `47.94s` GPU, `819.3 MB` VRAM)
-  Toàn bộ vector embedding được chuẩn hóa $L_2$ (`[0.9999999, 1.0000001]`) và lưu cache tại `artifacts/session3/embeddings/*.npz`, hỗ trợ nạp lại offline trên CPU laptop (`HF_HUB_OFFLINE=1` + `force_cpu=True` trong `5.36s`) không cần mạng hay GPU.
-- **Công bố Minh bạch Transductive & Kiểm toán Tuân thủ:** Không dùng bất kỳ mô hình sinh ngôn ngữ (Generative LLM) hay API chấm điểm nào (`openai`, `anthropic`, `google.genai`, `litellm`, `ollama` = `0` kết quả grep); không gán cứng ID Public LB. Các biến không nhãn dùng chung trên toàn bộ 3,090 bản ghi gồm: từ điển TF-IDF/BM25/SVD/NMF/LDA/SphericalKMeans, khoảng cách ID trong `(venue, year)`, đồ thị đồng tác giả/tổ chức/trích dẫn không nhãn, và 4 lớp ma trận chuyển trong `graph_lp_v2_4layer` (chỉ kẹp nhãn `sp.train_idx` trong mỗi fold).
-
-### 5.3 Kiến trúc 8 Họ Mô hình (20 Mô hình) & Hợp nhất `meta_hybrid_50_50`
-
-Session 4 mở rộng từ 7 họ / 14 mô hình (Session 2) lên **8 họ / 20 mô hình** đa góc nhìn trên `nested_oof_s3_layer{1,2}_w0.75_d0.5.npz`:
-
-1. **Họ 1 — Multi-Field Sparse & Dense Linear (`sparse_linear_v2`, 6 mô hình):** 3 mô hình trên ma trận thưa 10 khối chuẩn hóa $L_2$ (`119,083` cột gồm title/abstract/BM25/refs/topics/authors/meta: `sparse_v2_ordinal_logreg`, `sparse_v2_calibrated_svc`, `sparse_v2_ridge_nbsvm`) + 3 mô hình hồi quy logistic có thứ tự dày chuẩn hóa theo fold (`dense_v2_ord_compact`, `dense_v2_ord_compact_strongL2`, `dense_v2_ord_meta_abs`).
-2. **Họ 2 — Exclusive Embedding Learners (`embedding_learners`, 3 mô hình):** Dùng thuần không gian ngữ nghĩa (`specter2` được **trừ trung bình nội fold `tr_idx`** trước khi chuẩn hóa $L_2$ để phá vỡ nón bất đẳng hướng không gây rò rỉ, ghép `bge_large`, `scibert`, `cit_svd(32)` và one-hot metadata): `emb_ordinal_logreg_ridge`, `emb_rbf_svm_ordinal` (kèm Platt scaling nội fold), `emb_coral_mlp` (Residual CORAL-MLP trên CUDA).
-3. **Họ 3 — Fine-Tuned Scientific Encoder (`finetuned_encoder`, 1 mô hình):** `ft_scibert_coral` (`allenai/scibert_scivocab_uncased`, đóng băng embedding + tầng `0..7`, chỉ tinh chỉnh tầng `8..11` + CORAL 4 ngưỡng + auxiliary MSE gain head trên văn bản cấu trúc `[VENUE]|[SUBVENUE]|[TOPICS]|[TITLE]|[ABSTRACT]`, `bfloat16`, hỗ trợ nạp offline trên laptop CPU).
-4. **Họ 4 — Multimodal CatBoost (`catboost_v2`, 2 mô hình):** Kết hợp trực tiếp 4 cột văn bản (`clean_title`, `clean_authors_recovered`, `tldr_or_abstract_snippet`, `topics_text`) + 5 cột hạng mục + `355` đặc trưng dày `view_compact_dense`: `catboost_v2_ordinal`, `catboost_v2_multiclass`.
-5. **Họ 5 — Conservative LightGBM (`lgbm_v2`, 2 mô hình):** `lgbm_v2_ordinal` (sau Round 2 dùng `top_180` đặc trưng theo fold) và `lgbm_v2_hurdle`.
-6. **Họ 6 — XGBoost + NDCG Ranker (`xgb_v2`, 3 mô hình):** `xgb_v2_ordinal`, `xgb_v2_multiclass` (`top_180` sau Round 2), và `xgb_v2_rank_ndcg`.
-7. **Họ 7 — 4-Layer Semi-Supervised Graph LP (`graph_lp_v2`, 1 mô hình):** `graph_lp_v2_4layer` thuần truyền lan nhãn trên 4 đồ thị không nhãn (`A_cite` bibliographic coupling + trích dẫn trực tiếp, `A_specter` cosine k-NN, `A_coauth` tác giả khôi phục + tổ chức, `A_block` lân cận `(venue, year)`).
-8. **Họ 8 — Pruned Bagging Trees (`bagging_v2`, 2 mô hình):** Loại bỏ các cột đa cộng tuyến `|r| > 0.96` không nhãn: `rf_v2_multiclass`, `extratrees_v2_ordinal`.
-
-**Hợp nhất Hai Tầng & Chiến lược Dual-Slot (`Primary` vs. `Hedge`):**
-- **Tầng 1 (`DirichletSimplexBlender`, `reg_lambda = 0.012`, `mu_loss = "huber_rank"`):** Tối ưu trọng số lồi trên đơn hình cho cả 3 kênh: phân phối 5 lớp ($w_{\text{probs}}$), xác suất đáng đọc ($w_p$), và độ hữu ích kết hợp MSE Huber + Spearman rank ($w_\mu$).
-- **Tầng 2 (`LogitSpaceStacker`):** Chuyển xác suất 5 lớp về log-prob quy tâm, kết hợp $\text{logit}(p_{\text{worth}})$ và $\mu_{\text{gain}}$, giải `LogisticRegression` ($C \in \{5\cdot 10^{-4}, 10^{-3}, 3\cdot 10^{-3}, 0.01\}$) và `Ridge` ($\alpha \in \{100, 300, 1000\}$) bằng 3-fold CV nội bộ.
-- **Meta-Hybrid 50/50 (`meta_hybrid_50_50`):** Tổ hợp 50% Tầng 1 và 50% Tầng 2 được chọn tự động bên trong Nested 5-Fold Meta-CV vì vượt trội cả `l1_simplex` lẫn `l2_logit_stacker` trên cả 3 tiêu chí (`mean_298`, `p10_298`, và `Cal LogLoss`).
-- **Cơ chế Cổng `require_both_mean_and_p10 = True` (`Primary` vs. `Hedge`):** Chọn `override_decoupled` làm **Primary (`submissions/submission.csv`)** khi nó thắng `prob_derived` trên **cả** `mean_298` (`0.62300 > 0.62182`) và `p10_298` (`0.59743 >= 0.59603`), đồng thời giữ `prob_derived` làm **Hedge (`submissions/submission_hedge.csv`)** với $Q$ cao hơn (`0.52433` vs. `0.51776`) và giữ ít hơn (`61.07%` vs. `62.92%` trên Test).
-
-### 5.4 Tái lập Thực nghiệm bằng 1 Câu lệnh
-
-```powershell
-# Đồng bộ môi trường từ uv.lock (bảo toàn PyTorch 2.11.0+cu128)
-uv sync --inexact
-
-# Chạy toàn bộ bộ kiểm thử tự động (Zero-Leakage, Metric, Parity, E2E Submission)
-uv run pytest -v
-
-# Chạy toàn bộ pipeline Session 4 (PC CUDA tự nhận GPU; Laptop dùng --profile laptop)
-uv run python main.py --mode full --profile auto --seed 42
-uv run python main.py --mode full --profile laptop --seed 42
-
-# Tái tạo xác định 100% submission & báo cáo từ model artifacts đã lưu
-uv run python main.py --mode evaluate --profile auto --seed 42
-uv run python main.py --mode report --config configs/session4.yaml --seed 42
-```
+1. **Classification (Phân loại có thứ tự, đa lớp & hiệu chỉnh xác suất):**
+   - **4-Threshold Ordinal Binary Decomposition** ($P(y>1..4)$ kèm ép đơn điệu tích lũy): áp dụng trên `lgbm_v4_ordinal_full2494`, `xgb_v4_ordinal_full2494`, `catboost_v4_ordinal_full2494`, `venue_specialist_routed_v4`, `dense_v2_ord_compact`, và `sparse_v4_ordinal_logreg`.
+   - **5-Class Softmax Classification:** `xgb_v4_multiclass_full2494` (`AUC = 0.80717`, `L2 = 0.62188`) và `catboost_v4_multiclass_full2494` (`lics_main = 0.74115`, `L2 = 0.62072`).
+   - **Multi-Task Ordinal + Gain Fine-Tuning (Full LLRD):** 5 bộ mã hóa v3 trên toàn bộ `2,494` bài (`ft_bge_large_v3`, `ft_rag_contrastive_bge_v3`, `ft_e5_large_v3`, `ft_modernbert_large_long`, `ft_deberta_v3_large_v3_fixed`).
+2. **Regression & Cross-Venue `298`-Batch Learning-to-Rank:**
+   - **Hồi quy độ hữu ích $g(y)=(y-1)/4$:** `Ridge` trong `sparse_v4_ridge_nbsvm` và `dual_view_clean` (`L2 ridge_alpha=20.0`).
+   - **Stratified `298`-Batch LTR (`build_stratified_298_groups`):** 3 hoán vị $\times$ nhóm `298` trộn đều 4 hội nghị, tối ưu trong `lgbm_v4_hurdle_full2494` (`0.65` Huber + `0.35` LambdaRank, `lics_main = 0.73868`, `L2 = 0.62012`) và học phần dư `lgbm_v4_residual_bc` (**`L2 = 0.62528`**).
+   - **Differentiable `HarmonicDCGNet v4` (`harmonic_dcg_net_v4`, 5 seeds `[42..4042]`):** Gated 4-View Residual MLP (`hidden_dim=64`, `dropout=0.40`, `batch_size=298`) kết hợp `0.45 * CE_ord + 0.25 * BCE_worth + 0.30 * L_HarmonicDCG` (`tau_s=0.15`) tối ưu trực tiếp surrogate khả vi của $\text{HarmonicDCG@298}$, đạt **`L1 = 0.61127`**, **`L2 = 0.61455`**, giữ `weight_mu = 0.1190` trong ensemble cuối.
+3. **Clustering (Phân cụm Đa góc nhìn & Thành phần Đồ thị):**
+   - **Spherical K-Means** (`K=12` TF-IDF tiêu đề, `K=10` tóm tắt/chủ đề) cùng TruncatedSVD/NMF/LDA.
+   - **Dual-View Multi-Prototype Clustering (`K=5` cho lớp `L5` và `K=5` cho lớp `L1`)** trong `dual_view_clean` (`24` cột, hoàn toàn cô lập nội fold trên `specter2`, `bge_large`, `e5_large_v2`), tạo tín hiệu khoảng cách nguyên mẫu `L5 - L1`.
+   - **Author-Component Graph Clustering:** Gom cụm tác giả theo thành phần liên thông đồ thị đồng tác giả để xây dựng bộ chia `Layer 2 Author-GroupKFold` (`0%` chồng lặp tác giả).
+4. **Frequent Itemsets & Class Association Rules (`FP-Growth` CARs):**
+   - Triển khai `mlxtend.frequent_patterns.fpgrowth` (`min_support = 0.008`, `min_lift = 1.4`, `max_len = 3`) hoàn toàn nội fold trên `fit_idx` (zero-leakage).
+   - **Nâng cấp Session 8 (`compute_upgraded_cars_fold_block`):** Mở rộng giỏ giao dịch kết hợp thuộc tính gốc + 80 token tiêu đề/chủ đề với các hạng mục miền mới **`AUTHOR_AREA=`** (hướng nghiên cứu sự nghiệp tác giả) và **`CITING_VENUE_GROUP=`** (nhóm hội nghị trích dẫn tới), sinh 7 đặc trưng CAR (`car_max_lift_high`, `car_sum_conf_high`, `car_n_rules_high`, `car_max_lift_low`, `car_sum_conf_low`, `car_n_rules_low`, `car_net_score`) đưa trực tiếp vào Bridge v4 (`<= 210` cột).
 
 ---
 
-## 6. Đánh giá Phương pháp, Phân tích Lỗi & Công bằng
+## 5. Công bố Tuân thủ `Rules.txt` Mục 7 (Nguồn Công khai & Mô hình Phi-LLM)
 
-### 6.1 Thiết kế Kiểm chứng 3 Tầng (Validation Protocol)
+Toàn bộ dữ liệu bổ sung và mô hình tiền huấn luyện đều được công bố minh bạch theo đúng quy định `Rules.txt` Mục 7:
 
-1. **Layer 1 (`5x5` Repeated `StratifiedGroupKFold` trên `id >= 713`):** 25 fold phân tầng theo `Label`, cô lập nhóm trùng tiêu đề (`dup_group`) vào cùng 1 fold; bổ sung `id < 713` vào tập train với `w_lt713 = 0.75`. Đánh giá bằng **1,000 lần mô phỏng mù 298-split**.
-2. **Layer 2 (`5-Fold Author-GroupKFold`, `0%` chồng lặp tác giả đầu/cuối):** Bảo đảm không tác giả đầu hoặc cuối nào ở tập kiểm chứng từng xuất hiện trong tập train của fold đó.
-3. **Nested 5-Fold Meta-CV:** Fit toàn bộ trọng số trộn, stacker, nhiệt độ $T$, Platt $(a_p, b_p)$ và Affine $(a_\mu, b_\mu)$ trên 4/5 dữ liệu OOF `id >= 713` và chấm mù trên 1/5 còn lại.
+1. **Nguồn Dữ liệu Công khai Hợp lệ (Truy xuất đối xứng bằng `doi`/`title`, tuyệt đối không sử dụng nhãn):**
+   - **OpenAlex Works, Authors & Citing Works API** (Priem, Piwowar, & Orr, 2022) — metadata công trình, `referenced_works`, `cites:` và hồ sơ sự nghiệp tác giả (`author_profiles.parquet`).
+   - **Semantic Scholar Academic Graph API** (Kinney et al., 2023) — tóm tắt, TL;DR, trích dẫn ảnh hưởng và liên kết OA PDF.
+   - **CrossRef REST API** — chuẩn hóa DOI và đối chiếu metadata thư mục.
+   - **arXiv Atom/PDF API** — tải và trích xuất phần mở đầu (Introduction snippets) từ `1,309` bài arXiv OA.
+   - **OpenCitations v2 & Open-Access PDFs** (`747` OpenAlex OA + `38` S2 OA PDFs) — đối chiếu liên kết trích dẫn và văn bản mở hợp lệ.
+2. **Các Bộ mã hóa Tiền huấn luyện Phi-LLM Cục bộ (ZERO Generative LLMs, ZERO external LLM APIs, `<= 435M` tham số):**
+   - `BAAI/bge-large-en-v1.5` (`335M`, encoder-only — dùng cho Dual-View Embeddings, `ft_bge_large_v3`, `ft_rag_contrastive_bge_v3`, và S5 `ft_bge_large_full`).
+   - `microsoft/deberta-v3-large` (`435M`, encoder-only — `ft_deberta_v3_large_v3_fixed`, chạy `fp32` `llrd=0.96`).
+   - `answerdotai/ModernBERT-large` (`395M`, encoder-only — `ft_modernbert_large_long`, ngữ cảnh `1,024` tokens cho OA intro).
+   - `intfloat/e5-large-v2` (`335M`, encoder-only — dùng cho Dual-View Embeddings và `ft_e5_large_v3`).
+   - `allenai/specter2_base` (`110M`, encoder-only — Dual-View Embeddings và S5 `ft_specter2_full`).
+   - `allenai/scibert_scivocab_uncased` (`110M`, encoder-only — S3/S4 reference embeddings).
+   - *(Tham chiếu S5: `microsoft/deberta-v3-base`, `184M`, encoder-only).*
+3. **Cam kết Tuân thủ:** Tuyệt đối **không** dùng GPT/Claude/Gemini/Llama/Mistral/Qwen hay bất kỳ API LLM sinh văn bản nào; **không** gán cứng ID hay tinh chỉnh ngưỡng trên Public LB; toàn bộ biến phụ thuộc nhãn (Block A/B/C, target encoding, CARs, citation OOF, Graph LP) đều cô lập nội fold với kiểm thử bất biến nhiễu nhãn (`delta == 0.0`).
 
-### 6.2 Nghiên cứu Cắt bỏ 9 Trụ cột (Session 3 Gate 3 Ablation, `682` Cột)
+---
 
-| Cấu hình Đặc trưng (`01 -> 07`) | Cột | LogReg L1 `298` | LGBM L1 `298` | LGBM AUC | LGBM Rho | LGBM Cal LL | LGBM L2 `298` |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `01_s2_meta_graph` (Session 2 baseline) | 265 | `0.6126` | `0.6147` | `0.8078` | `0.6178` | `1.2029` | `0.6046` |
-| `02_plus_abstract_text` (+ Pillar 8) | 391 | `0.6151` | `0.6179` | `0.8102` | `0.6270` | `1.1920` | `0.6123` |
-| `03_plus_citations` (+ Pillar 7) | 469 | `0.6103` | `0.6151` | `0.8089` | `0.6242` | `1.1957` | `0.6108` |
-| `04_plus_specter2` (+ Pillar 9a) | 536 | `0.6153` | `0.6183` | `0.8127` | **`0.6283`** | `1.1947` | `0.6122` |
-| `05_plus_bge_large` (+ Pillar 9b) | 603 | `0.6133` | **`0.6187`** | `0.8125` | `0.6270` | **`1.1917`** | `0.6098` |
-| `06_plus_scibert_all_9pillars` (Full 9P) | 682 | `0.6134` | `0.6187` | `0.8109` | `0.6256` | `1.1934` | `0.6098` |
-| `07_compact_all_9pillars` (Compact 9P) | 355 | **`0.6172`** | `0.6177` | **`0.8153`** | `0.6271` | `1.1957` | **`0.6127`** |
-| `standalone_abstract_text` | 126 | `0.5892` | `0.5915` | `0.7591` | `0.5468` | `1.2660` | `0.5887` |
-| `standalone_citations` | 78 | `0.5720` | `0.5685` | `0.7081` | `0.4385` | `1.3328` | `0.5678` |
-| `standalone_embeddings_oof` | 213 | `0.5912` | `0.5901` | `0.7627` | `0.5474` | `1.2647` | `0.5918` |
+## 6. Kết quả Thực nghiệm Session 8, Phân tích Trôi Phân phối & Bài học Kỹ thuật
 
-**Cải thiện Biểu diễn Thưa Đa trường (`sparse_linear.py`, `119,083` cột):** Bổ sung các khối `abstract_tfidf` (`40,000`), `abstract_bm25` (`7,928`), `refs_tfidf` (`23,643`), `topics_inst` (`2,368`), `authors` (`7,167`), `authors_x_venue` (`8,081`) và `cat_meta` (`95`) bên cạnh tiêu đề (`29,801`) giúp mô hình tuyến tính thưa tăng rõ rệt so với Session 2:
+### 6.1 Tiến trình Tổng hợp 8 Phiên & Bảng Xếp hạng Đa họ Session 8
 
-| Biến thể Sparse Linear | Số cột | L1 Mean 298 | L1 AUC | L1 Spearman | L1 Cal LL | L2 Mean 298 |
-|---|---:|---:|---:|---:|---:|---:|
-| `s2_title_only_ord_logreg` (Session 2) | `39,997` | `0.5928` | `0.7618` | `0.5586` | `1.2892` | `0.5887` |
-| `s3_unif_sparse_ordinal_logreg` | `119,083` | `0.5986` | `0.7709` | `0.5729` | `1.2818` | `0.5943` |
-| `s3_unif_sparse_ridge_nbsvm` | `119,083` | `0.5972` | **`0.7785`** | `0.5733` | `1.2971` | **`0.5947`** |
-| `s3_tuned_sparse_ordinal_logreg` | `119,083` | **`0.6000`** | `0.7707` | `0.5684` | **`1.2820`** | `0.5920` |
-| `s3_tuned_sparse_calibrated_svc` | `119,083` | `0.5962` | `0.7682` | **`0.5770`** | `1.3017` | `0.5897` |
-
-![Tiến trình hiệu năng qua 4 phiên thực nghiệm Session 1 đến Session 4](figures/fig2_multisession_progression.png)
-
-### 6.3 Bảng Xếp hạng 8 Họ Mô hình (`20` Mô hình), Đa dạng & Vòng lặp Tối ưu 5 Vòng
-
-| Mô hình / Chiến lược Meta | Họ | $w_{\text{probs}}$ | $w_p$ | $w_\mu$ | L1 Mean 298 | Std | P10 | AUC | Rho | Cal LL | L2 Mean 298 |
+| Phiên / Mốc | Bối cảnh Đánh giá | L1 Mean 298 | L1 Std | L1 P10 | L1 Q | L1 R | Kept % | L1 AUC | Spearman | Cal LL | L2 Mean 298 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **`s4_full_hedge` (`prob_derived`)** | Ensemble | — | — | — | **`0.6247`** | `0.0194` | **`0.5992`** | `0.8202` | **`0.6385`** | **`1.1575`** | `0.6155` |
-| **`s4_full_primary` (`override_decoupled`)** | Ensemble | — | — | — | **`0.6242`** | `0.0195` | `0.5987` | **`0.8206`** | `0.6368` | **`1.1575`** | **`0.6178`** |
-| **`s4_nested_primary` (`meta_hybrid_50_50`)** | Ensemble | — | — | — | **`0.6230`** | `0.0195` | **`0.5974`** | **`0.8170`** | `0.6319` | **`1.1712`** | **`0.6178`** |
-| **`s4_nested_hedge` (`prob_derived`)** | Ensemble | — | — | — | `0.6218` | `0.0196` | `0.5960` | `0.8165` | `0.6336` | `1.1712` | `0.6155` |
-| `meta_l1_simplex` (Nested CV) | Meta | — | — | — | `0.6218` | `0.0194` | `0.5966` | `0.8185` | `0.6325` | `1.1784` | — |
-| `meta_l2_logit_stacker` (Nested CV) | Meta | — | — | — | `0.6214` | `0.0194` | `0.5961` | `0.8145` | `0.6310` | `1.1740` | — |
-| **`lgbm_v2_ordinal`** (`top_180`) | `lgbm_v2` | `0.1844` | `0.1178` | `0.0914` | **`0.6223`** | `0.0198` | `0.5956` | `0.8111` | `0.6289` | `1.1939` | `0.6121` |
-| **`xgb_v2_multiclass`** (`top_180`) | `xgb_v2` | `0.0287` | `0.0467` | `0.0776` | `0.6205` | `0.0198` | `0.5940` | `0.8106` | `0.6258` | `1.1981` | `0.6099` |
-| **`lgbm_v2_hurdle`** | `lgbm_v2` | `0.0000` | `0.1044` | `0.0808` | `0.6199` | `0.0195` | `0.5948` | **`0.8140`** | `0.6252` | `1.1983` | `0.6095` |
-| **`dense_v2_ord_compact`** | `sparse_linear_v2` | `0.1505` | **`0.2609`** | `0.1206` | `0.6191` | `0.0193` | `0.5944` | `0.8139` | `0.6236` | `1.2120` | `0.6073` |
-| **`xgb_v2_ordinal`** | `xgb_v2` | `0.0000` | `0.0653` | `0.0703` | `0.6180` | `0.0194` | `0.5928` | `0.8132` | `0.6233` | `1.2051` | **`0.6148`** |
-| **`catboost_v2_ordinal`** | `catboost_v2` | **`0.2665`** | `0.1544` | `0.0842` | `0.6180` | `0.0194` | `0.5928` | `0.8136` | `0.6252` | **`1.1922`** | `0.6097` |
-| **`dense_v2_ord_compact_strongL2`** | `sparse_linear_v2` | `0.0700` | `0.0492` | `0.0936` | `0.6172` | `0.0195` | `0.5923` | `0.8127` | `0.6223` | `1.1966` | `0.6073` |
-| **`dense_v2_ord_meta_abs`** | `sparse_linear_v2` | `0.2177` | `0.2011` | **`0.1602`** | `0.6167` | `0.0193` | `0.5920` | `0.8034` | `0.6203` | `1.2478` | `0.5901` |
-| **`catboost_v2_multiclass`** | `catboost_v2` | `0.0186` | `0.0000` | `0.0611` | `0.6160` | `0.0197` | `0.5907` | `0.8109` | `0.6210` | `1.1960` | `0.6105` |
-| **`rf_v2_multiclass`** | `bagging_v2` | `0.0368` | `0.0000` | `0.0339` | `0.6117` | `0.0200` | `0.5856` | `0.8008` | `0.6076` | `1.2024` | `0.6041` |
-| **`extratrees_v2_ordinal`** | `bagging_v2` | `0.0050` | `0.0000` | `0.0301` | `0.6088` | `0.0202` | `0.5823` | `0.7976` | `0.6014` | `1.2066` | `0.6035` |
-| **`sparse_v2_ordinal_logreg`** | `sparse_linear_v2` | `0.0000` | `0.0000` | `0.0000` | `0.6003` | `0.0200` | `0.5750` | `0.7709` | `0.5693` | `1.2811` | `0.5921` |
-| **`emb_ordinal_logreg_ridge`** | `embedding_learners` | `0.0216` | `0.0000` | `0.0000` | `0.5973` | `0.0204` | `0.5706` | `0.7560` | `0.5386` | `1.3228` | `0.5912` |
-| **`sparse_v2_calibrated_svc`** | `sparse_linear_v2` | `0.0000` | `0.0000` | `0.0118` | `0.5966` | `0.0200` | `0.5712` | `0.7685` | `0.5778` | `1.2992` | `0.5892` |
-| **`xgb_v2_rank_ndcg`** | `xgb_v2` | `0.0000` | `0.0000` | `0.0436` | `0.5939` | `0.0196` | `0.5685` | `0.7533` | `0.5451` | `1.3077` | `0.5892` |
-| **`sparse_v2_ridge_nbsvm`** | `sparse_linear_v2` | `0.0000` | `0.0000` | `0.0078` | `0.5938` | `0.0202` | `0.5680` | `0.7762` | `0.5769` | `1.3066` | `0.5877` |
-| **`emb_rbf_svm_ordinal`** | `embedding_learners` | `0.0000` | `0.0000` | `0.0000` | `0.5895` | `0.0200` | `0.5637` | `0.7572` | `0.5438` | `1.3220` | `0.5626` |
-| **`ft_scibert_coral`** | `finetuned_encoder` | `0.0000` | `0.0000` | `0.0205` | `0.5887` | `0.0205` | `0.5621` | `0.7539` | `0.5320` | `1.3004` | `0.5916` |
-| **`emb_coral_mlp`** | `embedding_learners` | `0.0000` | `0.0000` | `0.0125` | `0.5863` | `0.0210` | `0.5594` | `0.7607` | `0.5423` | `1.2940` | `0.5819` |
-| **`graph_lp_v2_4layer`** | `graph_lp_v2` | `0.0000` | `0.0000` | `0.0000` | `0.5733` | `0.0207` | `0.5464` | `0.7122` | `0.4759` | `1.3447` | `0.5747` |
+| **S1 Dense Baseline** (`268d`) | Local L1/L2 | `0.61390` | `0.0195` | `0.58826` | `0.4795` | `0.8529` | `72.41%` | `0.8098` | `0.6155` | `1.2319` | `0.59520` |
+| **S2 7-Fam Nested** | Local (`LB 0.63457`) | `0.62010` | `0.0191` | `0.59504` | `0.5051` | `0.8034` | `62.26%` | `0.8108` | `0.6251` | `1.1939` | `0.60780` |
+| **S3 Gate 3 Ref Blend** | Local L1/L2 | `0.61958` | `0.0193` | `0.59430` | `0.5151` | `0.7793` | `58.96%` | `0.8161` | `0.6290` | `1.1803` | `0.61540` |
+| **S4 8-Fam Nested** | Local (`LB 0.64702`) | `0.62300` | `0.0195` | `0.59743` | `0.5178` | `0.7832` | `59.05%` | `0.8170` | `0.6319` | `1.1712` | `0.61780` |
+| **S5 Stage-1 Blend (`S5+S4`)** | Stage-1 Ref | `0.62333` | `0.0195` | `0.59804` | `0.5237` | `0.7698` | `58.20%` | `0.8231` | `0.6483` | `1.1559` | `0.62150` |
+| **S6 Final Nested Primary** | Local (`LB 0.64975/0.65023`) | `0.62425` | `0.0195` | `0.59921` | `0.5263` | `0.7683` | `57.78%` | `0.8238` | `0.6497` | `1.1551` | `0.62082` |
+| **S7 Best Encoder v3 (`ft_bge_large_v3`)** | Full-2494 Encoder | `0.61992` | `0.0197` | `0.59461` | `0.5140` | `0.7822` | `60.28%` | `0.8098` | `0.6437` | `1.1662` | `0.61072` |
+| **S8 Final Nested Primary (`delta=-0.25`)** | **Strict Nested CV** | **`0.62660`** | `0.0194` | **`0.60142`** | `0.5330` | `0.7613` | `56.50%` | **`0.8254`** | `0.6520` | `1.1559` | **`0.62362`** |
+| **S8 Final Nested Hedge (`κ=1.05, delta=-0.05`)** | **Strict Nested CV** | `0.62493` | `0.0196` | `0.59912` | **`0.5472`** | `0.7297` | `53.37%` | `0.8251` | **`0.6579`** | **`1.1484`** | `0.62238` |
+| *Oracle Keep-All / Oracle Cut (`y > 1`)* | *id>=713 Ceiling* | `0.58039` / `0.75498` | — | — | `0.4090` / `0.6066` | `1.0000` | `100%` / `59.42%` | — | — | — | — |
 
-**Phân tích Đa dạng Tương quan (`correlation_matrix_mu.csv`):**
-- Tương quan Pearson ngoài đường chéo trung bình trên toàn 20 mô hình là **`0.9026`**, liên họ là **`0.8969`** (giảm mạnh từ mức `0.9339` của Session 2).
-- Khi phân rã giữa nhóm cây (9 mô hình `catboost/lgbm/xgb/rf/extratrees`) và nhóm phi-cây (11 mô hình `sparse+dense+emb+scibert+graph`): tương quan **nội bộ nhóm cây** rất cao (`0.9668`), tương quan **nội bộ nhóm phi-cây** thấp hơn rõ rệt (`0.8640`), và tương quan **chéo Tree-vs-NonTree** đạt **`0.9008`**. Chính sự bổ trợ giữa các mô hình tuyến tính dày mượt (`dense_v2_ord_*`, tổng `w_probs = 0.4383`), GBDT (`catboost_v2_ordinal` `0.2665` + `lgbm_v2_ordinal` `0.1844`), và các mô hình semantic (`ft_scibert_coral`, `emb_coral_mlp`, `xgb_v2_rank_ndcg`) giúp `meta_hybrid_50_50` đẩy `Cal LogLoss` xuống **`1.1712`** (`1.1575` Full-Fit) và `L2 Author-GroupKFold` lên **`0.61775`**.
+**Điểm nhấn trên Bảng Xếp hạng 24 Mô hình Cơ sở (`14` họ, `leaderboard_session8.csv`):**
+- **Hồ `top_pruned_cross_family` (`12` mô hình, `inter-family r = 0.8447`):** Giữ `ft_bge_large_v3` (`eff_w = 0.1652`, `w_probs = 0.4783`), `dense_v2_ord_compact` (`0.1616`), `xgb_v2_ordinal` (`0.1044`), `ft_modernbert_large_long` (`0.0790`), `graph_lp_v4_6layer` (`0.0745`), `ft_deberta_v3_large_v3_fixed` (`0.0668`), `ft_rag_contrastive_bge_v3` (`0.0639`, `w_mu = 0.0963`), `harmonic_dcg_net_v4` (`0.0633`, `w_mu = 0.1190`, `L2 = 0.61455`), `lgbm_v4_residual_bc` (`0.0608`, **`L2 = 0.62528`**), `lgbm_v3_residual_boost` (`0.0565`, `L1 = 0.62062`), `sparse_v4_ridge_nbsvm` (`0.0563`), và `ft_e5_large_v3` (`0.0477`).
+- **Tối ưu 5 Vòng (`optimization_log.json`):** `Round 0` (`all_s7_s8_only`, `0.62166`) $\to$ `Round 1` **ACCEPTED** (`top_pruned_cross_family + l2_logit_stacker`, `0.62574`, `dL1=+0.00408`, `dP10=+0.00360`, `dL2=+0.00161`) $\to$ `Round 2` REJECTED (`reg_lambda=0.012, huber_rank` giữ vững ưu thế `P10`) $\to$ `Round 3` **ACCEPTED** (`calibrated_prior_drift_guard`: Primary `gamma=0.95, delta=-0.25 -> 0.62660, Test kept 59.40%`; Hedge `kappa=1.05, delta=-0.05 -> 0.62493, Test kept 57.89%`) $\to$ `Round 4` REJECTED (`multiseed` không vượt ngưỡng `+0.00010`).
 
-**Nhật ký Tối ưu Tự động 5 Vòng (Rounds 0–5, `check_accept_reject_gate`):**
+![Bảng xếp hạng đa họ Session 8 và ma trận tương quan Spearman liên họ](figures/fig3_session8_multifamily_leaderboard_corr.png)
 
-| Vòng | Giả thuyết Tối ưu | Baseline `298` | Ứng viên `298` | L2 `298` | Quyết định & Bằng chứng |
-|---|---|---:|---:|---:|---|
-| **Round 0** | `base_8family_meta_selection` (`meta_hybrid_50_50`) | — | `0.62227` | `0.61741` | **ACCEPTED** (`P10 = 0.59675`, thắng cả `l1_simplex` `0.62060` và `l2_logit_stacker` `0.62107`) |
-| **Round 1** | Quét `(w_lt713, dup_weight)` trên 5 cấu hình | `0.62227` | `0.62200` | `0.61510` | **REJECTED** (`(0.75, 1.0)` giảm `dL1=-0.00028, dL2=-0.00231`; giữ nguyên `(0.75, 0.5)`) |
-| **Round 2** | Chọn lọc đặc trưng nội fold cho GBDT (`top_180/260/compact`) | `0.62227` | **`0.62300`** | **`0.61775`** | **ACCEPTED** (`top_180` cho `lgbm_v2_ordinal` + `xgb_v2_multiclass`: `dL1=+0.00072, dP10=+0.00068, dL2=+0.00034`) |
-| **Round 3** | Multi-seed bagging (`[42..4042]`) cho Top-4 họ đa dạng | `0.62300` | `0.62226` | `0.61680` | **REJECTED** (`dL1=-0.00074, dP10=-0.00060, dL2=-0.00095`) |
-| **Round 4** | Hiệu chỉnh tiên nghiệm theo hội nghị ($\lambda_v \in \{2, 8, 25\}$) | `0.62300` | `0.62283` | `0.61768` | **REJECTED** (không có $\lambda_v$ nào cải thiện đồng thời NLL và Gate) |
-| **Round 5** | Transductive Soft Pseudo-Labeling ($w \in \{0.15, 0.25\}$) | Inner `0.58913` | Inner `0.58916` | — | **REJECTED** tại inner unlabeled holdout (không vượt ngưỡng gate) |
+### 6.2 Hiệu chỉnh Lồng nhau Nghiêm ngặt & Giải phẫu Trôi Phân phối `(venue, year)`
 
-![Bảng xếp hạng 8 họ mô hình và ma trận tương quan Session 4](figures/fig3_8family_leaderboard_and_corr_heatmap.png)
+- **Hiệu chỉnh lồng nhau (`strict_nested_calibration = True`, `calibration_source = "nested_oof_raw"`):** Mọi tham số ($T^* = 1.00502$, `platt_p = (a=1.0301, b=-0.0074)`, `affine_mu = (a=1.0200, b=-0.0073)`) được fit hoàn toàn nội Meta-CV. Trên `calibration_curve.csv`, tại $T = 1.0$ đạt đỉnh Nested `0.63188` (`NLL = 1.1037`, min NLL `1.1022` tại $T = 0.90$).
+- **Phân rã Trôi Tiên nghiệm `(venue, year)` (`prior_shift_audit.csv`):** So với tỷ lệ đáng đọc OOF (`59.40%`), kỳ vọng thuần theo phân bố `(venue, year)` của tập Test (`expected_test_worth_vy`) chỉ tăng **`+0.58 pp`** (`59.98%`). Thế nhưng mô hình không điều chỉnh (`unshifted_baseline`) dự đoán Test đáng đọc tới `61.58%` (**`+2.17 pp`** tổng trôi, kéo `test_kept` lên `60.91%` và **`lpnmr = 100.0%`**) — chứng minh **`+1.59 pp`** (`+1.5874pp`, riêng `cav` chiếm `+4.15 pp`) là **trôi giả tạo (spurious drift)**! Áp dụng `apply_prior_shift_logit_adjustment` với **`delta = -0.25`** (Primary) và **`delta = -0.05`** (Hedge) đưa Test kept về mức an toàn **`59.40%`** và **`57.89%`** (`lpnmr = 97.30% < 97.5%`).
 
-### 6.4 Hiệu chỉnh Xác suất, Đánh đổi $Q$–$R$ & Kiểm toán Chuyển dịch Tiên nghiệm
+![Đường cong hiệu chỉnh nhiệt độ lồng nhau, đánh đổi Q-R và phân rã trôi phân phối (venue, year)](figures/fig4_session8_calibration_antidrift_qr.png)
 
-- **Độ nhạy Nhiệt độ ($T$, `calibration_curve.csv`):** Tại $T = 0.90$, OOF Multinomial NLL đạt cực tiểu **`1.1576`** (`Brier_worth = 0.1689`) và đường cong prob-derived đạt đỉnh **`mean_298 = 0.6251`** (`kept = 57.01%`, $Q=0.5284, R=0.7666$); giá trị liên tục tối ưu của `full_primary` là `T* = 0.9143` (`Cal LogLoss = 1.1575`). Ngược lại, nếu không hiệu chỉnh và làm phẳng xác suất ($T = 3.0$), mô hình giữ tới `96.62%` và điểm tụt xuống `0.5698` (`-0.0553`).
-- **Đường cong Đánh đổi $Q$–$R$ (`cutoff_tradeoff.csv`):** Trên danh sách đơn `N = 1,781`, giữ `34.98%` cho `Q = 0.6032, R = 0.5198` (`Score = 0.5584`); giữ `97.02%` cho `R = 1.0000, Q = 0.3737` (`Score = 0.5441`); đỉnh toàn danh sách nằm ở `55.98%` (`Score = 0.6100`, `expected_Score` đạt đỉnh `0.6184` tại `60.02%`). Khi áp dụng Coordinate Ascent + Theorem 3 scaling cho phân hoạch `N = 298`, Nested Primary đạt **`0.62300`** (`Q = 0.51776, R = 0.78321, kept = 59.05%`).
+### 6.3 Nâng cấp Subvenue (`lics_main`, `cav_main`) & Đối chiếu Forensic S8 vs. S6
 
-**Kiểm toán Chuyển dịch Tiên nghiệm Train (`id >= 713`) vs. Test (`596`) (`prior_shift_audit.csv`):**
+| Lát cắt / Chỉ số | S6 Primary | S7 Best Enc (`BGE-v3`) | S8 Venue Spec v4 | S8 Primary (`submissions/submission.csv`) | S8 Hedge (`submissions/submission_hedge.csv`) |
+|---|---:|---:|---:|---:|---:|
+| **`lics_main` AUC** (`n=579`) | `0.7413` | `0.7368` | `0.7338` | **`0.7511`** (`+0.0098` vs S6) | `0.7486` (`+0.0072` vs S6) |
+| **`cav_main` AUC** (`n=573`) | `0.7833` | `0.7490` | **`0.7962`** (`+0.0128`) | `0.7818` | **`0.7833`** |
+| **`kr_main` AUC** (`n=371`) | `0.8385` | `0.8289` | `0.8364` | `0.8338` | `0.8328` |
+| **`lpnmr_main` AUC** (`n=110`) | `0.8737` | `0.8989` | **`0.9128`** | `0.9025` | `0.9039` |
+| **Overall OOF AUC** (`n=1,781`) | `0.8238` | `0.8098` | `0.8087` | **`0.8254`** | `0.8251` |
+| **Test Kept %** (`596`) | `61.58%` (`367`) | — | — | **`59.40%`** (`354`) | **`57.89%`** (`345`) |
+| **Test `lpnmr` Kept %** (`<97.5%`) | `97.30%` | — | — | `97.30%` | `97.30%` |
+| **Test `auth_missing=1` Kept / Mean** | `53.66%` / `2.429` | — | — | **`48.78%`** / `2.421` | **`48.78%`** / `2.384` |
+| **Non-Paper Headers (`n=16`)** | `0 / 16` | — | — | **`0 / 16`** (`0.0`) | **`0 / 16`** (`0.0`) |
 
-| Hội nghị | $N_{\text{OOF}}$ | OOF True Worth | OOF Pred Worth | OOF Kept | $N_{\text{Test}}$ | Test Pred Worth | Test Kept | Worth Shift (pp) | Kept Shift (pp) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `cav` | `657` | `54.34%` | `53.84%` | `50.53%` | `221` | `56.71%` | `54.30%` | `+2.88` | `+3.77` |
-| `kr` | `404` | `71.78%` | `72.51%` | `83.17%` | `151` | `73.51%` | `84.77%` | `+1.00` | `+1.60` |
-| `lics` | `604` | `52.32%` | `51.95%` | `45.36%` | `187` | `52.04%` | `48.66%` | `+0.10` | `+3.30` |
-| `lpnmr` | `116` | `81.90%` | `83.71%` | `91.38%` | `37` | `87.81%` | **`97.30%`** | `+4.11` | `+5.92` |
-| **`ALL`** | **`1,781`** | **`59.40%`** | **`59.38%`** | **`58.84%`** | **`596`** | **`61.43%`** | **`62.92%`** | **`+2.06`** | **`+4.08`** |
+- **Giảm mạnh Dương tính giả (`FP`) trên OOF:** Tổng số bài `Label = 1` bị giữ nhầm giảm từ **`216` (S6)** xuống **`199` (S8)**; có **36 ca FP của S6 bị S8 loại về `0.0`** (như `ID 1564` *"LTL Learning on GPUs."* `2.059 -> 0.0`, `ID 2567` *"Probability monads..."* `1.331 -> 0.0`, `ID 1668` *"3D Environment Modeling..."* `1.330 -> 0.0`) đồng thời **12 ca FN `y >= 3` bị S6 bỏ sót được S8 cứu thành công** (`ID 2915` `lics_main` $y=4$, `ID 1979` `cav_main` $y=4$, `ID 2478` `lics_main` $y=4$, `ID 1344` `lpnmr_main` $y=4$).
 
-![Hiệu chỉnh nhiệt độ và đường cong đánh đổi Q-R Session 4](figures/fig4_calibration_and_cutoff_tradeoff.png)
+![Đối chiếu forensic Session 8 với Session 6 (0.65023), Session 4 (0.64702) và 064833 Baseline](figures/fig5_session8_submission_forensics_s8_vs_s6.png)
 
-### 6.5 Phân tích Lỗi OOF & Đối chiếu Forensic với `063457` (S2 Hedge) & `064833` (Old Baseline)
+### 6.4 Ba Bài học Kỹ thuật Trung thực (Verified Engineering Lessons)
 
-**Hiệu năng theo Lát cắt OOF (`id >= 713`, `oof_error_analysis.csv`):**
-- **Theo Hội nghị:** `lpnmr` (`AUC = 0.9118`, `Score = 0.7787`, `kept = 91.38%`) và `kr` (`AUC = 0.8433`, `Score = 0.6946`, `kept = 83.17%`) rất sắc nét; `cav` (`AUC = 0.8152`, `Score = 0.5967`, `kept = 50.53%`) và `lics` (`AUC = 0.7409`, `Score = 0.4961`, `kept = 45.36%`) đều tăng mạnh `AUC` và `Score` so với Session 2 (`cav 0.8031`, `lics 0.7400`).
-- **Theo Thiếu Tác giả (`is_author_missing`):** Nhóm `auth_missing = 1` (`n=124`) đạt `AUC = 0.9633` trên OOF, với `kept = 45.16% < 59.87%` và `mean_priority = 1.4693 < 1.9036`. Trên Test (`n=41` bài khuyết tác giả), Session 4 giữ **`51.22%`** (`< 63.78%` của nhóm đủ tác giả) và hạ điểm trung bình xuống `2.3729` (so với `2.8304` của `064833`).
-- **Ca lỗi OOF tiêu biểu:** Các ca Dương tính giả (FP) vẫn tập trung ở bài đề xuất công cụ kỹ thuật trùng từ khóa mạnh (ví dụ `ID 1091` *"ExactLearner: A Tool for Exact Learning of EL Ontologies"*, `ID 1763` *"PAYNT: A Tool for Inductive Synthesis of Probabilistic Programs"*, `ID 1727` *"Trainify..."*); trong khi các ca Âm tính giả (FN) là bài lý thuyết thuần túy rất trừu tượng như `ID 3049` (*"Duality in Computer Science"*, $y=5$) hoặc `ID 2521` (*"Curry and Howard Meet Borel"*, $y=4$).
-
-**Đối chiếu Định lượng `submissions/submission.csv` (Session 4 Primary) với `063457` (`session2_hedge_063457.csv`) và `064833` (`submission_064833_baseline.csv`):**
-- **Khác biệt tổng thể:** Giữ `375/596` (`62.92%`) trên Primary và `364/596` (`61.07%`) trên Hedge; chênh lệch `MAE = 0.9094` (`97` quyết định giữ/bỏ khác biệt) so với `064833`, và `MAE = 0.4378` (`80` quyết định khác biệt) so với `063457`.
-- **Tỷ lệ giữ theo từng hội nghị (Primary vs. `063457` vs. `064833`):**
-  - `cav` (`221` bài): `54.30%` vs. `52.94%` vs. `54.30%`
-  - `kr` (`151` bài): `84.77%` vs. `83.44%` vs. `78.15%`
-  - `lics` (`187` bài): **`48.66%`** vs. `40.11%` vs. `52.41%` (khôi phục chọn lọc các bài `lics` chất lượng nhờ ngữ cảnh tóm tắt + `SciBERT/SPECTER2/BGE`!)
-  - `lpnmr` (`37` bài): **`36/37 (97.30% < 100%)`** trên cả Primary và Hedge (loại bỏ hoàn toàn hiện tượng giữ `100%` thiếu phân biệt), giữ vững `16/16` non-paper headers = `0.0000` (`ID 1032`, `ID 1182`), khôi phục `ID 1372` (`0.0000 -> 3.3762`) và bảo toàn `ID 1626` (`9.9597`).
-- **Giải cứu 60 bài `LICS`/`CAV` nhờ Enrichment + 8 Họ:** So với `063457` và `064833`, Session 4 Primary giải cứu chọn lọc **60 bài `lics`/`cav` thực** bị ít nhất một trong hai baseline trước cắt về `0.0`:
-
-| ID | Hội nghị | `064833` | `063457` (S2) | **S4 Primary** | Tiêu đề bài báo được giải cứu |
-|---:|:---:|---:|---:|---:|---|
-| `2408` | `lics` | `2.2711` | `0.0000` | **`2.5674`** | *Are Targeted Messages More Effective?* |
-| `2061` | `cav` | `0.0000` | `0.9917` | **`2.4389`** | *Cooperative Perception in Connected Vehicle Traffic under Field-of-View and Participation Variations.* |
-| `2449` | `lics` | `0.0000` | `1.4091` | **`2.0988`** | *Symmetries of Graphs and Structures that Fail to Interpret a Finite Thing.* |
-| `2492` | `lics` | `0.0000` | `1.0076` | **`2.0207`** | *Evidential Decision Theory via Partial Markov Categories.* |
-| `1644` | `cav` | `2.4819` | `0.0000` | **`1.6668`** | *Certifying the Fairness of KNN in the Presence of Dataset Bias.* |
-| `1972` | `cav` | `0.0000` | `0.5304` | **`1.6655`** | *Semi-quantitative Abstraction and Analysis of Chemical Reaction Networks.* |
-| `2275` | `cav` | `0.0000` | `1.3643` | **`1.5370`** | *Investigating Safety of a Radiotherapy Machine Using System Models with Pluggable Checkers.* |
-| `2639` | `lics` | `2.6408` | `0.0000` | **`1.3240`** | *Living without Beth and Craig: Definitions and Interpolants in the Guarded and Two-Variable Fragments.* |
-| `2262` | `cav` | `2.1005` | `0.0000` | **`1.2271`** | *Falsification of Dynamical Systems - An Industrial Perspective.* |
-| `1986` | `cav` | `0.0000` | `0.5190` | **`1.1388`** | *Automated Hypersafety Verification.* |
-
-![Đối chiếu forensic submission Session 4 với 063457 và 064833](figures/fig5_forensic_submission_comparison.png)
-
-### 6.6 Kiểm toán Rò rỉ, Chống Overfitting LB, Bất định Private LB & Phần cứng Kép
-
-1. **Zero-Leakage Verification:** Tất cả đặc trưng có nhãn (Pillars 4–9), chọn đặc trưng `top_180` (Round 2), centering embedding `mu_sp` (Family 2), Platt scaling nội bộ (`emb_rbf_svm_ordinal`), và truyền lan nhãn `graph_lp_v2_4layer` đều cô lập nghiêm ngặt trong `sp.train_idx`. Kiểm thử `label_perturbation_invariance` đạt sai khác `0.0` (`atol=1e-6` / `1e-12`).
-2. **Chống Leaderboard Overfitting & Độ bất định Private LB (`±0.0195`):** Toàn bộ 20 mô hình và `meta_hybrid_50_50` được quyết định bằng Nested 5-Fold Meta-CV + Layer 2 Author-GroupKFold. Với kích thước phân hoạch `N = 298`, độ lệch chuẩn lấy mẫu tự nhiên là **`±0.0195`** (ngay cả Oracle Cut cũng có `±0.0133`). Do đó duy trì song song `submission.csv` (`override_decoupled`, `Nested = 0.62300`) và `submission_hedge.csv` (`prob_derived`, `Nested = 0.62182`, `Full = 0.62474`) là cơ chế phòng hộ tối ưu cho Private LB.
-3. **Tính di động Hai Cấu hình Phần cứng (`desktop_gpu` vs. `laptop_cpu`):**
-   - **PC (`desktop_gpu`):** Windows 11, Intel 20 cores / 20 threads, 31.72 GB RAM, **NVIDIA GeForce RTX 5070 Ti (15.89 GB VRAM)**, PyTorch `2.11.0+cu128`, `n_jobs=16`, `batch=64`, `bfloat16` — chạy GPU cho SciBERT fine-tuning (`427.57s`), `emb_coral_mlp` (`67.45s`), CatBoost (`1533.15s`), XGBoost (`152.93s`).
-   - **Laptop (`--profile laptop` / `laptop_cpu`, e.g. Ryzen 7 8845HS 16 GB class):** Tự động kích hoạt chế độ CPU (`n_jobs <= 6`, `prefer_disk_cache=True`, `offline_cache_first=True`, `float32`), nạp trực tiếp cache embedding `artifacts/session3/embeddings/*.npz` (`5.36s` CPU offline) và `ft_scibert_coral.{json,npz}` đã lưu mà không cần GPU hay kết nối mạng.
+1. **Vì sao `DeBERTa-v3-large` yếu hơn các Contrastive Bi-Encoders, và sức mạnh của prompt `Title:`-first:**
+   Dù đã tắt `bf16` (ép `fp32`) và đặt `llrd=0.96` ở Session 7, `ft_deberta_v3_large_v3_fixed` chỉ đạt `AUC = 0.7446` (`L1 = 0.58232`, gần tương đương `0.7419` ở S5), kém xa các bi-encoder tương phản như `ft_bge_large_v3` (`AUC = 0.80983`, `L1 = 0.61992`) và `ft_rag_contrastive_bge_v3` (`L2 = 0.61297`). Ngược lại, chuyển định dạng đầu vào đặt `Title:` lên đầu kèm tên tác giả tự nhiên ở Session 7 đã giúp `ft_bge_large_v3` tăng **`+0.00766`** `L1 Mean 298` (`0.61226 -> 0.61992`) và đưa `lics_main` từ `0.6945` lên `0.7368`.
+2. **Tổn thất khi bỏ `713` dòng `id < 713` ở Stage 2 Session 6 & cú bật khi khôi phục Full-2494 OOF:**
+   Ở Session 6, Stage 2 chỉ huấn luyện trên `1,781` dòng `id >= 713`, đánh mất `713` mẫu huấn luyện quý giá (`iclp/kr`). Khi Session 8 xây dựng cầu nối `stage2_full2494_bridge` bằng Zero-Leakage 5-Fold Joint Full-2494 OOF (`2,138` dòng/fold L1, `1,995` dòng/fold L2), **`lgbm_v4_residual_bc` tăng vọt lên `L2 = 0.62528` (`+0.01326` so với `lgbm_v3_residual_boost` `0.61202`**, `cav_main = 0.76890`, `mean_R = 0.78528`), còn **`venue_specialist_routed_v4`** đạt đỉnh **`cav_main = 0.79618`**.
+3. **Vì sao Hedge liên tục thắng Primary trên Kaggle & vai trò của `(venue, year)` Prior-Shift Guard:**
+   Trên Kaggle Public LB, các bản Hedge thận trọng hơn luôn vượt Primary (`S2: 0.63457 vs. 0.63234`, `S4: 0.64702 vs. 0.64299`, `S6: 0.65023 vs. 0.64975`), bởi các mô hình không hiệu chỉnh trôi thường giữ quá mức trên Test. Phân rã `(venue, year)` ở Session 8 chứng minh `+1.59 pp` trong `+2.17 pp` mức dịch chuyển dự đoán là trôi giả tạo (so với chỉ `+0.58 pp` dịch chuyển thành phần thực). Khóa `delta = -0.25` (Primary `59.40%`) và `delta = -0.05` (Hedge `57.89%`) giúp cả hai slot nộp bài miễn nhiễm với bẫy over-keeping mà không hề nhìn nhãn Test.
 
 ---
 
-## 7. Kết luận, Hạn chế & Hướng Phát triển
+## 7. Khả năng Tái lập Hai Phần cứng & Phụ lục Kiểm toán Tệp Kết quả
 
-### 7.1 Tổng kết Kết quả
-
-Hệ thống Session 4 đã hoàn thiện trọn vẹn quy trình Khai phá Dữ liệu từ giải mã RTF, kiểm toán đối xứng dữ liệu học thuật công khai (`93.26%` vs. `95.13%`), kiến trúc 9 trụ cột không rò rỉ (`682` cột dày + `119,083` cột thưa), tích hợp thực chất 4 nhóm phương pháp CO3029 (Classification, Regression/LTR, Clustering Spherical K-Means, Frequent Itemsets/Association Rules FP-Growth) cùng **8 họ / 20 mô hình** và hợp nhất `meta_hybrid_50_50`. Kết quả đạt **`0.62300 ± 0.01948`** (Nested Primary, `AUC = 0.81703`, `Spearman = 0.63185`, `Cal LL = 1.17118`) và **`0.61775`** trên **Layer 2 Author-GroupKFold** (`+0.02255` so với Session 1, `+0.00995` so với Session 2), vượt rõ rệt Kaggle Public Baseline (`0.60953`) và sẵn sàng tái lập xác định 100% qua `main.py`.
-
-### 7.2 Hạn chế & Hướng Mở rộng
-
-1. **Giới hạn kích thước mẫu huấn luyện đồng phân phối (`1,781` bài `id >= 713`):** Dù làm giàu từ khóa, abstract và trích dẫn giúp giảm mạnh `Cal LogLoss` (`1.2319 -> 1.1712`) và nâng `Layer 2` lên `0.61775`, tương quan giữa các họ mô hình vẫn ở mức `0.8969` do cùng dựa trên tập 1,781 nhãn cá nhân.
-2. **Độ khó vốn có của `lics` (`AUC = 0.7409`) và `298`-split variance (`±0.0195`):** Các bài toán lý thuyết thuần túy vẫn khó phân biệt khi chưa có toàn văn (full text) hay biểu thức toán học đầy đủ.
-3. **Hướng phát triển tiếp theo:** Khai thác biểu diễn đa trích dẫn có hướng theo ngữ cảnh câu trích dẫn (citation context) và mô hình hóa thứ tự thời gian sở thích đọc theo năm để nâng thêm phân biệt trên nhóm lý thuyết `lics_main`.
-
-### 7.3 Tài liệu Tham khảo & Công bố Nguồn Dữ liệu Công khai
-
-1. **OpenAlex Works API** (Priem, Piwowar, & Orr, 2022): Nguồn mở tri thức học thuật dùng đối xứng để truy xuất abstract, chủ đề nghiên cứu (`topics_json`), tổ chức (`institutions_json`), tài liệu tham khảo (`canonical_refs_json`) và tác giả khôi phục (`recovered_authors_json`), truy xuất ngày `2026-11-22`.
-2. **Semantic Scholar Academic Graph API** (Kinney et al., 2023): Nguồn mở truy xuất đối xứng abstract (`1,886` bài) và tóm tắt TL;DR (`419` bài TL;DR-only), truy xuất ngày `2026-11-22`.
-3. **CrossRef REST API, arXiv OAI/API & DBLP**: Nguồn đối chiếu DOI và metadata bổ sung hoàn toàn công khai.
-4. **Pretrained Non-LLM Scientific Encoders ($\le 335\text{M}$ tham số, chạy cục bộ offline):**
-   - **SPECTER2 (`allenai/specter2_base`, 110M):** Singh et al. (2023), *SciRepEval: A Multi-Format Benchmark for Scientific Document Representations*.
-   - **BGE-Large (`BAAI/bge-large-en-v1.5`, 335M):** Xiao et al. (2023), *C-Pack: Packaged Resources To Advance General Chinese Embedding*.
-   - **SciBERT (`allenai/scibert_scivocab_uncased`, 110M):** Beltagy, Lo, & Cohan (2019), *SciBERT: A Pretrained Language Model for Scientific Text* (EMNLP).
-5. **Thuật toán & Thư viện Nền tảng:**
-   - **CORAL Ordinal Regression:** Cao, Mirjalili, & Raschka (2020), *Rank Consistent Ordinal Regression for Neural Networks*, Pattern Recognition Letters.
-   - **FP-Growth & Association Rules:** Han, Pei, & Yin (2000), *Mining Frequent Patterns without Candidate Generation* (SIGMOD); cài đặt qua `mlxtend`.
-   - **GBDT Libraries:** LightGBM (Ke et al., 2017), XGBoost (Chen & Guestrin, 2016), CatBoost (Prokhorenkova et al., 2018).
-
----
-
-## 8. Phụ lục: Cấu hình 8 Họ Mô hình & Bảng Kiểm toán Tệp Kết quả
-
-### 8.1 Tóm tắt Siêu tham số Cốt lõi (`configs/session4.yaml`)
-
-| Họ Mô hình | Thành phần / Mô hình | Siêu tham số Chính (`configs/session4.yaml`) | Kênh Đầu vào |
-|---|---|---|---|
-| **1. `sparse_linear_v2`** | `sparse_v2_{ordinal_logreg,calibrated_svc,ridge_nbsvm}` + `dense_v2_ord_{compact,compact_strongL2,meta_abs}` | 10-block $L_2$ sparse (`119,083` cột); `dense_v2_ord`: `SimpleImputer(median) + StandardScaler` nội fold, `C in {0.015, 0.005}` | Ma trận thưa đa trường (`119,083`d) + `355`d / `391`d dày |
-| **2. `embedding_learners`** | `emb_{ordinal_logreg_ridge,rbf_svm_ordinal,coral_mlp}` | Fold-internal `mu_sp` centering (`tr_idx` only); LogReg+Ridge, RBF-SVC+Platt nội fold, Residual CORAL-MLP (`192 -> 64`) | `specter2` + `bge_large` + `scibert` + `cit_svd(32)` + OHE |
-| **3. `finetuned_encoder`** | `ft_scibert_coral` | `allenai/scibert_scivocab_uncased`, mở khóa `layer 8..11`, `max_length=320`, `lr_enc=2e-5`, `lr_head=3e-4`, `bfloat16`, CORAL + `0.35*MSE` | Văn bản cấu trúc `[VENUE]\|[SUBVENUE]\|[TOPICS]\|[TITLE]\|[ABSTRACT]` |
-| **4. `catboost_v2`** | `catboost_v2_{ordinal,multiclass}` | `depth=5`, `l2_leaf_reg=12.0`, `lr=0.04`, `iterations=900`, `early_stopping=80` | `355`d dày + `4` text_features + `5` cat_features |
-| **5. `lgbm_v2`** | `lgbm_v2_{ordinal,hurdle}` | `num_leaves=19`, `max_depth=4`, `min_child_samples=30`, `extra_trees=True`, `reg_alpha=1.5`, `reg_lambda=8.0`; Round 2 `top_180` | `view_all_dense` (`682`d -> `top_180`) & `view_compact_dense` (`355`d) |
-| **6. `xgb_v2`** | `xgb_v2_{ordinal,multiclass,rank_ndcg}` | `max_depth=4`, `min_child_weight=16..18`, `colsample=0.45`, `reg_lambda=10.0`; `XGBRanker(rank:ndcg)` + Isotonic | `view_compact_dense` (`355`d) & `top_180` (`682`d) |
-| **7. `graph_lp_v2`** | `graph_lp_v2_4layer` | 4 lớp chuyển không nhãn `(A_cite, A_specter, A_coauth, A_block)`, chỉ kẹp nhãn `sp.train_idx` | Đồ thị 3,090 nút |
-| **8. `bagging_v2`** | `rf_v2_multiclass`, `extratrees_v2_ordinal` | Loại bỏ đa cộng tuyến không nhãn `|r| > 0.96`; `400` cây, `max_depth=12..14`, `min_samples_leaf=5` | `view_compact_dense` (pruned) |
-
-### 8.2 Danh mục Tệp Kết quả & Kiểm chứng Toàn vẹn SHA-256
+- **Tái lập Xác định Hai Phần cứng (`PC CUDA` & `Laptop CPU Offline`):**
+  - **PC (`--profile auto` / `pc`):** Windows 11, 20 cores, 31.72 GB RAM, NVIDIA GeForce RTX 5070 Ti (15.89 GB VRAM).
+  - **Laptop (`--profile laptop` + `HF_HUB_OFFLINE=1`):** Tự động chuyển CPU (`force_cpu=True`), nạp cache `artifacts/session{5,6,7,8}/` cục bộ với **RAM < 6 GB**, tái tạo **trùng khớp 100% từng byte (SHA-256)** cả `submissions/submission.csv` lẫn `submissions/submission_hedge.csv`.
 
 | Thành phần | Đường dẫn Tương đối | Trạng thái / Kiểm chứng |
 |---|---|---|
-| **Submission Chính** | `submissions/submission.csv` | `596` dòng, `375` kept (`62.92%`), SHA-256 `cb391845f3c2758e...` |
-| **Submission Dự phòng** | `submissions/submission_hedge.csv` | `596` dòng, `364` kept (`61.07%`), SHA-256 `a96391161a719dd5...` |
-| **Lưu trữ Session 2** | `submissions/archive/session2_{primary_063234,hedge_063457}.csv` | Nguyên vẹn, không bị ghi đè |
-| **Bảng Audit Excel (5 Tabs)** | `reports/tables/session4_final_experiments_and_error_analysis.xlsx` | `3,390` công thức Excel-2007, LibreOffice recalc `0` lỗi / `0` `None` |
-| **5 Biểu đồ 300 DPI** | `reports/figures/fig{1..5}_*.png` | Đã nhúng đầy đủ trong `reports/REPORT.md` và `reports/REPORT.pdf` |
-| **Tài liệu Đồng bộ** | `README.md`, `Uptodate.md`, `requirement.md` | Đồng bộ lũy đẳng (idempotent SHA-256) qua `doc_synchronizer.py` |
-
-### 8.3 Chi tiết Độ phủ Làm giàu Học thuật Theo Hội nghị (`enrichment_audit.json`)
-
-| Hội nghị | $N_{\text{Train}\ge 713}$ | Train Abs/TLDR | Train Refs | Train Rec. Auth | $N_{\text{Test}}$ | Test Abs/TLDR | Test Refs | Test Rec. Auth |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `cav` | `657` | `95.59%` | `94.22%` | `97.41%` | `221` | `97.74%` | `95.48%` | `99.55%` |
-| `kr` | `404` | `89.36%` | `82.18%` | `97.52%` | `151` | `91.39%` | `83.44%` | `96.03%` |
-| `lics` | `604` | `98.51%` | `97.85%` | `98.34%` | `187` | `100.00%` | `100.00%` | `100.00%` |
-| `lpnmr` | `116` | `66.38%` | `92.24%` | `96.55%` | `37` | `70.27%` | `97.30%` | `100.00%` |
+| **Submission Chính (S8 Primary)** | `submissions/submission.csv` | `596` dòng, `354` kept (`59.40%`), `lpnmr=97.30%`, `lics=41.71%`, `non_paper_header=0/16` |
+| **Submission Dự phòng (S8 Hedge)** | `submissions/submission_hedge.csv` | `596` dòng, `345` kept (`57.89%`, `-1.51pp`), `lpnmr=97.30%`, `non_paper_header=0/16` |
+| **Lưu trữ S2, S4 & S6** | `submissions/archive/session{2,4,6}_*.csv` | Nguyên vẹn, bất biến (`0.63234..0.65023`) |
+| **Bảng Audit Excel S8 (5 Tabs)** | `reports/tables/session8_final_experiments_and_error_analysis.xlsx` | Font Arial, `3,069` công thức Excel-2007, LibreOffice recalc `0` lỗi / `0` `None` |
+| **5 Biểu đồ 300 DPI S8** | `reports/figures/fig{1..5}_session8_*.png` | Đã nhúng đầy đủ trong `reports/REPORT.md` và `reports/REPORT.pdf` |
+| **Lệnh Tái lập Chính thức** | `main.py` | `--mode full\|train\|evaluate\|report --config configs/session8.yaml --profile auto\|laptop\|pc --seed 42` |

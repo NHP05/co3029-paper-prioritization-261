@@ -1,0 +1,330 @@
+{
+  "generated_utc": "2026-11-24T11:36:33Z",
+  "total_rows": 3090,
+  "parity_max_diff_pct": 4.0,
+  "parity_gate_passed": true,
+  "parity_coverage": {
+    "overall": {
+      "has_cited_venues": {
+        "train_ge713": 88.94,
+        "train_lt713": 71.95,
+        "test": 90.44,
+        "abs_diff_pp": 1.5,
+        "pass": true
+      },
+      "has_citing_venues": {
+        "train_ge713": 89.22,
+        "train_lt713": 60.59,
+        "test": 88.59,
+        "abs_diff_pp": 0.63,
+        "pass": true
+      },
+      "has_author_profile": {
+        "train_ge713": 97.36,
+        "train_lt713": 96.63,
+        "test": 98.83,
+        "abs_diff_pp": 1.47,
+        "pass": true
+      },
+      "has_oa_intro": {
+        "train_ge713": 66.98,
+        "train_lt713": 69.57,
+        "test": 67.95,
+        "abs_diff_pp": 0.97,
+        "pass": true
+      },
+      "has_abstract_v3": {
+        "train_ge713": 83.27,
+        "train_lt713": 73.07,
+        "test": 82.89,
+        "abs_diff_pp": 0.38,
+        "pass": true
+      }
+    },
+    "by_venue": {
+      "train_ge713": {
+        "cav": {
+          "n": 657,
+          "has_cited_venues_pct": 89.04,
+          "has_citing_venues_pct": 91.93,
+          "has_author_profile_pct": 97.11,
+          "has_oa_intro_pct": 74.73,
+          "has_recovered_abstract_v3_pct": 1.67,
+          "has_abstract_v3_pct": 83.87
+        },
+        "kr": {
+          "n": 404,
+          "has_cited_venues_pct": 76.24,
+          "has_citing_venues_pct": 80.69,
+          "has_author_profile_pct": 96.78,
+          "has_oa_intro_pct": 58.66,
+          "has_recovered_abstract_v3_pct": 0.0,
+          "has_abstract_v3_pct": 74.75
+        },
+        "lics": {
+          "n": 604,
+          "has_cited_venues_pct": 96.85,
+          "has_citing_venues_pct": 92.38,
+          "has_author_profile_pct": 98.18,
+          "has_oa_intro_pct": 72.68,
+          "has_recovered_abstract_v3_pct": 0.0,
+          "has_abstract_v3_pct": 98.34
+        },
+        "lpnmr": {
+          "n": 116,
+          "has_cited_venues_pct": 91.38,
+          "has_citing_venues_pct": 87.07,
+          "has_author_profile_pct": 96.55,
+          "has_oa_intro_pct": 22.41,
+          "has_recovered_abstract_v3_pct": 4.31,
+          "has_abstract_v3_pct": 31.03
+        }
+      },
+      "train_all": {
+        "cav": {
+          "n": 657,
+          "has_cited_venues_pct": 89.04,
+          "has_citing_venues_pct": 91.93,
+          "has_author_profile_pct": 97.11,
+          "has_oa_intro_pct": 74.73,
+          "has_recovered_abstract_v3_pct": 1.67,
+          "has_abstract_v3_pct": 83.87
+        },
+        "iclp": {
+          "n": 456,
+          "has_cited_venues_pct": 62.06,
+          "has_citing_venues_pct": 62.5,
+          "has_author_profile_pct": 96.27,
+          "has_oa_intro_pct": 58.77,
+          "has_recovered_abstract_v3_pct": 0.0,
+          "has_abstract_v3_pct": 62.72
+        },
+        "kr": {
+          "n": 661,
+          "has_cited_venues_pct": 81.39,
+          "has_citing_venues_pct": 71.56,
+          "has_author_profile_pct": 96.97,
+          "has_oa_intro_pct": 70.35,
+          "has_recovered_abstract_v3_pct": 0.0,
+          "has_abstract_v3_pct": 81.24
+        },
+        "lics": {
+          "n": 604,
+          "has_cited_venues_pct": 96.85,
+          "has_citing_venues_pct": 92.38,
+          "has_author_profile_pct": 98.18,
+          "has_oa_intro_pct": 72.68,
+          "has_recovered_abstract_v3_pct": 0.0,
+          "has_abstract_v3_pct": 98.34
+        },
+        "lpnmr": {
+          "n": 116,
+          "has_cited_venues_pct": 91.38,
+          "has_citing_venues_pct": 87.07,
+          "has_author_profile_pct": 96.55,
+          "has_oa_intro_pct": 22.41,
+          "has_recovered_abstract_v3_pct": 4.31,
+          "has_abstract_v3_pct": 31.03
+        }
+      },
+      "test": {
+        "cav": {
+          "n": 221,
+          "has_cited_venues_pct": 92.76,
+          "has_citing_venues_pct": 90.5,
+          "has_author_profile_pct": 99.55,
+          "has_oa_intro_pct": 75.57,
+          "has_recovered_abstract_v3_pct": 1.81,
+          "has_abstract_v3_pct": 85.52
+        },
+        "kr": {
+          "n": 151,
+          "has_cited_venues_pct": 73.51,
+          "has_citing_venues_pct": 80.79,
+          "has_author_profile_pct": 96.03,
+          "has_oa_intro_pct": 54.97,
+          "has_recovered_abstract_v3_pct": 0.0,
+          "has_abstract_v3_pct": 74.17
+        },
+        "lics": {
+          "n": 187,
+          "has_cited_venues_pct": 100.0,
+          "has_citing_venues_pct": 93.58,
+          "has_author_profile_pct": 100.0,
+          "has_oa_intro_pct": 80.21,
+          "has_recovered_abstract_v3_pct": 0.0,
+          "has_abstract_v3_pct": 100.0
+        },
+        "lpnmr": {
+          "n": 37,
+          "has_cited_venues_pct": 97.3,
+          "has_citing_venues_pct": 83.78,
+          "has_author_profile_pct": 100.0,
+          "has_oa_intro_pct": 13.51,
+          "has_recovered_abstract_v3_pct": 0.0,
+          "has_abstract_v3_pct": 16.22
+        }
+      }
+    }
+  },
+  "oa_pdf_source_counts": {
+    "arxiv": 1309,
+    "none": 996,
+    "openalex_oa": 747,
+    "s2_oa": 38
+  },
+  "univariate_auc_ge713": {
+    "all_ge713": {
+      "has_cited_venues": 0.5373,
+      "has_citing_venues": 0.5315,
+      "n_cited_venues_matched": 0.5134,
+      "n_citing_venues_matched": 0.5398,
+      "cited_ai_ml_venue_ratio": 0.6266,
+      "citing_ai_ml_venue_ratio": 0.6018,
+      "cited_pure_theory_hw_ratio": 0.4374,
+      "citing_pure_theory_hw_ratio": 0.4608,
+      "cited_verif_fm_ratio": 0.4726,
+      "citing_verif_fm_ratio": 0.4841,
+      "cited_ai_minus_theory_ratio": 0.6227,
+      "citing_ai_minus_theory_ratio": 0.6058,
+      "has_author_profile": 0.5267,
+      "first_auth_h_index": 0.5479,
+      "last_auth_h_index": 0.5709,
+      "max_auth_h_index": 0.5898,
+      "mean_auth_h_index": 0.5883,
+      "max_auth_i10_index": 0.5726,
+      "max_auth_2yr_citedness": 0.5184,
+      "mean_auth_works_count": 0.596,
+      "mean_auth_ai_ml_share": 0.6055,
+      "max_auth_ai_ml_share": 0.6047,
+      "mean_auth_theory_share": 0.4116,
+      "max_auth_theory_share": 0.4113,
+      "author_ai_minus_theory_share": 0.6278,
+      "has_oa_intro": 0.5132,
+      "has_recovered_abstract_v3": 0.5017,
+      "has_abstract_v3": 0.5117
+    },
+    "lics_main": {
+      "has_cited_venues": 0.4992,
+      "has_citing_venues": 0.4876,
+      "n_cited_venues_matched": 0.5255,
+      "n_citing_venues_matched": 0.5399,
+      "cited_ai_ml_venue_ratio": 0.5397,
+      "citing_ai_ml_venue_ratio": 0.5141,
+      "cited_pure_theory_hw_ratio": 0.4083,
+      "citing_pure_theory_hw_ratio": 0.4591,
+      "cited_verif_fm_ratio": 0.5043,
+      "citing_verif_fm_ratio": 0.5263,
+      "cited_ai_minus_theory_ratio": 0.5996,
+      "citing_ai_minus_theory_ratio": 0.5475,
+      "has_author_profile": 0.5018,
+      "first_auth_h_index": 0.5341,
+      "last_auth_h_index": 0.5331,
+      "max_auth_h_index": 0.5751,
+      "mean_auth_h_index": 0.5724,
+      "max_auth_i10_index": 0.5656,
+      "max_auth_2yr_citedness": 0.4847,
+      "mean_auth_works_count": 0.5705,
+      "mean_auth_ai_ml_share": 0.4982,
+      "max_auth_ai_ml_share": 0.4963,
+      "mean_auth_theory_share": 0.4668,
+      "max_auth_theory_share": 0.4776,
+      "author_ai_minus_theory_share": 0.531,
+      "has_oa_intro": 0.5041,
+      "has_recovered_abstract_v3": 0.5,
+      "has_abstract_v3": 0.4984
+    },
+    "cav_main": {
+      "has_cited_venues": 0.5243,
+      "has_citing_venues": 0.5196,
+      "n_cited_venues_matched": 0.565,
+      "n_citing_venues_matched": 0.5094,
+      "cited_ai_ml_venue_ratio": 0.6037,
+      "citing_ai_ml_venue_ratio": 0.569,
+      "cited_pure_theory_hw_ratio": 0.4973,
+      "citing_pure_theory_hw_ratio": 0.4891,
+      "cited_verif_fm_ratio": 0.5153,
+      "citing_verif_fm_ratio": 0.4931,
+      "cited_ai_minus_theory_ratio": 0.5656,
+      "citing_ai_minus_theory_ratio": 0.5651,
+      "has_author_profile": 0.4989,
+      "first_auth_h_index": 0.5102,
+      "last_auth_h_index": 0.5325,
+      "max_auth_h_index": 0.5524,
+      "mean_auth_h_index": 0.5593,
+      "max_auth_i10_index": 0.5206,
+      "max_auth_2yr_citedness": 0.5244,
+      "mean_auth_works_count": 0.5385,
+      "mean_auth_ai_ml_share": 0.5319,
+      "max_auth_ai_ml_share": 0.5288,
+      "mean_auth_theory_share": 0.4297,
+      "max_auth_theory_share": 0.4296,
+      "author_ai_minus_theory_share": 0.5709,
+      "has_oa_intro": 0.5236,
+      "has_recovered_abstract_v3": 0.5028,
+      "has_abstract_v3": 0.5154
+    },
+    "kr_main": {
+      "has_cited_venues": 0.5838,
+      "has_citing_venues": 0.6035,
+      "n_cited_venues_matched": 0.562,
+      "n_citing_venues_matched": 0.6269,
+      "cited_ai_ml_venue_ratio": 0.6255,
+      "citing_ai_ml_venue_ratio": 0.6082,
+      "cited_pure_theory_hw_ratio": 0.5011,
+      "citing_pure_theory_hw_ratio": 0.5608,
+      "cited_verif_fm_ratio": 0.4742,
+      "citing_verif_fm_ratio": 0.4842,
+      "cited_ai_minus_theory_ratio": 0.6214,
+      "citing_ai_minus_theory_ratio": 0.5812,
+      "has_author_profile": 0.4946,
+      "first_auth_h_index": 0.5539,
+      "last_auth_h_index": 0.5897,
+      "max_auth_h_index": 0.5822,
+      "mean_auth_h_index": 0.5914,
+      "max_auth_i10_index": 0.5548,
+      "max_auth_2yr_citedness": 0.4579,
+      "mean_auth_works_count": 0.5921,
+      "mean_auth_ai_ml_share": 0.5782,
+      "max_auth_ai_ml_share": 0.5748,
+      "mean_auth_theory_share": 0.3531,
+      "max_auth_theory_share": 0.3507,
+      "author_ai_minus_theory_share": 0.6029,
+      "has_oa_intro": 0.5252,
+      "has_recovered_abstract_v3": 0.5,
+      "has_abstract_v3": 0.5783
+    },
+    "lpnmr_main": {
+      "has_cited_venues": 0.4684,
+      "has_citing_venues": 0.4368,
+      "n_cited_venues_matched": 0.5625,
+      "n_citing_venues_matched": 0.4298,
+      "cited_ai_ml_venue_ratio": 0.4958,
+      "citing_ai_ml_venue_ratio": 0.4982,
+      "cited_pure_theory_hw_ratio": 0.3126,
+      "citing_pure_theory_hw_ratio": 0.46,
+      "cited_verif_fm_ratio": 0.5316,
+      "citing_verif_fm_ratio": 0.5158,
+      "cited_ai_minus_theory_ratio": 0.5733,
+      "citing_ai_minus_theory_ratio": 0.4965,
+      "has_author_profile": 0.5,
+      "first_auth_h_index": 0.5902,
+      "last_auth_h_index": 0.5754,
+      "max_auth_h_index": 0.5614,
+      "mean_auth_h_index": 0.5877,
+      "max_auth_i10_index": 0.5284,
+      "max_auth_2yr_citedness": 0.5288,
+      "mean_auth_works_count": 0.5828,
+      "mean_auth_ai_ml_share": 0.5832,
+      "max_auth_ai_ml_share": 0.5751,
+      "mean_auth_theory_share": 0.3309,
+      "max_auth_theory_share": 0.3267,
+      "author_ai_minus_theory_share": 0.6084,
+      "has_oa_intro": 0.5596,
+      "has_recovered_abstract_v3": 0.4877,
+      "has_abstract_v3": 0.4912
+    }
+  },
+  "author_profiles_count": 4033,
+  "oa_batch_mode_used": false
+}

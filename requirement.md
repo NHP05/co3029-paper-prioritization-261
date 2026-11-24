@@ -32,4 +32,6 @@ Managed with `uv` (`pyproject.toml` + `uv.lock`).
 | `huggingface-hub` | `2.4.0` |
 | `safetensors` | `0.8.0` |
 | `tokenizers` | `0.23.3` |
+| `sentencepiece` | `0.2.3` |
+| `protobuf` | `7.36.2` |
 <!-- AUTO:REQUIREMENTS:END -->

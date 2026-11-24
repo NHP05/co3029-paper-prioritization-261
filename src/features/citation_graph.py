@@ -9,9 +9,11 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
+import yaml
 from scipy.sparse import csr_matrix
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import Ridge
+from sklearn.metrics import roc_auc_score
 from sklearn.preprocessing import normalize
 
 from src.features.oof_text_meta import (
@@ -20,9 +22,47 @@ from src.features.oof_text_meta import (
     _weighted_l2_centroid,
 )
 from src.features.text_mining import _pad_or_fit_svd
+from src.utils.config import resolve_project_root
 
 if TYPE_CHECKING:
     from src.utils.config import ProjectConfig
+
+WITHIN_VENUE_CITATION_COLS: tuple[str, ...] = (
+    "cit_pctl_in_vy",
+    "cit_zscore_in_vy",
+    "cit_infl_pctl_in_vy",
+    "cit_refs_pctl_in_vy",
+    "cit_pages_pctl_in_vy",
+    "cit_recent2y_pctl_in_vy",
+    "cit_is_top10pct_in_vy",
+    "cit_is_zero_and_old",
+    "cited_ai_ml_ratio",
+)
+
+
+def _load_citation_v2_cfg(cfg: ProjectConfig | None = None) -> dict[str, Any]:
+    """Read `citation_v2` block from configs/session5.yaml with safe defaults."""
+    defaults: dict[str, Any] = {
+        "compact_svd_dim": 8,
+        "full_svd_dim": 32,
+        "univariate_auc_min": 0.56,
+        "old_paper_min_age_years": 3,
+        "reference_year": 2026,
+        "zscore_clip": 4.0,
+        "top10_pctl_threshold": 0.90,
+    }
+    root = getattr(cfg, "project_root", None) or resolve_project_root()
+    s5_path = Path(root) / "configs" / "session5.yaml"
+    if s5_path.exists():
+        try:
+            with s5_path.open("r", encoding="utf-8") as fh:
+                raw = yaml.safe_load(fh) or {}
+            block = raw.get("citation_v2") or {}
+            if isinstance(block, dict):
+                defaults.update(block)
+        except Exception:
+            pass
+    return defaults
 
 
 def _identity_tokens(tokens: list[str]) -> list[str]:
@@ -251,6 +291,138 @@ def _build_token_list_tfidf(
     return csr_matrix((n_docs, 0), dtype=np.float32)
 
 
+def _within_vy_pctl(values: np.ndarray, vy_groups: pd.Series) -> np.ndarray:
+    """Compute within-(venue, year) percentile rank in [0, 1]."""
+    s = pd.Series(values, dtype=np.float64)
+    pctl = s.groupby(vy_groups, sort=False).rank(pct=True, method="average")
+    return np.nan_to_num(pctl.to_numpy(dtype=np.float32), nan=0.5, posinf=1.0, neginf=0.0).astype(np.float32)
+
+
+def _within_vy_zscore(values: np.ndarray, vy_groups: pd.Series, clip_val: float = 4.0) -> np.ndarray:
+    """Compute within-(venue, year) z-score clipped to [-clip_val, clip_val]."""
+    s = pd.Series(values, dtype=np.float64)
+    grp = s.groupby(vy_groups, sort=False)
+    mu = grp.transform("mean")
+    sd = grp.transform("std").fillna(0.0)
+    z = np.where(sd.to_numpy() > 1e-9, (s.to_numpy() - mu.to_numpy()) / np.maximum(sd.to_numpy(), 1e-9), 0.0)
+    z = np.clip(np.nan_to_num(z, nan=0.0, posinf=clip_val, neginf=-clip_val), -clip_val, clip_val)
+    return z.astype(np.float32)
+
+
+def compute_within_venue_citation_features(
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    enr_tr: pd.DataFrame,
+    enr_te: pd.DataFrame,
+    cfg: ProjectConfig | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Compute strictly unlabeled within-(venue, year) citation features over train + test."""
+    cit_cfg = _load_citation_v2_cfg(cfg)
+    ref_year = int(cit_cfg.get("reference_year", 2026))
+    old_min_age = int(cit_cfg.get("old_paper_min_age_years", 3))
+    z_clip = float(cit_cfg.get("zscore_clip", 4.0))
+    top10_thresh = float(cit_cfg.get("top10_pctl_threshold", 0.90))
+
+    n_train = len(train_df)
+    all_df = pd.concat([train_df.reset_index(drop=True), test_df.reset_index(drop=True)], ignore_index=True)
+    all_enr = pd.concat([enr_tr.reset_index(drop=True), enr_te.reset_index(drop=True)], ignore_index=True)
+
+    venues = all_df["venue"].fillna("unknown").astype(str).str.strip().str.lower()
+    years = all_df["year"].fillna(ref_year).to_numpy(dtype=np.int64)
+    vy_groups = venues + "_" + pd.Series(years).astype(str)
+
+    cited_by = np.maximum(0.0, all_enr["cited_by_count"].fillna(0).to_numpy(dtype=np.float64))
+    influential = np.maximum(0.0, all_enr["influential_citation_count"].fillna(0).to_numpy(dtype=np.float64))
+    n_refs = np.maximum(0.0, all_enr["n_canonical_refs"].fillna(0).to_numpy(dtype=np.float64))
+
+    biblio_raw = all_enr["biblio_pages"].fillna(-1).to_numpy(dtype=np.float64)
+    biblio_pages = np.where(biblio_raw > 0.0, np.clip(biblio_raw, 0.0, 200.0), 0.0)
+
+    cby_all = [_safe_json_counts_by_year(raw) for raw in all_enr["counts_by_year_json"].tolist()]
+    recent_2y_min_yr = ref_year - 2
+    recent_2y = np.array(
+        [float(sum(cnt for yr, cnt in cby.items() if yr >= recent_2y_min_yr)) for cby in cby_all],
+        dtype=np.float64,
+    )
+
+    cit_pctl = _within_vy_pctl(cited_by, vy_groups)
+    cit_zscore = _within_vy_zscore(np.log1p(cited_by), vy_groups, clip_val=z_clip)
+    infl_pctl = _within_vy_pctl(influential, vy_groups)
+    refs_pctl = _within_vy_pctl(n_refs, vy_groups)
+    pages_pctl = _within_vy_pctl(biblio_pages, vy_groups)
+    recent2y_pctl = _within_vy_pctl(recent_2y, vy_groups)
+
+    is_top10 = ((cit_pctl >= top10_thresh) & (cited_by > 0.0)).astype(np.float32)
+    is_zero_old = (((ref_year - years) >= old_min_age) & (cited_by <= 0.0)).astype(np.float32)
+
+    if "cited_ai_ml_ratio" in all_enr.columns:
+        ai_ml_ratio = np.clip(
+            np.nan_to_num(all_enr["cited_ai_ml_ratio"].to_numpy(dtype=np.float32), nan=0.0, posinf=1.0, neginf=0.0),
+            0.0,
+            1.0,
+        ).astype(np.float32)
+    else:
+        ai_ml_ratio = np.zeros(len(all_df), dtype=np.float32)
+
+    wv_all = pd.DataFrame(
+        {
+            "cit_pctl_in_vy": cit_pctl,
+            "cit_zscore_in_vy": cit_zscore,
+            "cit_infl_pctl_in_vy": infl_pctl,
+            "cit_refs_pctl_in_vy": refs_pctl,
+            "cit_pages_pctl_in_vy": pages_pctl,
+            "cit_recent2y_pctl_in_vy": recent2y_pctl,
+            "cit_is_top10pct_in_vy": is_top10,
+            "cit_is_zero_and_old": is_zero_old,
+            "cited_ai_ml_ratio": ai_ml_ratio,
+        },
+        dtype=np.float32,
+    ).replace([np.inf, -np.inf], 0.0).fillna(0.0).astype(np.float32)
+
+    wv_tr = wv_all.iloc[:n_train].copy()
+    wv_te = wv_all.iloc[n_train:].copy()
+    wv_tr.index = train_df.index
+    wv_te.index = test_df.index
+    return wv_tr, wv_te
+
+
+def select_session5_compact_citation_cols(
+    all_cit_cols: list[str] | tuple[str, ...],
+    oof_df: pd.DataFrame,
+    y_ge: np.ndarray,
+    auc_min: float = 0.56,
+    compact_svd_dim: int = 8,
+) -> list[str]:
+    """Select compact Session 5 citation columns: cit_svd_0..7 + within-venue + OOF cols with AUC > auc_min."""
+    y_arr = np.asarray(y_ge, dtype=np.int64)
+    uniq = set(np.unique(y_arr).tolist())
+    y_worth = y_arr if uniq <= {0, 1} else (y_arr > 1).astype(np.int64)
+    has_two_classes = len(np.unique(y_worth)) > 1
+
+    keep_svd = {f"cit_svd_{i}" for i in range(int(compact_svd_dim))}
+    within_set = set(WITHIN_VENUE_CITATION_COLS)
+
+    selected: list[str] = []
+    seen: set[str] = set()
+    for col in all_cit_cols:
+        c = str(col)
+        if c in seen:
+            continue
+        if c in keep_svd or c in within_set:
+            seen.add(c)
+            selected.append(c)
+            continue
+        if c.startswith("oof_cit_") and c in oof_df.columns and has_two_classes:
+            vals = np.nan_to_num(oof_df[c].to_numpy(dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+            if np.std(vals) > 1e-12:
+                raw_auc = float(roc_auc_score(y_worth, vals))
+                uni_auc = max(raw_auc, 1.0 - raw_auc)
+                if uni_auc > float(auc_min):
+                    seen.add(c)
+                    selected.append(c)
+    return selected
+
+
 def prepare_citation_graph_context(
     train_df: pd.DataFrame,
     test_df: pd.DataFrame,
@@ -386,6 +558,10 @@ def prepare_citation_graph_context(
     X_cit_unlab_te = unlab_all_df.iloc[n_train:].copy()
     X_cit_unlab_tr.index = train_df.index
     X_cit_unlab_te.index = test_df.index
+
+    wv_tr, wv_te = compute_within_venue_citation_features(train_df, test_df, enr_tr, enr_te, cfg=cfg)
+    X_cit_unlab_tr = pd.concat([X_cit_unlab_tr, wv_tr], axis=1).astype(np.float32)
+    X_cit_unlab_te = pd.concat([X_cit_unlab_te, wv_te], axis=1).astype(np.float32)
 
     # 4. Precompute exact paper-to-paper citation lookup tables (no self-loops)
     id_to_indices: defaultdict[str, list[int]] = defaultdict(list)

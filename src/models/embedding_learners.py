@@ -1009,3 +1009,502 @@ def run_session4_embedding_learners(
         eff_cfg, active_profile, cache_l1=cache_l1, cache_l2=cache_l2, ctx=ctx, out_dir=save_dir
     )
     return [res_lr, res_svm, res_mlp]
+
+
+def _resolve_v3_embedding_context(
+    cfg: ProjectConfig,
+    s6: dict[str, Any],
+    cache_l1: dict[str, Any],
+    *,
+    train_df: pd.DataFrame | None = None,
+    test_df: pd.DataFrame | None = None,
+    doi_train_df: pd.DataFrame | None = None,
+    doi_test_df: pd.DataFrame | None = None,
+    enrichment_df: pd.DataFrame | None = None,
+) -> dict[str, Any]:
+    """Load all 6 Session 5 Dual-View caches, compact citation scalars, and venue/subvenue/auth_miss metadata."""
+    from src.features.citation_graph import _resolve_enrichment_splits, compute_within_venue_citation_features
+
+    s1_dir = Path(s6["artifacts_dir"])
+    id_thresh = int(s6["id_threshold"])
+
+    if train_df is None:
+        p = s1_dir / "train_clean.parquet"
+        if p.exists():
+            train_df = pd.read_parquet(p)
+        else:
+            raw_tr, _, _ = load_raw_datasets(cfg)
+            train_df = clean_dataframe(raw_tr, is_train=True, id_threshold=id_thresh)
+
+    if test_df is None:
+        p = s1_dir / "test_clean.parquet"
+        if p.exists():
+            test_df = pd.read_parquet(p)
+        else:
+            _, raw_te, _ = load_raw_datasets(cfg)
+            test_df = clean_dataframe(raw_te, is_train=False, id_threshold=id_thresh)
+
+    if doi_train_df is None or doi_test_df is None:
+        p_dtr = s1_dir / "doi_forensics_train.parquet"
+        p_dte = s1_dir / "doi_forensics_test.parquet"
+        if p_dtr.exists() and p_dte.exists():
+            doi_train_df = pd.read_parquet(p_dtr) if doi_train_df is None else doi_train_df
+            doi_test_df = pd.read_parquet(p_dte) if doi_test_df is None else doi_test_df
+        else:
+            dtr, dte = build_doi_forensic_features(train_df, test_df, cfg)
+            doi_train_df = dtr if doi_train_df is None else doi_train_df
+            doi_test_df = dte if doi_test_df is None else doi_test_df
+
+    raw_cfg = s6.get("raw", {}) or {}
+    root = Path(s6["project_root"])
+    emb_rel = raw_cfg.get(
+        "embeddings_s5_dir",
+        (raw_cfg.get("paths", {}) or {}).get("embeddings_s5_dir", "artifacts/session5/embeddings"),
+    )
+    emb_dir = Path(str(emb_rel))
+    if not emb_dir.is_absolute():
+        emb_dir = root / emb_dir
+
+    dv_cfg = dict(s6.get("dual_view_embeddings", {}) or {})
+    encoders = list((dv_cfg.get("encoders") or {"specter2": "", "bge_large": "", "e5_large_v2": ""}).keys())
+    views = list(dv_cfg.get("views") or ["view_t", "view_f"])
+
+    tr_ids = train_df["id"].to_numpy(dtype=np.int64)
+    te_ids = test_df["id"].to_numpy(dtype=np.int64)
+
+    dv_mats: list[tuple[str, np.ndarray, np.ndarray]] = []
+    for enc_name in encoders:
+        for view in views:
+            key = f"{enc_name}__{view}"
+            npz_p = emb_dir / f"{key}.npz"
+            if not npz_p.exists():
+                raise FileNotFoundError(f"Missing Session 5 dual-view embedding cache: {npz_p}")
+            with np.load(npz_p, allow_pickle=False) as zf:
+                if not (np.array_equal(zf["train_ids"], tr_ids) and np.array_equal(zf["test_ids"], te_ids)):
+                    raise ValueError(f"ID alignment mismatch in {npz_p}")
+                x_tr = _l2_normalize_rows(zf["X_train"].astype(np.float32))
+                x_te = _l2_normalize_rows(zf["X_test"].astype(np.float32))
+            dv_mats.append((key, x_tr, x_te))
+
+    # Compact within-venue citation scalars + cit_svd_0..7
+    unlabeled_cols = [str(c) for c in cache_l1["unlabeled_cols"]]
+    req_cit_cols = [
+        "cit_pctl_in_vy",
+        "cit_infl_pctl_in_vy",
+        "cited_ai_ml_ratio",
+        *[f"cit_svd_{j}" for j in range(8)],
+    ]
+    if all(c in unlabeled_cols for c in req_cit_cols):
+        cit_idx = [unlabeled_cols.index(c) for c in req_cit_cols]
+        cit_raw_tr = cache_l1["X_unlabeled_tr"][:, cit_idx].astype(np.float32)
+        cit_raw_te = cache_l1["X_unlabeled_te"][:, cit_idx].astype(np.float32)
+    else:
+        if enrichment_df is None:
+            enrichment_df = pd.read_parquet(Path(s6["external_enrichment_path"]))
+        enr_tr, enr_te = _resolve_enrichment_splits(train_df, test_df, enrichment_df, cfg)
+        wv_tr, wv_te = compute_within_venue_citation_features(train_df, test_df, enr_tr, enr_te, cfg=cfg)
+        svd_cols = [f"cit_svd_{j}" for j in range(8)]
+        svd_idx = [unlabeled_cols.index(c) for c in svd_cols]
+        cit_raw_tr = np.hstack(
+            [
+                wv_tr[["cit_pctl_in_vy", "cit_infl_pctl_in_vy", "cited_ai_ml_ratio"]].to_numpy(dtype=np.float32),
+                cache_l1["X_unlabeled_tr"][:, svd_idx].astype(np.float32),
+            ]
+        )
+        cit_raw_te = np.hstack(
+            [
+                wv_te[["cit_pctl_in_vy", "cit_infl_pctl_in_vy", "cited_ai_ml_ratio"]].to_numpy(dtype=np.float32),
+                cache_l1["X_unlabeled_te"][:, svd_idx].astype(np.float32),
+            ]
+        )
+
+    cat_tr_df = pd.DataFrame(
+        {
+            "venue": train_df["venue"].fillna("unknown").astype(str).str.strip().str.lower(),
+            "sub_venue": doi_train_df["sub_venue"].fillna("unknown").astype(str).str.strip(),
+            "auth_miss": train_df["is_author_missing"].fillna(0).astype(int).astype(str),
+        }
+    )
+    cat_te_df = pd.DataFrame(
+        {
+            "venue": test_df["venue"].fillna("unknown").astype(str).str.strip().str.lower(),
+            "sub_venue": doi_test_df["sub_venue"].fillna("unknown").astype(str).str.strip(),
+            "auth_miss": test_df["is_author_missing"].fillna(0).astype(int).astype(str),
+        }
+    )
+
+    emb_cfg = dict(s6.get("models_s6", {}).get("emb_v3", {}) or {})
+    cit_scale = float(emb_cfg.get("cit_scale", 0.35))
+
+    return {
+        "train_df": train_df,
+        "test_df": test_df,
+        "dv_mats": dv_mats,
+        "cit_raw_tr": cit_raw_tr,
+        "cit_raw_te": cit_raw_te,
+        "cit_scale": cit_scale,
+        "cat_tr_df": cat_tr_df,
+        "cat_te_df": cat_te_df,
+        "y_all": train_df["Label"].to_numpy(dtype=np.int64),
+        "ids_all": train_df["id"].to_numpy(dtype=np.int64),
+    }
+
+
+def _build_v3_fold_embedding_matrices(
+    ctx: dict[str, Any],
+    tr_idx: np.ndarray,
+    va_idx: np.ndarray,
+    w_tr: np.ndarray,
+    *,
+    include_test: bool = True,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    """Build strictly leak-free fold matrices with fold-weighted centering across all 6 Dual-View embeddings."""
+    from sklearn.preprocessing import StandardScaler
+    from src.features.scientific_embeddings import fold_weighted_center_embeddings
+
+    tr_parts: list[np.ndarray] = []
+    va_parts: list[np.ndarray] = []
+    te_parts: list[np.ndarray] = []
+
+    for _key, emb_tr_all, emb_te_all in ctx["dv_mats"]:
+        eval_arrs = [emb_tr_all[va_idx], emb_te_all] if include_test else [emb_tr_all[va_idx]]
+        x_tr_c, ev_c, _ = fold_weighted_center_embeddings(
+            x_fit=emb_tr_all[tr_idx],
+            fit_weights=w_tr,
+            eval_arrays=eval_arrs,
+            center=True,
+        )
+        tr_parts.append(x_tr_c)
+        va_parts.append(ev_c[0])
+        if include_test:
+            te_parts.append(ev_c[1])
+
+    # Compact citation scalars standardized strictly on tr_idx, L2-normalized, scaled by cit_scale
+    cit_scaler = StandardScaler()
+    cit_tr_s = _l2_normalize_rows(cit_scaler.fit_transform(ctx["cit_raw_tr"][tr_idx]).astype(np.float32)) * np.float32(
+        ctx["cit_scale"]
+    )
+    cit_va_s = _l2_normalize_rows(cit_scaler.transform(ctx["cit_raw_tr"][va_idx]).astype(np.float32)) * np.float32(
+        ctx["cit_scale"]
+    )
+    tr_parts.append(cit_tr_s)
+    va_parts.append(cit_va_s)
+    if include_test:
+        cit_te_s = _l2_normalize_rows(cit_scaler.transform(ctx["cit_raw_te"]).astype(np.float32)) * np.float32(
+            ctx["cit_scale"]
+        )
+        te_parts.append(cit_te_s)
+
+    # Venue / sub_venue / auth_miss one-hot fit strictly on tr_idx
+    ohe = OneHotEncoder(handle_unknown="ignore", sparse_output=False, dtype=np.float32)
+    ohe_tr = _l2_normalize_rows(ohe.fit_transform(ctx["cat_tr_df"].iloc[tr_idx])) * np.float32(0.50)
+    ohe_va = _l2_normalize_rows(ohe.transform(ctx["cat_tr_df"].iloc[va_idx])) * np.float32(0.50)
+    tr_parts.append(ohe_tr)
+    va_parts.append(ohe_va)
+    if include_test:
+        ohe_te = _l2_normalize_rows(ohe.transform(ctx["cat_te_df"])) * np.float32(0.50)
+        te_parts.append(ohe_te)
+
+    X_tr = np.hstack(tr_parts).astype(np.float32)
+    X_va = np.hstack(va_parts).astype(np.float32)
+    X_te = np.hstack(te_parts).astype(np.float32) if include_test else None
+    return X_tr, X_va, X_te
+
+
+def _fit_predict_v3_logreg_ridge_fold(
+    X_tr: np.ndarray,
+    y_tr: np.ndarray,
+    w_tr: np.ndarray,
+    X_va: np.ndarray,
+    X_te: np.ndarray | None,
+    *,
+    C: float,
+    ridge_alphas: tuple[float, ...],
+    ridge_blend_w: float = 0.25,
+    seed: int = 42,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None, np.ndarray | None, np.ndarray | None]:
+    """Fit 4-threshold Ordinal LogReg + Ridge ordinal/gain blend per fold."""
+    p_gt_lr_va = np.empty((X_va.shape[0], 4), dtype=np.float64)
+    p_gt_lr_te = np.empty((X_te.shape[0], 4), dtype=np.float64) if X_te is not None else None
+
+    p_gt_rg_va = np.zeros((X_va.shape[0], 4), dtype=np.float64)
+    p_gt_rg_te = np.zeros((X_te.shape[0], 4), dtype=np.float64) if X_te is not None else None
+
+    mean_alpha = float(np.mean(ridge_alphas))
+    for col_idx, th in enumerate((1, 2, 3, 4)):
+        y_bin = (y_tr > th).astype(np.int64)
+        if np.unique(y_bin).size < 2:
+            const = float(np.average(y_bin.astype(np.float64), weights=w_tr))
+            p_gt_lr_va[:, col_idx] = const
+            p_gt_rg_va[:, col_idx] = const
+            if p_gt_lr_te is not None and p_gt_rg_te is not None:
+                p_gt_lr_te[:, col_idx] = const
+                p_gt_rg_te[:, col_idx] = const
+            continue
+        clf = LogisticRegression(
+            C=float(C),
+            max_iter=1000,
+            random_state=int(seed) + th,
+            solver="lbfgs",
+        )
+        clf.fit(X_tr, y_bin, sample_weight=w_tr)
+        p_gt_lr_va[:, col_idx] = clf.predict_proba(X_va)[:, 1]
+        if p_gt_lr_te is not None and X_te is not None:
+            p_gt_lr_te[:, col_idx] = clf.predict_proba(X_te)[:, 1]
+
+        reg_b = Ridge(alpha=mean_alpha, random_state=int(seed) + th)
+        reg_b.fit(X_tr, y_bin.astype(np.float64), sample_weight=w_tr)
+        p_gt_rg_va[:, col_idx] = np.clip(reg_b.predict(X_va), 0.01, 0.99)
+        if p_gt_rg_te is not None and X_te is not None:
+            p_gt_rg_te[:, col_idx] = np.clip(reg_b.predict(X_te), 0.01, 0.99)
+
+    probs_lr_va = ordinal_gt_to_probs(p_gt_lr_va)
+    probs_rg_va = ordinal_gt_to_probs(p_gt_rg_va)
+    va_probs = (1.0 - float(ridge_blend_w)) * probs_lr_va + float(ridge_blend_w) * probs_rg_va
+    va_probs = np.clip(va_probs, 1e-6, None)
+    va_probs /= np.sum(va_probs, axis=1, keepdims=True)
+    va_pw = np.clip(1.0 - va_probs[:, 0], 1e-6, 1.0 - 1e-6)
+
+    g_tr = ((y_tr.astype(np.float64) - 1.0) / 4.0).astype(np.float64)
+    va_mu_preds: list[np.ndarray] = []
+    te_mu_preds: list[np.ndarray] = []
+    for alpha in ridge_alphas:
+        reg = Ridge(alpha=float(alpha), random_state=int(seed))
+        reg.fit(X_tr, g_tr, sample_weight=w_tr)
+        va_mu_preds.append(reg.predict(X_va).astype(np.float64))
+        if X_te is not None:
+            te_mu_preds.append(reg.predict(X_te).astype(np.float64))
+
+    gains = np.array([0.0, 0.25, 0.50, 0.75, 1.0], dtype=np.float64)
+    va_mu_ridge = np.clip(np.mean(np.stack(va_mu_preds, axis=0), axis=0), 0.0, 1.0)
+    va_mu = np.clip(0.5 * va_mu_ridge + 0.5 * (va_probs @ gains), 0.0, 1.0)
+
+    if p_gt_lr_te is not None and p_gt_rg_te is not None and X_te is not None:
+        probs_lr_te = ordinal_gt_to_probs(p_gt_lr_te)
+        probs_rg_te = ordinal_gt_to_probs(p_gt_rg_te)
+        te_probs = (1.0 - float(ridge_blend_w)) * probs_lr_te + float(ridge_blend_w) * probs_rg_te
+        te_probs = np.clip(te_probs, 1e-6, None)
+        te_probs /= np.sum(te_probs, axis=1, keepdims=True)
+        te_pw = np.clip(1.0 - te_probs[:, 0], 1e-6, 1.0 - 1e-6)
+        te_mu_ridge = np.clip(np.mean(np.stack(te_mu_preds, axis=0), axis=0), 0.0, 1.0)
+        te_mu = np.clip(0.5 * te_mu_ridge + 0.5 * (te_probs @ gains), 0.0, 1.0)
+    else:
+        te_probs, te_pw, te_mu = None, None, None
+
+    return va_probs, va_pw, va_mu, te_probs, te_pw, te_mu
+
+
+def run_session6_dual_view_embedding_learner(
+    cfg: ProjectConfig | None = None,
+    profile: RuntimeProfile | None = None,
+    *,
+    config_path: str | Path = "configs/session6.yaml",
+    cache_l1: dict[str, Any] | None = None,
+    cache_l2: dict[str, Any] | None = None,
+    ctx: dict[str, Any] | None = None,
+    out_dir: Path | None = None,
+) -> ModelResult:
+    """Train Session 6 Dual-View Embedding Learner (`emb_v3_dual_view_logreg_ridge`)."""
+    from src.features.stage2_stack_features import load_session6_settings
+
+    eff_cfg = cfg or load_config(config_path)
+    active_profile = profile or detect_hardware_profile()
+    s6 = load_session6_settings(eff_cfg, config_path=config_path)
+    save_dir = Path(out_dir) if out_dir is not None else Path(s6["models_s6_dir"])
+    save_dir.mkdir(parents=True, exist_ok=True)
+
+    seed = int(s6["seed"])
+    id_thresh = int(s6["id_threshold"])
+    n_trials = int(s6["n_sim_trials"])
+    target_eval_n = int(s6["target_eval_n"])
+    w_lt713 = float(s6["w_lt713"])
+    dup_weight = float(s6["dup_weight"])
+    set_global_determinism(seed, use_gpu=active_profile.use_gpu)
+
+    if cache_l1 is None:
+        cache_l1 = build_or_load_session3_nested_oof_cache(
+            eff_cfg, active_profile, w_lt713=w_lt713, dup_weight=dup_weight, layer="layer1"
+        )
+    if cache_l2 is None:
+        cache_l2 = build_or_load_session3_nested_oof_cache(
+            eff_cfg, active_profile, w_lt713=w_lt713, dup_weight=dup_weight, layer="layer2"
+        )
+    if ctx is None:
+        ctx = _resolve_v3_embedding_context(eff_cfg, s6, cache_l1)
+
+    emb_cfg = dict(s6.get("models_s6", {}).get("emb_v3", {}) or {})
+    c_grid = tuple(float(c) for c in emb_cfg.get("logreg_C_grid", [0.05, 0.15, 0.50]))
+    ridge_alphas = tuple(float(a) for a in emb_cfg.get("ridge_alpha_grid", [10.0, 30.0, 100.0]))
+    ridge_blend_grid = (0.0, 0.25, 0.40)
+
+    train_df = ctx["train_df"]
+    y_all = ctx["y_all"]
+    ids_all = ctx["ids_all"]
+    ge713_mask = ids_all >= id_thresh
+    ge_indices = np.flatnonzero(ge713_mask)
+    pos_in_ge = {int(g): i for i, g in enumerate(ge_indices)}
+    ids_ge = ids_all[ge_indices]
+    y_ge = y_all[ge_indices]
+    fzm_ge = (
+        train_df["is_non_paper_header"].to_numpy()[ge_indices] == 1
+        if "is_non_paper_header" in train_df.columns
+        else np.zeros(len(ge_indices), dtype=bool)
+    )
+
+    splits_l1 = list(cache_l1["splits"])
+    splits_l2 = list(cache_l2["splits"])
+    rep0_splits = [sp for sp in splits_l1 if int(getattr(sp, "repeat_idx", 0)) == 0]
+    if not rep0_splits:
+        rep0_splits = splits_l1[:5]
+
+    best_C = c_grid[0]
+    best_rw = 0.25
+    best_key = (-1.0, float("inf"))
+
+    with resource_monitor("session6:emb_v3_dual_view_logreg_ridge", logger=_LOGGER) as st:
+        rep0_mats = []
+        for sp in rep0_splits:
+            tr_idx = np.asarray(sp.train_idx, dtype=np.int64)
+            va_idx = np.asarray(sp.val_idx, dtype=np.int64)
+            w_tr = np.asarray(sp.train_weights, dtype=np.float64)
+            X_tr, X_va, _ = _build_v3_fold_embedding_matrices(ctx, tr_idx, va_idx, w_tr, include_test=False)
+            rep0_mats.append((tr_idx, va_idx, w_tr, X_tr, X_va))
+
+        for cand_C in c_grid:
+            for cand_rw in ridge_blend_grid:
+                oof_p = np.zeros((len(ge_indices), 5), dtype=np.float64)
+                oof_pw = np.zeros(len(ge_indices), dtype=np.float64)
+                oof_mu = np.zeros(len(ge_indices), dtype=np.float64)
+                oof_cnt = np.zeros(len(ge_indices), dtype=np.int64)
+
+                for fold_k, (tr_idx, va_idx, w_tr, X_tr, X_va) in enumerate(rep0_mats):
+                    va_probs, va_pw, va_mu, _, _, _ = _fit_predict_v3_logreg_ridge_fold(
+                        X_tr,
+                        y_all[tr_idx],
+                        w_tr,
+                        X_va,
+                        None,
+                        C=cand_C,
+                        ridge_alphas=ridge_alphas,
+                        ridge_blend_w=cand_rw,
+                        seed=seed + fold_k,
+                    )
+                    for loc_i, g_i in enumerate(va_idx):
+                        p_ge = pos_in_ge.get(int(g_i))
+                        if p_ge is not None:
+                            oof_p[p_ge] += va_probs[loc_i]
+                            oof_pw[p_ge] += va_pw[loc_i]
+                            oof_mu[p_ge] += va_mu[loc_i]
+                            oof_cnt[p_ge] += 1
+
+                cnt_s = np.maximum(oof_cnt, 1)
+                stats = evaluate_model_predictions(
+                    ids_ge=ids_ge,
+                    y_ge=y_ge,
+                    force_zero_ge=fzm_ge,
+                    probs=oof_p / cnt_s[:, None],
+                    p_worth=oof_pw / cnt_s,
+                    mu_gain=oof_mu / cnt_s,
+                    n_trials=min(200, n_trials),
+                    seed=seed,
+                    use_overrides=True,
+                    target_eval_n=target_eval_n,
+                )
+                cand_key = (float(stats["mean_298"]), -float(stats["logloss_cal"]))
+                if cand_key > best_key:
+                    best_key = cand_key
+                    best_C = float(cand_C)
+                    best_rw = float(cand_rw)
+
+        _LOGGER.info(
+            "emb_v3_dual_view_logreg_ridge tuned C=%.2f ridge_blend_w=%.2f on repeat-0 (mean_298=%.4f)",
+            best_C,
+            best_rw,
+            best_key[0],
+        )
+
+        l1_va_idx, l1_va_p, l1_va_pw, l1_va_mu = [], [], [], []
+        l1_te_p, l1_te_pw, l1_te_mu = [], [], []
+        l2_va_idx, l2_va_p, l2_va_pw, l2_va_mu = [], [], [], []
+        in_dim = 0
+
+        for fold_k, sp in enumerate(splits_l1):
+            tr_idx = np.asarray(sp.train_idx, dtype=np.int64)
+            va_idx = np.asarray(sp.val_idx, dtype=np.int64)
+            w_tr = np.asarray(sp.train_weights, dtype=np.float64)
+            X_tr, X_va, X_te = _build_v3_fold_embedding_matrices(ctx, tr_idx, va_idx, w_tr, include_test=True)
+            in_dim = X_tr.shape[1]
+            va_probs, va_pw, va_mu, te_probs, te_pw, te_mu = _fit_predict_v3_logreg_ridge_fold(
+                X_tr,
+                y_all[tr_idx],
+                w_tr,
+                X_va,
+                X_te,
+                C=best_C,
+                ridge_alphas=ridge_alphas,
+                ridge_blend_w=best_rw,
+                seed=seed + fold_k,
+            )
+            l1_va_idx.append(va_idx)
+            l1_va_p.append(va_probs)
+            l1_va_pw.append(va_pw)
+            l1_va_mu.append(va_mu)
+            l1_te_p.append(te_probs)
+            l1_te_pw.append(te_pw)
+            l1_te_mu.append(te_mu)
+
+        for fold_k, sp in enumerate(splits_l2):
+            tr_idx = np.asarray(sp.train_idx, dtype=np.int64)
+            va_idx = np.asarray(sp.val_idx, dtype=np.int64)
+            w_tr = np.asarray(sp.train_weights, dtype=np.float64)
+            X_tr, X_va, _ = _build_v3_fold_embedding_matrices(ctx, tr_idx, va_idx, w_tr, include_test=False)
+            va_probs, va_pw, va_mu, _, _, _ = _fit_predict_v3_logreg_ridge_fold(
+                X_tr,
+                y_all[tr_idx],
+                w_tr,
+                X_va,
+                None,
+                C=best_C,
+                ridge_alphas=ridge_alphas,
+                ridge_blend_w=best_rw,
+                seed=seed + 500 + fold_k,
+            )
+            l2_va_idx.append(va_idx)
+            l2_va_p.append(va_probs)
+            l2_va_pw.append(va_pw)
+            l2_va_mu.append(va_mu)
+
+    return save_all_oof_test_eval_helper(
+        name="emb_v3_dual_view_logreg_ridge",
+        family="embedding_learners_v3",
+        formulation="dual_view_6rep_ordinal_logreg_ridge_blend",
+        train_df=train_df,
+        id_threshold=id_thresh,
+        l1_val_idx=l1_va_idx,
+        l1_val_probs=l1_va_p,
+        l1_test_probs=l1_te_p,
+        l2_val_idx=l2_va_idx,
+        l2_val_probs=l2_va_p,
+        l1_val_p_worth=l1_va_pw,
+        l1_val_mu_gain=l1_va_mu,
+        l1_test_p_worth=l1_te_pw,
+        l1_test_mu_gain=l1_te_mu,
+        l2_val_p_worth=l2_va_pw,
+        l2_val_mu_gain=l2_va_mu,
+        use_overrides=True,
+        n_trials=n_trials,
+        seed=seed,
+        target_eval_n=target_eval_n,
+        wall_seconds=float(st["wall_seconds"]),
+        peak_rss_mb=float(st["rss_peak_mb"]),
+        params={
+            "in_dim": int(in_dim),
+            "logreg_C": float(best_C),
+            "logreg_C_grid": list(c_grid),
+            "ridge_alphas": list(ridge_alphas),
+            "ridge_blend_w": float(best_rw),
+            "cit_scale": float(ctx["cit_scale"]),
+            "n_dual_view_caches": len(ctx["dv_mats"]),
+        },
+        out_dir=save_dir,
+    )
