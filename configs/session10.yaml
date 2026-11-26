@@ -1,0 +1,496 @@
+# Session 10 Configuration — Exhaustive Ceiling Push of Direction B (Non-LLM) on Method-4
+seed: 42
+id_threshold: 713
+
+# Shared Session 1-10 Paths
+artifacts_dir: artifacts/session1
+artifacts_s2_dir: artifacts/session2
+artifacts_s3_dir: artifacts/session3
+artifacts_s4_dir: artifacts/session4
+artifacts_s5_dir: artifacts/session5
+artifacts_s6_dir: artifacts/session6
+artifacts_s7_dir: artifacts/session7
+artifacts_s8_dir: artifacts/session8
+artifacts_s9_dir: artifacts/session9
+artifacts_s10_dir: artifacts/session10
+embeddings_dir: artifacts/session3/embeddings
+embeddings_s5_dir: artifacts/session5/embeddings
+models_dir: artifacts/session10/models
+models_s4_dir: artifacts/session4/models
+models_s4_final_dir: artifacts/session4/models_final
+models_s5_dir: artifacts/session5/models
+models_s6_dir: artifacts/session6/models
+models_s7_dir: artifacts/session7/models
+models_s8_dir: artifacts/session8/models
+models_s9_dir: artifacts/session9/models
+models_s10_dir: artifacts/session10/models
+external_enrichment_path: data/external/scholarly_enrichment.parquet
+enrichment_audit_path: data/external/enrichment_audit.json
+enrichment_checkpoint_path: data/external/enrichment_checkpoint.jsonl
+deep_enrichment_v3_path: data/external/deep_scholarly_v3.parquet
+author_profiles_path: data/external/author_profiles.parquet
+deep_enrichment_v3_audit_path: data/external/deep_enrichment_v3_audit.json
+dual_view_clean_l1_path: artifacts/session7/dual_view_clean_l1.npz
+dual_view_clean_l2_path: artifacts/session7/dual_view_clean_l2.npz
+audit_xlsx_s9: reports/tables/session9_final_experiments_and_error_analysis.xlsx
+audit_xlsx_s10: reports/tables/session10_direction_b_ceiling_audit.xlsx
+figures_dir: reports/figures
+report_md: reports/REPORT.md
+report_pdf: reports/REPORT.pdf
+primary_sub_path: submissions/submission.csv
+hedge_sub_path: submissions/submission_hedge.csv
+s2_primary_archive_path: submissions/archive/session2_primary_063234.csv
+s2_hedge_archive_path: submissions/archive/session2_hedge_063457.csv
+s4_primary_archive_path: submissions/archive/session4_primary_064299.csv
+s4_hedge_archive_path: submissions/archive/session4_hedge_064702.csv
+s6_primary_archive_path: submissions/archive/session6_primary_064975.csv
+s6_hedge_archive_path: submissions/archive/session6_hedge_065023.csv
+s8_primary_archive_path: submissions/archive/session8_primary_064504.csv
+s8_hedge_archive_path: submissions/archive/session8_hedge_065108.csv
+s9_primary_archive_path: submissions/archive/session9_primary_065492.csv
+s9_hedge_archive_path: submissions/archive/session9_hedge_065481.csv
+
+# Core CV & Weights
+w_lt713: 0.75
+dup_weight: 0.5
+inner_val_frac: 0.15
+blending_reg_lambda: 0.012
+
+paths:
+  train_path: data/raw/train.csv
+  test_path: data/raw/Test.csv
+  test_fallback_path: data/raw/test.csv
+  sample_sub_path: data/raw/Submission.csv
+  baseline_sub_candidates:
+    - submissions/submission_064833_baseline.csv
+    - submission/submission_064833_baseline.csv
+    - submissions/submission.csv
+    - submission.csv
+  artifacts_dir: artifacts/session1
+  artifacts_s2_dir: artifacts/session2
+  artifacts_s3_dir: artifacts/session3
+  artifacts_s4_dir: artifacts/session4
+  artifacts_s5_dir: artifacts/session5
+  artifacts_s6_dir: artifacts/session6
+  artifacts_s7_dir: artifacts/session7
+  artifacts_s8_dir: artifacts/session8
+  artifacts_s9_dir: artifacts/session9
+  artifacts_s10_dir: artifacts/session10
+  embeddings_dir: artifacts/session3/embeddings
+  embeddings_s5_dir: artifacts/session5/embeddings
+  models_dir: artifacts/session10/models
+  models_s4_dir: artifacts/session4/models
+  models_s4_final_dir: artifacts/session4/models_final
+  models_s5_dir: artifacts/session5/models
+  models_s6_dir: artifacts/session6/models
+  models_s7_dir: artifacts/session7/models
+  models_s8_dir: artifacts/session8/models
+  models_s9_dir: artifacts/session9/models
+  models_s10_dir: artifacts/session10/models
+  external_enrichment_path: data/external/scholarly_enrichment.parquet
+  enrichment_audit_path: data/external/enrichment_audit.json
+  enrichment_checkpoint_path: data/external/enrichment_checkpoint.jsonl
+  deep_enrichment_v3_path: data/external/deep_scholarly_v3.parquet
+  author_profiles_path: data/external/author_profiles.parquet
+  deep_enrichment_v3_audit_path: data/external/deep_enrichment_v3_audit.json
+  dual_view_clean_l1_path: artifacts/session7/dual_view_clean_l1.npz
+  dual_view_clean_l2_path: artifacts/session7/dual_view_clean_l2.npz
+  audit_xlsx_s9: reports/tables/session9_final_experiments_and_error_analysis.xlsx
+  audit_xlsx_s10: reports/tables/session10_direction_b_ceiling_audit.xlsx
+  reports_tables_dir: reports/tables
+  figures_dir: reports/figures
+  report_md: reports/REPORT.md
+  report_pdf: reports/REPORT.pdf
+  submissions_dir: submissions
+  primary_sub_path: submissions/submission.csv
+  hedge_sub_path: submissions/submission_hedge.csv
+  s2_primary_archive_path: submissions/archive/session2_primary_063234.csv
+  s2_hedge_archive_path: submissions/archive/session2_hedge_063457.csv
+  s4_primary_archive_path: submissions/archive/session4_primary_064299.csv
+  s4_hedge_archive_path: submissions/archive/session4_hedge_064702.csv
+  s6_primary_archive_path: submissions/archive/session6_primary_064975.csv
+  s6_hedge_archive_path: submissions/archive/session6_hedge_065023.csv
+  s8_primary_archive_path: submissions/archive/session8_primary_064504.csv
+  s8_hedge_archive_path: submissions/archive/session8_hedge_065108.csv
+  s9_primary_archive_path: submissions/archive/session9_primary_065492.csv
+  s9_hedge_archive_path: submissions/archive/session9_hedge_065481.csv
+
+cv:
+  n_splits: 5
+  n_repeats: 5
+  w_lt713: 0.75
+  dup_weight: 0.5
+  inner_val_frac: 0.15
+  n_sim_trials: 1000
+  target_eval_n: 298
+
+pure_tabular_v5:
+  max_total_cols: 240
+  n_splits: 5
+  n_repeats: 5
+  w_lt713: 0.75
+  dup_weight: 0.5
+  inner_val_frac: 0.15
+  inner_cv_folds: 5
+  te_m_smooth: 10.0
+  oa_intro_svd_dim: 12
+  oa_intro_ridge_alpha: 15.0
+  oa_intro_logreg_C: 0.25
+  oa_intro_tfidf_max_features: 4000
+  car_min_support: 0.015
+  car_min_lift: 1.15
+  car_max_len: 3
+  car_top_terms: 60
+  car_cols:
+    - "oof_car_l5_max_lift"
+    - "oof_car_l5_sum_sup_lift"
+    - "oof_car_l5_count"
+    - "oof_car_l1_max_lift"
+    - "oof_car_l1_sum_sup_lift"
+    - "oof_car_l1_count"
+    - "oof_car_net_lift_score"
+  cat_features:
+    - "venue_cat"
+    - "sub_venue_cat"
+    - "doi_prefix_cat"
+    - "springer_isbn_cat"
+    - "auth_missing_cat"
+  text_features:
+    - "clean_title"
+    - "author_career_topics_summary"
+    - "citing_venues_top5"
+  models:
+    dense_v5_ord_compact_deepv3:
+      C_grid: [0.005, 0.015, 0.04]
+      inner_cv_folds: 3
+      max_iter: 800
+    catboost_v5_ordinal_deepv3:
+      depth: 5
+      l2_leaf_reg: 12.0
+      learning_rate: 0.04
+      iterations: 900
+      early_stopping_rounds: 80
+    lgbm_v5_ordinal_deepv3:
+      extra_trees: true
+      max_depth: 4
+      num_leaves: 15
+      min_child_samples: 30
+      colsample_bytree: 0.45
+      subsample: 0.80
+      subsample_freq: 1
+      reg_alpha: 1.5
+      reg_lambda: 8.0
+      learning_rate: 0.03
+      n_estimators: 800
+      early_stopping_rounds: 65
+    lgbm_v5_hurdle_deepv3:
+      extra_trees: true
+      max_depth: 4
+      num_leaves: 15
+      min_child_samples: 30
+      colsample_bytree: 0.45
+      subsample: 0.80
+      subsample_freq: 1
+      reg_alpha: 1.5
+      reg_lambda: 8.0
+      learning_rate: 0.03
+      n_estimators: 800
+      early_stopping_rounds: 65
+      hurdle_huber_weight: 0.65
+      hurdle_rank_weight: 0.35
+      batch_group_size: 298
+    xgb_v5_ordinal_deepv3:
+      tree_method: "hist"
+      max_depth: 4
+      min_child_weight: 18.0
+      colsample_bytree: 0.45
+      subsample: 0.75
+      reg_alpha: 1.0
+      reg_lambda: 10.0
+      learning_rate: 0.03
+      n_estimators: 800
+      early_stopping_rounds: 65
+
+finetuned_encoders_s10:
+  shared:
+    use_tf32: true
+    weight_decay: 0.02
+    warmup_ratio: 0.10
+    grad_clip: 1.0
+    label_smoothing: 0.03
+    multi_sample_dropouts: [0.1, 0.2, 0.3, 0.4, 0.5]
+    loss_weights:
+      ce: 0.40
+      ord_bce: 0.35
+      gain_smooth_l1: 0.15
+      pairwise_rank: 0.10
+    pairwise_margin: 0.15
+    pairwise_high_low_weight: 2.0
+    pairwise_queue_size: 24
+    eval_per_epoch: 2
+    patience_evals: 5
+    ce_ord_blend_alpha: 0.50
+    sel_nll_weight: 1.0
+    sel_auc_weight: 0.35
+    num_workers: 0
+    swa_top_k_checkpoints: 2
+    fold0_min_auc: 0.785
+    fold0_hard_abort_auc: 0.740
+    max_authors_prompt: 6
+    max_topics_prompt: 5
+    max_venues_prompt: 4
+    rag_abstract_max_words: 180
+    persona_top_l5_terms: 18
+    persona_top_l1_terms: 12
+    persona_max_features: 3000
+    persona_min_df: 2
+  models:
+    ft_bge_large_v5_compact_swa:
+      backbone: "BAAI/bge-large-en-v1.5"
+      fallback_backbone: "BAAI/bge-large-en-v1.5"
+      trust_remote_code: false
+      fallback_trust_remote_code: false
+      prompt_mode: "compact_v3"
+      max_length: 256
+      precision_mode: "bf16"
+      use_bf16: true
+      lr_encoder: 1.5e-5
+      fallback_lr_encoder: 1.0e-5
+      lr_head: 1.5e-4
+      llrd_decay: 0.94
+      batch_size: 16
+      grad_accum_steps: 1
+      epochs: 5
+      grad_checkpointing: false
+      swa_top_k_checkpoints: 2
+      fold0_min_auc: 0.785
+      fold0_hard_abort_auc: 0.740
+      l1_seeds: [42, 1042, 2042]
+      l2_seeds: [42]
+    ft_gte_large_long1024_v5:
+      backbone: "Alibaba-NLP/gte-large-en-v1.5"
+      fallback_backbone: "Snowflake/snowflake-arctic-embed-l-v2.0"
+      trust_remote_code: true
+      fallback_trust_remote_code: false
+      prompt_mode: "rich_v3"
+      max_length: 1024
+      precision_mode: "bf16"
+      use_bf16: true
+      lr_encoder: 1.2e-5
+      fallback_lr_encoder: 8.0e-6
+      lr_head: 1.5e-4
+      llrd_decay: 0.95
+      batch_size: 4
+      grad_accum_steps: 4
+      epochs: 5
+      grad_checkpointing: true
+      swa_top_k_checkpoints: 2
+      fold0_min_auc: 0.785
+      fold0_hard_abort_auc: 0.740
+      graceful_abort_on_guard: true
+      l1_seeds: [42, 1042]
+      l2_seeds: [42]
+    ft_bge_m3_long1024_v5_seed1042:
+      backbone: "BAAI/bge-m3"
+      fallback_backbone: "BAAI/bge-large-en-v1.5"
+      trust_remote_code: false
+      fallback_trust_remote_code: false
+      prompt_mode: "rich_v3"
+      max_length: 1024
+      precision_mode: "bf16"
+      use_bf16: true
+      lr_encoder: 1.2e-5
+      fallback_lr_encoder: 8.0e-6
+      lr_head: 1.5e-4
+      llrd_decay: 0.95
+      batch_size: 4
+      grad_accum_steps: 4
+      epochs: 5
+      grad_checkpointing: true
+      swa_top_k_checkpoints: 2
+      fold0_min_auc: 0.785
+      fold0_hard_abort_auc: 0.740
+      l1_seeds: [1042]
+      l2_seeds: [1042]
+    ft_cross_encoder_persona_bge_v5:
+      backbone: "BAAI/bge-reranker-v2-m3"
+      fallback_backbone: "BAAI/bge-reranker-large"
+      trust_remote_code: false
+      fallback_trust_remote_code: false
+      prompt_mode: "pairwise_persona_v3"
+      max_length: 768
+      precision_mode: "bf16"
+      use_bf16: true
+      lr_encoder: 1.0e-5
+      fallback_lr_encoder: 6.0e-6
+      lr_head: 1.5e-4
+      llrd_decay: 0.95
+      batch_size: 4
+      grad_accum_steps: 4
+      epochs: 5
+      grad_checkpointing: true
+      swa_top_k_checkpoints: 2
+      fold0_min_auc: 0.785
+      fold0_hard_abort_auc: 0.785
+      graceful_abort_on_guard: true
+      l1_seeds: [42]
+      l2_seeds: [42]
+  merge_2seed_spec:
+    out_name: "ft_bge_m3_long1024_v5_2seed"
+    base_dir: "artifacts/session9/models"
+    base_name: "ft_bge_m3_long1024_v4"
+    seed2_dir: "artifacts/session10/models"
+    seed2_name: "ft_bge_m3_long1024_v5_seed1042"
+    weight_base: 0.50
+    weight_seed2: 0.50
+
+optimization_s10:
+  strict_nested_calibration: true
+  use_inner_oof_temp: true
+  n_meta_folds: 5
+  n_sim_trials: 1000
+  target_eval_n: 298
+  quality_floor:
+    min_l1_auc: 0.780
+    min_l1_mean_298: 0.598
+    min_s10_encoder_auc: 0.785
+  s10_encoders:
+    - "ft_bge_large_v5_compact_swa"
+    - "ft_gte_large_long1024_v5"
+    - "ft_bge_m3_long1024_v5_2seed"
+    - "ft_bge_m3_long1024_v5_seed1042"
+    - "ft_cross_encoder_persona_bge_v5"
+  optional_models:
+    - "ft_cross_encoder_persona_bge_v5"
+    - "ft_gte_large_long1024_v5"
+  pool_modes:
+    anti_dc_v5_core:
+      - "ft_bge_large_v5_compact_swa"
+      - "ft_gte_large_long1024_v5"
+      - "ft_bge_m3_long1024_v5_2seed"
+      - "ft_cross_encoder_persona_bge_v5"
+      - "ft_bge_large_v3"
+      - "ft_rag_contrastive_bge_v3"
+      - "ft_bge_large_full"
+      - "dense_v5_ord_compact_deepv3"
+      - "catboost_v5_ordinal_deepv3"
+      - "lgbm_v5_ordinal_deepv3"
+      - "lgbm_v5_hurdle_deepv3"
+      - "xgb_v5_ordinal_deepv3"
+      - "lgbm_v4_residual_bc"
+    anti_dc_v5_plus_v2_anchors:
+      - "ft_bge_large_v5_compact_swa"
+      - "ft_gte_large_long1024_v5"
+      - "ft_bge_m3_long1024_v5_2seed"
+      - "ft_cross_encoder_persona_bge_v5"
+      - "ft_bge_large_v3"
+      - "ft_rag_contrastive_bge_v3"
+      - "ft_bge_large_full"
+      - "dense_v5_ord_compact_deepv3"
+      - "catboost_v5_ordinal_deepv3"
+      - "lgbm_v5_ordinal_deepv3"
+      - "lgbm_v5_hurdle_deepv3"
+      - "xgb_v5_ordinal_deepv3"
+      - "lgbm_v4_residual_bc"
+      - "dense_v2_ord_compact"
+      - "catboost_v2_ordinal"
+      - "lgbm_v2_hurdle"
+      - "xgb_v2_ordinal"
+      - "lgbm_v3_residual_boost"
+    full_quality_v5: null
+  candidate_models:
+    # S10 New Encoders v5
+    - "ft_bge_large_v5_compact_swa"
+    - "ft_gte_large_long1024_v5"
+    - "ft_bge_m3_long1024_v5_2seed"
+    - "ft_cross_encoder_persona_bge_v5"
+    # S10 Pure-Tabular v5 (25 folds, 0 Block A)
+    - "dense_v5_ord_compact_deepv3"
+    - "catboost_v5_ordinal_deepv3"
+    - "lgbm_v5_ordinal_deepv3"
+    - "lgbm_v5_hurdle_deepv3"
+    - "xgb_v5_ordinal_deepv3"
+    # S7/S5 Strong Encoders
+    - "ft_bge_large_v3"
+    - "ft_rag_contrastive_bge_v3"
+    - "ft_e5_large_v3"
+    - "ft_bge_large_full"
+    # S8 Stage-2 Full-2494 GBDTs, Specialists & Neural Net
+    - "lgbm_v4_residual_bc"
+    - "lgbm_v4_ordinal_full2494"
+    - "lgbm_v4_hurdle_full2494"
+    - "catboost_v4_multiclass_full2494"
+    - "catboost_v4_ordinal_full2494"
+    - "xgb_v4_multiclass_full2494"
+    - "xgb_v4_ordinal_full2494"
+    - "venue_specialist_routed_v4"
+    - "harmonic_dcg_net_v4"
+    # S4/S6 Diverse Strong Anchors
+    - "lgbm_v2_ordinal"
+    - "lgbm_v2_hurdle"
+    - "catboost_v2_ordinal"
+    - "xgb_v2_ordinal"
+    - "dense_v2_ord_compact"
+    - "lgbm_v3_residual_boost"
+  caruana:
+    n_steps: 35
+    init_top_k_cross_family: 3
+    do_backward_prune: true
+    loss_weights:
+      nll: 0.55
+      bce: 0.30
+      spearman: 0.15
+  logit_stacker_probs_only:
+    C_grid: [0.0005, 0.001, 0.003, 0.01, 0.03]
+  ordinal_logit_meta_stacker:
+    C_grid: [0.0005, 0.001, 0.003, 0.01, 0.03]
+    venues: ["cav", "kr", "lics", "lpnmr"]
+    use_disagreement_features: true
+  strategies:
+    - "caruana_prob_blend"
+    - "caruana_logit_geom_blend"
+    - "l2_logit_stacker_probs_only"
+    - "ordinal_logit_meta_stacker"
+    - "hybrid_caruana_ordinal_logit_50_50"
+  benchmark_gate:
+    min_l1_mean_298: 0.6270
+    max_cal_logloss: 1.13780
+    min_l2_mean_298: 0.6240
+  test_prior_alignment:
+    delta_oof: 0.0
+    per_venue_shrink_alphas: [0.0, 0.35, 0.50, 0.70]
+    n_sim_oof_shift: 200
+    bisection_lo: -1.5
+    bisection_hi: 0.5
+    bisection_iters: 60
+    tolerance_pp: 0.15
+  primary_policy:
+    channel_mode: "prob_derived"
+    decoupled: false
+    kappa_grid: [0.96, 0.98, 1.00, 1.02, 1.04, 1.06]
+    kept_min_pct: 56.5
+    kept_max_pct: 59.5
+    max_lpnmr_pct: 97.5
+    max_mean_prio: 2.80
+  hedge_policy:
+    channel_mode: "prob_derived"
+    decoupled: false
+    kappa_delta_grid: [0.04, 0.06, 0.08, 0.10, 0.12]
+    kept_min_pct: 54.5
+    kept_max_pct: 57.5
+    delta_below_primary_min_pp: 1.5
+    delta_below_primary_max_pp: 2.5
+    max_lpnmr_pct: 97.5
+    max_mean_prio: 2.80
+  cav_dnn_monitor_ids: [1747, 1925, 1627, 1837, 1710, 1648, 751]
+
+blending:
+  reg_lambda: 0.012
+  n_meta_folds: 5
+  mu_loss: "huber_rank"
+  strict_nested_calibration: true
+  optimize_risk_aversion: true
+  require_both_mean_and_p10: true
+  try_logit_stacking: true
+  logit_stacker_Cs: [0.0005, 0.001, 0.003, 0.01]
+  logit_stacker_ridge_alphas: [100.0, 300.0, 1000.0]

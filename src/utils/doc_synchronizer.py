@@ -12,8 +12,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from src.utils.config import ProjectConfig
-from src.utils.hardware_runtime import RuntimeProfile
+from src.utils.config import ProjectConfig, load_config
+from src.utils.hardware_runtime import RuntimeProfile, detect_hardware_profile
 
 CORE_PACKAGES: tuple[str, ...] = (
     "numpy",
@@ -1382,6 +1382,395 @@ def _format_session8_section(cfg: ProjectConfig) -> list[str]:
     return lines
 
 
+def _format_session9_section(cfg: ProjectConfig) -> list[str]:
+    import hashlib
+
+    root = cfg.project_root
+    s9_dir = root / "artifacts" / "session9"
+    ens_path = s9_dir / "ensemble_summary.json"
+    lb_path = s9_dir / "leaderboard_session9.csv"
+    ps_path = s9_dir / "prior_shift_audit.csv"
+    xlsx_s9 = cfg.reports_tables_dir / "session9_final_experiments_and_error_analysis.xlsx"
+    report_pdf = root / "reports" / "REPORT.pdf"
+
+    if not ens_path.exists() and not lb_path.exists():
+        return []
+
+    lines: list[str] = [
+        "### Session 9: S8 Regression Forensics, Quality-Floor Filtering, Anti-DC Caruana Pools & Test-Only Prior Alignment",
+        "",
+    ]
+
+    if ens_path.exists():
+        ens = json.loads(ens_path.read_text(encoding="utf-8"))
+        admitted = list(ens.get("admitted_models", []) or [])
+        rejected = list(ens.get("rejected_models", []) or [])
+        lines.extend(
+            [
+                f"#### Session 9 Quality-Floor Gate (`admitted={len(admitted)}`, `rejected={len(rejected)}`)",
+                "",
+                "- **Thresholds**: `min_l1_auc=0.775`, `min_l1_mean_298=0.595`, `min_s9_encoder_auc=0.785` (S8 weak models `graph_lp_v4_6layer`, `ft_deberta_v3_large_v3_fixed`, `ft_modernbert_large_long` excluded).",
+            ]
+        )
+        for rej in rejected:
+            lines.append(
+                f"- **Rejected (`{rej.get('name', '-')}`)**: `L1 AUC={_fmt_float(rej.get('l1_binary_auc'), 5)}`, "
+                f"`L1 Mean 298={_fmt_float(rej.get('l1_mean_298'), 5)}`, `Cal LL={_fmt_float(rej.get('l1_logloss_cal'), 4)}` — `{rej.get('reason', '-')}`."
+            )
+        for adm in admitted:
+            if adm.get("is_s9_encoder"):
+                w_cp = (ens.get("weights_caruana_prob", {}) or {}).get(adm["name"], 0.0)
+                w_cl = (ens.get("weights_caruana_logit", {}) or {}).get(adm["name"], 0.0)
+                lines.append(
+                    f"- **Admitted S9 Encoder (`{adm.get('name', '-')}`)**: `L1 AUC={_fmt_float(adm.get('l1_binary_auc'), 5)}`, "
+                    f"`L1 Mean 298={_fmt_float(adm.get('l1_mean_298'), 5)}`, `L2 Mean 298={_fmt_float(adm.get('l2_mean_298'), 5)}`, "
+                    f"`Caruana Prob w={_fmt_float(w_cp, 4)}`, `Caruana Logit w={_fmt_float(w_cl, 4)}`."
+                )
+        lines.append("")
+
+        grid = list(ens.get("pool_strategy_comparison", []) or [])
+        if grid:
+            lines.extend(
+                [
+                    "#### Multi-Pool × Strategy Nested 5-Fold Meta-CV Grid (`decoupled=False`, `delta_oof=0.0`)",
+                    "",
+                    "| Pool Mode | Models | Strategy | L1 Mean 298 | P10 298 | L1 AUC | Cal LogLoss | L2 Mean 298 | Delta Test Align |",
+                    "|---|---:|---|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for row in grid:
+                lines.append(
+                    f"| `{row.get('pool_mode', '-')}` | `{row.get('n_models', 0)}` | `{row.get('strategy', '-')}` | "
+                    f"`{_fmt_float(row.get('l1_mean_298'), 5)}` | `{_fmt_float(row.get('l1_p10_298'), 5)}` | "
+                    f"`{_fmt_float(row.get('l1_binary_auc'), 5)}` | `{_fmt_float(row.get('l1_cal_logloss'), 5)}` | "
+                    f"`{_fmt_float(row.get('l2_mean_298'), 5)}` | `{_fmt_float(row.get('delta_test_align'), 5)}` |"
+                )
+            lines.append("")
+
+        bench = dict(ens.get("benchmark_gate", {}) or {})
+        np_d = dict(ens.get("nested_primary", {}) or {})
+        nh_d = dict(ens.get("nested_hedge", {}) or {})
+        l2_p = dict(ens.get("layer2_ensemble", {}) or {})
+        l2_h = dict(ens.get("layer2_hedge", {}) or {})
+        fp = dict(ens.get("forensic_primary", {}) or {})
+        fh = dict(ens.get("forensic_hedge", {}) or {})
+        pa = dict(ens.get("prior_alignment", {}) or {})
+        lines.extend(
+            [
+                f"#### Session 9 Final Ensembles & Gate 9 (`gate_passed={ens.get('gate_passed')}`)",
+                "",
+                "| Variant | Pool / Strategy | Mean 298 | Std | P10 298 | Mean Q | Mean R | L1 AUC | Cal LL | L2 Mean 298 |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+                f"| **S9 Primary (`k={_fmt_float(ens.get('q_weight_kappa'), 2)}`)** | `{ens.get('winning_pool_mode')}/{ens.get('winning_strategy')}` | `{_fmt_float(np_d.get('mean_298'), 5)}` | `{_fmt_float(np_d.get('std_298'))}` | `{_fmt_float(np_d.get('p10_298'), 5)}` | `{_fmt_float(np_d.get('mean_Q'))}` | `{_fmt_float(np_d.get('mean_R'))}` | `{_fmt_float(np_d.get('binary_auc'), 5)}` | `{_fmt_float(np_d.get('logloss_cal'), 5)}` | `{_fmt_float(l2_p.get('mean_298'), 5)}` |",
+                f"| **S9 Hedge (`k={_fmt_float(ens.get('hedge_q_weight_kappa'), 2)}`)** | `{ens.get('hedge_pool_mode')}/{ens.get('hedge_strategy')}` | `{_fmt_float(nh_d.get('mean_298'), 5)}` | `{_fmt_float(nh_d.get('std_298'))}` | `{_fmt_float(nh_d.get('p10_298'), 5)}` | `{_fmt_float(nh_d.get('mean_Q'))}` | `{_fmt_float(nh_d.get('mean_R'))}` | `{_fmt_float(nh_d.get('binary_auc'), 5)}` | `{_fmt_float(nh_d.get('logloss_cal'), 5)}` | `{_fmt_float(l2_h.get('mean_298'), 5)}` |",
+                "",
+                f"- **Benchmark Gate**: `{'PASS' if bench.get('gate_passed') else 'FAIL'}` "
+                f"(`L1={_fmt_float(bench.get('primary_l1_mean_298'), 5)} >= {_fmt_float(bench.get('min_l1_mean_298'), 4)}`, "
+                f"`CalLL={_fmt_float(bench.get('primary_l1_cal_logloss'), 5)} <= {_fmt_float(bench.get('max_cal_logloss'), 4)}`, "
+                f"`L2={_fmt_float(bench.get('primary_l2_mean_298'), 5)} >= {_fmt_float(bench.get('min_l2_mean_298'), 4)}`).",
+                f"- **Test-Only Prior Alignment**: `delta_oof={_fmt_float(pa.get('delta_oof'), 1)}`, "
+                f"`Primary delta_test_align={_fmt_float(pa.get('delta_test_align'), 5)}`, "
+                f"`Hedge delta_test_align={_fmt_float(pa.get('hedge_delta_test_align'), 5)}`, "
+                f"`Aligned Test Mean P(worth)={_fmt_float(pa.get('aligned_test_worth_pct'), 2)}%` vs. "
+                f"`Expected (v,y)={_fmt_float(pa.get('expected_test_worth_vy_pct'), 2)}%` (`residual={float(pa.get('residual_pp', 0.0)):.2e}pp`).",
+                f"- **Forensic Bounds**: Primary kept=`{_fmt_float(fp.get('test_kept_pct'), 2)}%` (`{fp.get('test_kept_count', 0)}/596`, `lpnmr={_fmt_float((fp.get('venue_kept_pct') or {}).get('lpnmr'), 2)}%`), "
+                f"Hedge kept=`{_fmt_float(fh.get('test_kept_pct'), 2)}%` (`{fh.get('test_kept_count', 0)}/596`, `-{_fmt_float(fh.get('delta_below_primary_pp'), 2)}pp`), "
+                f"`non_paper_header=0/16`, `Primary-Hedge Spearman(Test mu)={_fmt_float(ens.get('primary_hedge_spearman_test_mu'), 5)}`.",
+                "",
+            ]
+        )
+
+        cav_tbl = list((ens.get("cav_dnn_rank_comparison", {}) or {}).get("table", []) or [])
+        if cav_tbl:
+            lines.extend(
+                [
+                    "#### CAV DNN Verification Paper Rank Recovery (`7` Monitor IDs)",
+                    "",
+                    "| Paper ID | S6 Hedge Rank | S8 Primary Rank (`064504`) | S8 Hedge Rank (`065108`) | S9 Primary Rank | S9 Hedge Rank | Gain (`S8P - S9P`) |",
+                    "|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for cr in sorted(cav_tbl, key=lambda x: int(x.get("S9_Primary_rank", 999))):
+                r8p = int(cr.get("S8_Primary_archived_rank", 0))
+                r9p = int(cr.get("S9_Primary_rank", 0))
+                lines.append(
+                    f"| `{int(cr['id'])}` | `#{int(cr['S6_Hedge_rank'])}` | `#{r8p}` | "
+                    f"`#{int(cr['S8_Hedge_archived_rank'])}` | **`#{r9p}`** | `#{int(cr['S9_Hedge_rank'])}` | **`+{r8p - r9p}`** |"
+                )
+            lines.append("")
+
+    if ps_path.exists():
+        ps_df = pd.read_csv(ps_path)
+        if len(ps_df) > 0:
+            lines.extend(
+                [
+                    "#### Session 9 Test-Only Prior Alignment Breakdown (`prior_shift_audit.csv`)",
+                    "",
+                    "| Venue | N OOF | OOF True % | Expected Test (v,y) % | OOF Pred % | Aligned Test Pred % | OOF Kept % | Test Kept % |",
+                    "|---|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for _, row in ps_df.iterrows():
+                lines.append(
+                    f"| `{row.get('venue', '-')}` | `{int(row.get('n_oof', 0))}` | "
+                    f"`{_fmt_float(row.get('oof_true_worth_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('expected_test_worth_vy'), 2)}%` | "
+                    f"`{_fmt_float(row.get('oof_pred_worth_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('test_pred_worth_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('oof_kept_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('test_kept_pct'), 2)}%` |"
+                )
+            lines.append("")
+
+    prim_sub = cfg.submissions_dir / "submission.csv"
+    hedge_sub = cfg.submissions_dir / "submission_hedge.csv"
+    prim_sha = hashlib.sha256(prim_sub.read_bytes()).hexdigest()[:16] if prim_sub.exists() else "pending"
+    hedge_sha = hashlib.sha256(hedge_sub.read_bytes()).hexdigest()[:16] if hedge_sub.exists() else "pending"
+    lines.extend(
+        [
+            "#### Session 9 Deliverables & Reproducibility Commands",
+            "",
+            "| Deliverable | Relative Location | Status / Checksum |",
+            "|---|---|---|",
+            f"| Primary Submission (S9) | `submissions/submission.csv` | `{'ready' if prim_sub.exists() else 'pending'}` (`sha256:{prim_sha}...`) |",
+            f"| Hedge Submission (S9) | `submissions/submission_hedge.csv` | `{'ready' if hedge_sub.exists() else 'pending'}` (`sha256:{hedge_sha}...`) |",
+            f"| Archived S8 Submissions | `submissions/archive/session8_{{primary_064504,hedge_065108}}.csv` | `{'ready' if (cfg.submissions_dir / 'archive' / 'session8_hedge_065108.csv').exists() else 'pending'}` |",
+            f"| Session 9 Audit Workbook (5 Tabs) | `reports/tables/session9_final_experiments_and_error_analysis.xlsx` | `{'ready' if xlsx_s9.exists() else 'pending'}` |",
+            f"| Session 9 Figures (2x 300-DPI PNG) | `reports/figures/fig{{1,2}}_session9_*.png` | `{'ready' if (root / 'reports' / 'figures' / 'fig2_session9_caruana_pools_and_progression.png').exists() else 'pending'}` |",
+            f"| Final Academic Report (Markdown + PDF) | `reports/REPORT.md`, `reports/REPORT.pdf` | `{'ready' if report_pdf.exists() else 'pending'}` |",
+            "",
+            "```powershell",
+            "# Offline evaluation / verification from cached Session 9 artifacts (Laptop CPU or PC)",
+            "uv run python main.py --mode evaluate --config configs/session9.yaml --profile laptop --seed 42",
+            "",
+            "# Regenerate Session 9 figures, 5-tab Excel workbook, PDF report, and docs",
+            "uv run python main.py --mode report --config configs/session9.yaml --profile auto --seed 42",
+            "```",
+            "",
+        ]
+    )
+    return lines
+
+
+def _format_session10_section(s10_summary: dict[str, Any] | None, cfg: ProjectConfig) -> list[str]:
+    import hashlib
+
+    root = cfg.project_root
+    s10_dir = root / "artifacts" / "session10"
+    ens_path = s10_dir / "ensemble_summary.json"
+    wp1_path = s10_dir / "wp1_tabular_v5_comparison.json"
+    alpha_path = s10_dir / "per_venue_alpha_ablation.json"
+    ps_path = s10_dir / "prior_shift_audit.csv"
+    xlsx_s10 = cfg.reports_tables_dir / "session10_direction_b_ceiling_audit.xlsx"
+    report_pdf = root / "reports" / "REPORT.pdf"
+
+    ens: dict[str, Any] = {}
+    if isinstance(s10_summary, dict):
+        if isinstance(s10_summary.get("ensemble"), dict) and s10_summary["ensemble"].get("session") == "session10":
+            ens = dict(s10_summary["ensemble"])
+        elif s10_summary.get("session") == "session10":
+            ens = dict(s10_summary)
+    if not ens and ens_path.exists():
+        ens = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    if not ens and not wp1_path.exists():
+        return []
+
+    lines: list[str] = [
+        "### Session 10: Direction B Non-LLM Ceiling on `Method-4` (Pure-Tabular v5, Pairwise Persona Cross-Encoder, Inner-OOF `T` & Shrunk Per-Venue Prior Alignment)",
+        "",
+    ]
+
+    if wp1_path.exists():
+        wp1 = json.loads(wp1_path.read_text(encoding="utf-8"))
+        lines.extend(
+            [
+                f"#### WP1: Pure-Tabular v5 (`{wp1.get('n_cols', 0)}` cols, `{wp1.get('n_block_a_cols', 0)}` Block A, `{wp1.get('n_l1_folds', 25)}` L1 / `{wp1.get('n_l2_folds', 5)}` L2 folds) vs. S4 v2",
+                "",
+                "| Pure-Tabular v5 Model | S4 v2 Baseline | v5 L1 298 | v2 L1 298 | v5 L1 AUC | v5 L1 Cal LL | v2 L1 Cal LL | v5 L2 298 | v2 L2 298 |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for c in wp1.get("comparisons", []):
+            lines.append(
+                f"| `{c.get('v5_model', '-')}` | `{c.get('v2_baseline', '-')}` | "
+                f"`{_fmt_float(c.get('v5_l1_mean_298'), 5)}` | `{_fmt_float(c.get('v2_l1_mean_298'), 5)}` | "
+                f"`{_fmt_float(c.get('v5_l1_binary_auc'), 5)}` | `{_fmt_float(c.get('v5_l1_logloss_cal'), 5)}` | "
+                f"`{_fmt_float(c.get('v2_l1_logloss_cal'), 5)}` | `{_fmt_float(c.get('v5_l2_mean_298'), 5)}` | "
+                f"`{_fmt_float(c.get('v2_l2_mean_298'), 5)}` |"
+            )
+        lines.append("")
+
+    if ens:
+        admitted = list(ens.get("admitted_models", []) or [])
+        rejected = list(ens.get("rejected_models", []) or [])
+        lines.extend(
+            [
+                f"#### WP2: Non-LLM Encoders & Quality-Floor Gate (`admitted={len(admitted)}`, `rejected={len(rejected)}`)",
+                "",
+                "- **Quality Floor**: `min_l1_auc=0.780`, `min_l1_mean_298=0.598`, `min_s10_encoder_auc=0.785`, `fold0_hard_abort_auc=0.740`.",
+            ]
+        )
+        w_cl = ens.get("weights_caruana_logit", {}) or {}
+        w_cp = ens.get("weights_caruana_prob", {}) or {}
+        for adm in admitted:
+            if adm.get("is_session_encoder") or adm.get("is_s9_encoder"):
+                lines.append(
+                    f"- **Admitted S10 Encoder (`{adm.get('name', '-')}`)**: `L1 AUC={_fmt_float(adm.get('l1_binary_auc'), 5)}`, "
+                    f"`L1 Mean 298={_fmt_float(adm.get('l1_mean_298'), 5)}`, `L2 Mean 298={_fmt_float(adm.get('l2_mean_298'), 5)}`, "
+                    f"`Cal LL={_fmt_float(adm.get('l1_logloss_cal'), 5)}`, `w_logit={_fmt_float(w_cl.get(adm['name'], 0.0), 4)}`, `w_prob={_fmt_float(w_cp.get(adm['name'], 0.0), 4)}`."
+                )
+        for rej in rejected:
+            lines.append(
+                f"- **Rejected / Guarded (`{rej.get('name', '-')}`)**: `L1 AUC={_fmt_float(rej.get('l1_binary_auc'), 5)}` — `{rej.get('reason', '-')}`."
+            )
+        lines.append("")
+
+        grid = list(ens.get("pool_strategy_comparison", []) or [])
+        if grid:
+            lines.extend(
+                [
+                    "#### WP3: 15-Cell `(Pool Mode x Strategy)` Nested 5-Fold Meta-CV Grid (`inner_oof_temp=True`, `decoupled=False`, `delta_oof=0.0`)",
+                    "",
+                    "| Pool Mode | Models | Strategy | L1 Mean 298 | P10 298 | L1 AUC | Cal LogLoss | L2 Mean 298 | Alpha* | Delta Test Align | Gate 10 |",
+                    "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---|",
+                ]
+            )
+            for row in grid:
+                lines.append(
+                    f"| `{row.get('pool_mode', '-')}` | `{row.get('n_models', 0)}` | `{row.get('strategy', '-')}` | "
+                    f"`{_fmt_float(row.get('l1_mean_298'), 5)}` | `{_fmt_float(row.get('l1_p10_298'), 5)}` | "
+                    f"`{_fmt_float(row.get('l1_binary_auc'), 5)}` | `{_fmt_float(row.get('l1_cal_logloss'), 5)}` | "
+                    f"`{_fmt_float(row.get('l2_mean_298'), 5)}` | `{_fmt_float(row.get('selected_alpha'), 2)}` | "
+                    f"`{_fmt_float(row.get('delta_test_align'), 5)}` | `{'PASS' if row.get('passes_benchmark_gate') else 'FAIL'}` |"
+                )
+            lines.append("")
+
+        bench = dict(ens.get("benchmark_gate", {}) or {})
+        np_d = dict(ens.get("nested_primary", {}) or {})
+        nh_d = dict(ens.get("nested_hedge", {}) or {})
+        l2_p = dict(ens.get("layer2_ensemble", {}) or {})
+        l2_h = dict(ens.get("layer2_hedge", {}) or {})
+        fp = dict(ens.get("forensic_primary", {}) or {})
+        fh = dict(ens.get("forensic_hedge", {}) or {})
+        pa = dict(ens.get("prior_alignment", {}) or {})
+        lines.extend(
+            [
+                f"#### Session 10 Final Ensembles & Gate 10 (`gate_passed={ens.get('gate_passed')}`)",
+                "",
+                "| Variant | Pool / Strategy | Mean 298 | Std | P10 298 | Mean Q | Mean R | L1 AUC | Cal LL | L2 Mean 298 |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+                f"| **S10 Primary (`k={_fmt_float(ens.get('q_weight_kappa'), 2)}`)** | `{ens.get('winning_pool_mode')}/{ens.get('winning_strategy')}` | `{_fmt_float(np_d.get('mean_298'), 5)}` | `{_fmt_float(np_d.get('std_298'))}` | `{_fmt_float(np_d.get('p10_298'), 5)}` | `{_fmt_float(np_d.get('mean_Q'))}` | `{_fmt_float(np_d.get('mean_R'))}` | `{_fmt_float(np_d.get('binary_auc'), 5)}` | `{_fmt_float(np_d.get('logloss_cal'), 5)}` | `{_fmt_float(l2_p.get('mean_298'), 5)}` |",
+                f"| **S10 Hedge (`k={_fmt_float(ens.get('hedge_q_weight_kappa'), 2)}`)** | `{ens.get('hedge_pool_mode')}/{ens.get('hedge_strategy')}` | `{_fmt_float(nh_d.get('mean_298'), 5)}` | `{_fmt_float(nh_d.get('std_298'))}` | `{_fmt_float(nh_d.get('p10_298'), 5)}` | `{_fmt_float(nh_d.get('mean_Q'))}` | `{_fmt_float(nh_d.get('mean_R'))}` | `{_fmt_float(nh_d.get('binary_auc'), 5)}` | `{_fmt_float(nh_d.get('logloss_cal'), 5)}` | `{_fmt_float(l2_h.get('mean_298'), 5)}` |",
+                "",
+                f"- **Benchmark Gate 10**: `{'PASS' if bench.get('gate_passed') else 'FAIL'}` "
+                f"(`L1={_fmt_float(bench.get('primary_l1_mean_298'), 5)} >= {_fmt_float(bench.get('min_l1_mean_298'), 4)}`, "
+                f"`CalLL={_fmt_float(bench.get('primary_l1_cal_logloss'), 5)} <= {_fmt_float(bench.get('max_cal_logloss'), 5)}`, "
+                f"`L2={_fmt_float(bench.get('primary_l2_mean_298'), 5)} >= {_fmt_float(bench.get('min_l2_mean_298'), 4)}`).",
+                f"- **Per-Venue Shrunk Prior Alignment (`alpha*={_fmt_float(pa.get('selected_alpha'), 2)}`)**: `delta_oof={_fmt_float(pa.get('delta_oof'), 1)}`, "
+                f"`delta_global={_fmt_float(pa.get('delta_test_align'), 5)}`, "
+                f"`max_venue_drift={_fmt_float(pa.get('test_max_venue_drift_pp'), 2)}pp`, "
+                f"`Aligned Test Mean P(worth)={_fmt_float(pa.get('aligned_test_worth_pct'), 2)}%` vs. "
+                f"`Expected (v,y)={_fmt_float(pa.get('expected_test_worth_vy_pct'), 2)}%` (`residual={float(pa.get('residual_pp', 0.0)):.2e}pp`).",
+                f"- **Forensic Bounds**: Primary kept=`{_fmt_float(fp.get('test_kept_pct'), 2)}%` (`{fp.get('test_kept_count', 0)}/596`, `lpnmr={_fmt_float((fp.get('venue_kept_pct') or {}).get('lpnmr'), 2)}%`), "
+                f"Hedge kept=`{_fmt_float(fh.get('test_kept_pct'), 2)}%` (`{fh.get('test_kept_count', 0)}/596`, `-{_fmt_float(fh.get('delta_below_primary_pp'), 2)}pp`), "
+                f"`non_paper_header=0/16`, `Primary-Hedge Spearman(Test mu)={_fmt_float(ens.get('primary_hedge_spearman_test_mu'), 5)}`.",
+                "",
+            ]
+        )
+
+        cav_tbl = list((ens.get("cav_dnn_rank_comparison", {}) or {}).get("table", []) or [])
+        if cav_tbl:
+            lines.extend(
+                [
+                    "#### CAV DNN Verification Monitor (`7` IDs: S8 Primary -> S9 Primary -> S10 Primary / S10 Hedge)",
+                    "",
+                    "| Paper ID | S8 Primary Rank | S9 Primary Rank | S10 Primary Rank (Prio) | S10 Hedge Rank (Prio) |",
+                    "|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for cr in sorted(cav_tbl, key=lambda x: int(x.get("S10_Primary_rank", 999))):
+                lines.append(
+                    f"| `{int(cr['id'])}` | `#{int(cr.get('S8_Primary_archived_rank', 0))}` | "
+                    f"`#{int(cr.get('S9_Primary_archived_rank', 0))}` | "
+                    f"`#{int(cr.get('S10_Primary_rank', 0))}` (`{_fmt_float(cr.get('S10_Primary_priority'), 3)}`) | "
+                    f"`#{int(cr.get('S10_Hedge_rank', 0))}` (`{_fmt_float(cr.get('S10_Hedge_priority'), 3)}`) |"
+                )
+            lines.append("")
+
+    if alpha_path.exists():
+        ab = json.loads(alpha_path.read_text(encoding="utf-8")).get("primary", {}) or {}
+        ab_rows = list(ab.get("alpha_ablation", []) or [])
+        if ab_rows:
+            lines.extend(
+                [
+                    f"#### Per-Venue Shrinkage Ablation (`alpha* = {_fmt_float(ab.get('selected_alpha'), 2)}`)",
+                    "",
+                    "| Alpha | Stable OOF | Within Tol | Max Venue Drift (pp) | Mean Abs Drift (pp) | OOF Sim Mean 298 |",
+                    "|---:|---|---|---:|---:|---:|",
+                ]
+            )
+            for ar in ab_rows:
+                lines.append(
+                    f"| `{_fmt_float(ar.get('alpha'), 2)}` | `{ar.get('stable_oof')}` | `{ar.get('within_overall_tol')}` | "
+                    f"`{_fmt_float(ar.get('test_max_venue_drift_pp'), 2)}pp` | `{_fmt_float(ar.get('test_mean_abs_venue_drift_pp'), 2)}pp` | "
+                    f"`{_fmt_float(ar.get('oof_sim_mean_298'), 5)}` |"
+                )
+            lines.append("")
+
+    if ps_path.exists():
+        ps_df = pd.read_csv(ps_path)
+        if len(ps_df) > 0:
+            lines.extend(
+                [
+                    "#### Session 10 Per-Venue Prior Alignment Audit (`prior_shift_audit.csv`)",
+                    "",
+                    "| Venue | N OOF | OOF True % | Expected Test (v,y) % | OOF Pred % | Aligned Test Pred % | OOF Kept % | Test Kept % |",
+                    "|---|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for _, row in ps_df.iterrows():
+                lines.append(
+                    f"| `{row.get('venue', '-')}` | `{int(row.get('n_oof', 0))}` | "
+                    f"`{_fmt_float(row.get('oof_true_worth_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('expected_test_worth_vy'), 2)}%` | "
+                    f"`{_fmt_float(row.get('oof_pred_worth_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('test_pred_worth_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('oof_kept_pct'), 2)}%` | "
+                    f"`{_fmt_float(row.get('test_kept_pct'), 2)}%` |"
+                )
+            lines.append("")
+
+    prim_sub = cfg.submissions_dir / "submission.csv"
+    hedge_sub = cfg.submissions_dir / "submission_hedge.csv"
+    prim_sha = hashlib.sha256(prim_sub.read_bytes()).hexdigest()[:16] if prim_sub.exists() else "pending"
+    hedge_sha = hashlib.sha256(hedge_sub.read_bytes()).hexdigest()[:16] if hedge_sub.exists() else "pending"
+    lines.extend(
+        [
+            "#### Session 10 Deliverables & Reproducibility Commands",
+            "",
+            "| Deliverable | Relative Location | Status / Checksum |",
+            "|---|---|---|",
+            f"| Primary Submission (S10) | `submissions/submission.csv` | `{'ready' if prim_sub.exists() else 'pending'}` (`sha256:{prim_sha}...`) |",
+            f"| Hedge Submission (S10) | `submissions/submission_hedge.csv` | `{'ready' if hedge_sub.exists() else 'pending'}` (`sha256:{hedge_sha}...`) |",
+            f"| Archived S2, S4, S6, S8 & S9 Submissions | `submissions/archive/session{{2,4,6,8,9}}_*.csv` | `{'ready' if (cfg.submissions_dir / 'archive' / 'session9_primary_065492.csv').exists() else 'pending'}` |",
+            f"| Session 10 Audit Workbook (5 Tabs) | `reports/tables/session10_direction_b_ceiling_audit.xlsx` | `{'ready' if xlsx_s10.exists() else 'pending'}` |",
+            f"| Session 10 Figures (2x 300-DPI PNG) | `reports/figures/fig{{1,2}}_session10_*.png` | `{'ready' if (root / 'reports' / 'figures' / 'fig2_session10_10session_ceiling_and_venue_alignment.png').exists() else 'pending'}` |",
+            f"| Final Academic Report (Markdown + PDF) | `reports/REPORT.md`, `reports/REPORT.pdf` | `{'ready' if report_pdf.exists() else 'pending'}` |",
+            "",
+            "```powershell",
+            "# Offline evaluation / verification from cached Session 10 artifacts (Laptop CPU or PC)",
+            "uv run python main.py --mode evaluate --config configs/session10.yaml --profile laptop --seed 42",
+            "",
+            "# Regenerate Session 10 figures, 5-tab Excel workbook, PDF report, and docs",
+            "uv run python main.py --mode report --config configs/session10.yaml --profile auto --seed 42",
+            "```",
+            "",
+        ]
+    )
+    return lines
+
+
 def _format_artifacts_and_readiness(
     cfg: ProjectConfig, summary: dict[str, Any]
 ) -> list[str]:
@@ -1411,25 +1800,35 @@ def _format_artifacts_and_readiness(
 
     wall_s = res.get("total_wall_seconds") if isinstance(res, dict) else None
     peak_mb = res.get("peak_rss_mb") if isinstance(res, dict) else None
+    s10_ready = (cfg.project_root / "artifacts" / "session10" / "ensemble_summary.json").exists()
+    s9_ready = (cfg.project_root / "artifacts" / "session9" / "ensemble_summary.json").exists()
     s8_ready = (cfg.project_root / "artifacts" / "session8" / "ensemble_summary.json").exists()
     s6_ready = (cfg.project_root / "artifacts" / "session6" / "ensemble_summary.json").exists()
     s4_ready = (cfg.project_root / "artifacts" / "session4" / "ensemble_summary.json").exists()
     readiness = (
-        "Session 8 submissions & final report ready."
-        if s8_ready and (cfg.submissions_dir / "submission.csv").exists()
+        "Session 10 submissions & final report ready."
+        if s10_ready and (cfg.submissions_dir / "submission.csv").exists()
         else (
-            "Session 6 submissions & final report ready."
-            if s6_ready and (cfg.submissions_dir / "submission.csv").exists()
+            "Session 9 submissions & final report ready."
+            if s9_ready and (cfg.submissions_dir / "submission.csv").exists()
             else (
-                "Session 4 submissions & final report ready."
-                if s4_ready and (cfg.submissions_dir / "submission.csv").exists()
+                "Session 8 submissions & final report ready."
+                if s8_ready and (cfg.submissions_dir / "submission.csv").exists()
                 else (
-                    "Session 2 submissions & report ready."
-                    if (cfg.submissions_dir / "submission.csv").exists()
+                    "Session 6 submissions & final report ready."
+                    if s6_ready and (cfg.submissions_dir / "submission.csv").exists()
                     else (
-                        "Ready for Session 2 (GBDT / Neural / Stacking models consuming cached `X_*_dense.parquet` and `X_*_sparse.npz`)."
-                        if (art_dir / "X_train_dense.parquet").exists()
-                        else "Pending Session 1 pipeline execution (`uv run python main.py --mode session1`)."
+                        "Session 4 submissions & final report ready."
+                        if s4_ready and (cfg.submissions_dir / "submission.csv").exists()
+                        else (
+                            "Session 2 submissions & report ready."
+                            if (cfg.submissions_dir / "submission.csv").exists()
+                            else (
+                                "Ready for Session 2 (GBDT / Neural / Stacking models consuming cached `X_*_dense.parquet` and `X_*_sparse.npz`)."
+                                if (art_dir / "X_train_dense.parquet").exists()
+                                else "Pending Session 1 pipeline execution (`uv run python main.py --mode session1`)."
+                            )
+                        )
                     )
                 )
             )
@@ -1483,24 +1882,49 @@ def _format_summary_block(cfg: ProjectConfig, summary: dict[str, Any]) -> str:
     parts.extend(_format_session6_section(cfg))
     parts.extend(_format_session7_section(cfg))
     parts.extend(_format_session8_section(cfg))
+    parts.extend(_format_session9_section(cfg))
+    parts.extend(_format_session10_section(summary.get("ensemble") if isinstance(summary.get("ensemble"), dict) else summary, cfg))
     parts.extend(_format_artifacts_and_readiness(cfg, summary if "resources" in summary else s1_summary))
     return "\n".join(parts).strip()
 
 
 def sync_all_docs(
-    cfg: ProjectConfig,
-    summary: dict[str, Any],
-    profile: RuntimeProfile,
+    cfg: ProjectConfig | None = None,
+    summary: dict[str, Any] | None = None,
+    profile: RuntimeProfile | None = None,
 ) -> list[Path]:
     """Idempotently synchronize README.md, Uptodate.md, and requirement.md."""
-    root = cfg.project_root
+    eff_cfg = cfg if cfg is not None else load_config()
+    eff_profile = profile if isinstance(profile, RuntimeProfile) else detect_hardware_profile()
+    if summary is not None:
+        eff_summary = summary
+    else:
+        s10_ens = eff_cfg.project_root / "artifacts" / "session10" / "ensemble_summary.json"
+        s9_ens = eff_cfg.project_root / "artifacts" / "session9" / "ensemble_summary.json"
+        s1_sum = _resolve_s1_dir(eff_cfg) / "session1_summary.json"
+        if s10_ens.exists():
+            eff_summary = {
+                "session": "session10_direction_b_ceiling",
+                "ensemble": json.loads(s10_ens.read_text(encoding="utf-8")),
+            }
+        elif s9_ens.exists():
+            eff_summary = {
+                "session": "session9_ensemble_and_report",
+                "ensemble": json.loads(s9_ens.read_text(encoding="utf-8")),
+            }
+        elif s1_sum.exists():
+            eff_summary = json.loads(s1_sum.read_text(encoding="utf-8"))
+        else:
+            eff_summary = {}
+
+    root = eff_cfg.project_root
     versions = collect_pinned_versions()
-    summary_md = _format_summary_block(cfg, summary)
-    hardware_md = _format_hardware_block(profile)
+    summary_md = _format_summary_block(eff_cfg, eff_summary)
+    hardware_md = _format_hardware_block(eff_profile)
 
     req_path = update_doc_file(
         root / "requirement.md",
-        {"REQUIREMENTS": _format_requirements_block(versions, profile)},
+        {"REQUIREMENTS": _format_requirements_block(versions, eff_profile)},
         default_template=(
             "# Environment & Package Requirements\n\n"
             "Managed with `uv` (`pyproject.toml` + `uv.lock`).\n\n"

@@ -18,11 +18,11 @@ uv run python main.py
 | Profile | `desktop_gpu` |
 | OS | `Windows 11` |
 | CPU Cores (phys / log) | `20` / `20` |
-| RAM (avail / total) | `20.67` / `31.72` GB |
+| RAM (avail / total) | `22.50` / `31.72` GB |
 | GPU | `NVIDIA GeForce RTX 5070 Ti (15.89 GB)` |
 | Device / `n_jobs` | `cuda` / `16` |
 | CatBoost / XGBoost | `GPU` / `cuda` |
-| Memory Budget | `14.47 GB` (`float32`) |
+| Memory Budget | `15.75 GB` (`float32`) |
 | Embedding Runtime | `batch=64`, `dtype=bfloat16`, `offline_cache_first=False` |
 <!-- AUTO:HARDWARE:END -->
 
@@ -547,6 +547,185 @@ uv run python main.py --mode evaluate --config configs/session8.yaml --profile l
 uv run python main.py --mode report --config configs/session8.yaml --profile auto --seed 42
 ```
 
+### Session 9: S8 Regression Forensics, Quality-Floor Filtering, Anti-DC Caruana Pools & Test-Only Prior Alignment
+
+#### Session 9 Quality-Floor Gate (`admitted=21`, `rejected=1`)
+
+- **Thresholds**: `min_l1_auc=0.775`, `min_l1_mean_298=0.595`, `min_s9_encoder_auc=0.785` (S8 weak models `graph_lp_v4_6layer`, `ft_deberta_v3_large_v3_fixed`, `ft_modernbert_large_long` excluded).
+- **Rejected (`ft_bge_reranker_large_v4`)**: `L1 AUC=0.74135`, `L1 Mean 298=0.57651`, `Cal LL=1.3184` — `L1 binary_auc 0.74135 < min_l1_auc 0.77500; L1 mean_298 0.57651 < min_l1_mean_298 0.59500; Session encoder L1 binary_auc 0.74135 < min_encoder_auc 0.78500`.
+- **Admitted S9 Encoder (`ft_bge_m3_long1024_v4`)**: `L1 AUC=0.78695`, `L1 Mean 298=0.60932`, `L2 Mean 298=0.61037`, `Caruana Prob w=0.0561`, `Caruana Logit w=0.0476`.
+
+#### Multi-Pool × Strategy Nested 5-Fold Meta-CV Grid (`decoupled=False`, `delta_oof=0.0`)
+
+| Pool Mode | Models | Strategy | L1 Mean 298 | P10 298 | L1 AUC | Cal LogLoss | L2 Mean 298 | Delta Test Align |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| `full_quality_filtered` | `21` | `caruana_prob_blend` | `0.62511` | `0.59982` | `0.82398` | `1.14350` | `0.62176` | `-0.02666` |
+| `full_quality_filtered` | `21` | `caruana_logit_geom_blend` | `0.62603` | `0.60085` | `0.82484` | `1.14453` | `0.62368` | `-0.06007` |
+| `full_quality_filtered` | `21` | `l2_logit_stacker_probs_only` | `0.62209` | `0.59740` | `0.81937` | `1.14508` | `0.62369` | `-0.08010` |
+| `full_quality_filtered` | `21` | `hybrid_caruana_logit_50_50` | `0.62495` | `0.60029` | `0.82307` | `1.13977` | `0.62243` | `-0.05426` |
+| `anti_dc_11` | `11` | `caruana_prob_blend` | `0.62432` | `0.59914` | `0.82443` | `1.14302` | `0.62268` | `-0.03709` |
+| `anti_dc_11` | `11` | `caruana_logit_geom_blend` | `0.62494` | `0.59961` | `0.82524` | `1.14349` | `0.62336` | `-0.05726` |
+| `anti_dc_11` | `11` | `l2_logit_stacker_probs_only` | `0.62447` | `0.59916` | `0.82093` | `1.14339` | `0.62353` | `-0.08690` |
+| `anti_dc_11` | `11` | `hybrid_caruana_logit_50_50` | `0.62542` | `0.60075` | `0.82411` | `1.13781` | `0.62276` | `-0.05341` |
+| `anti_dc_9_tight` | `9` | `caruana_prob_blend` | `0.62432` | `0.59914` | `0.82443` | `1.14302` | `0.62268` | `-0.03709` |
+| `anti_dc_9_tight` | `9` | `caruana_logit_geom_blend` | `0.62494` | `0.59961` | `0.82524` | `1.14349` | `0.62336` | `-0.05726` |
+| `anti_dc_9_tight` | `9` | `l2_logit_stacker_probs_only` | `0.62472` | `0.59955` | `0.82309` | `1.14218` | `0.62299` | `-0.07933` |
+| `anti_dc_9_tight` | `9` | `hybrid_caruana_logit_50_50` | `0.62505` | `0.60020` | `0.82520` | `1.13763` | `0.62332` | `-0.05121` |
+
+#### Session 9 Final Ensembles & Gate 9 (`gate_passed=True`)
+
+| Variant | Pool / Strategy | Mean 298 | Std | P10 298 | Mean Q | Mean R | L1 AUC | Cal LL | L2 Mean 298 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **S9 Primary (`k=0.98`)** | `anti_dc_11/hybrid_caruana_logit_50_50` | `0.62605` | `0.0194` | `0.60113` | `0.5309` | `0.7641` | `0.82411` | `1.13781` | `0.62335` |
+| **S9 Hedge (`k=1.06`)** | `anti_dc_9_tight/l2_logit_stacker_probs_only` | `0.62462` | `0.0196` | `0.59943` | `0.5417` | `0.7387` | `0.82309` | `1.14218` | `0.62204` |
+
+- **Benchmark Gate**: `PASS` (`L1=0.62605 >= 0.6260`, `CalLL=1.13781 <= 1.1407`, `L2=0.62335 >= 0.6224`).
+- **Test-Only Prior Alignment**: `delta_oof=0.0`, `Primary delta_test_align=-0.05341`, `Hedge delta_test_align=-0.07933`, `Aligned Test Mean P(worth)=59.98%` vs. `Expected (v,y)=59.98%` (`residual=1.42e-14pp`).
+- **Forensic Bounds**: Primary kept=`58.39%` (`348/596`, `lpnmr=94.59%`), Hedge kept=`56.21%` (`335/596`, `-2.18pp`), `non_paper_header=0/16`, `Primary-Hedge Spearman(Test mu)=0.99880`.
+
+#### CAV DNN Verification Paper Rank Recovery (`7` Monitor IDs)
+
+| Paper ID | S6 Hedge Rank | S8 Primary Rank (`064504`) | S8 Hedge Rank (`065108`) | S9 Primary Rank | S9 Hedge Rank | Gain (`S8P - S9P`) |
+|---:|---:|---:|---:|---:|---:|---:|
+| `1648` | `#19` | `#24` | `#15` | **`#10`** | `#11` | **`+14`** |
+| `1627` | `#14` | `#37` | `#21` | **`#13`** | `#15` | **`+24`** |
+| `1710` | `#15` | `#29` | `#16` | **`#16`** | `#16` | **`+13`** |
+| `1837` | `#18` | `#26` | `#12` | **`#17`** | `#18` | **`+9`** |
+| `1747` | `#10` | `#39` | `#20` | **`#20`** | `#20` | **`+19`** |
+| `1925` | `#46` | `#63` | `#45` | **`#46`** | `#45` | **`+17`** |
+| `751` | `#66` | `#80` | `#65` | **`#62`** | `#62` | **`+18`** |
+
+#### Session 9 Test-Only Prior Alignment Breakdown (`prior_shift_audit.csv`)
+
+| Venue | N OOF | OOF True % | Expected Test (v,y) % | OOF Pred % | Aligned Test Pred % | OOF Kept % | Test Kept % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `cav` | `657` | `54.34%` | `53.56%` | `52.06%` | `55.15%` | `48.25%` | `50.68%` |
+| `kr` | `404` | `71.78%` | `73.19%` | `71.58%` | `72.30%` | `79.95%` | `83.44%` |
+| `lics` | `604` | `52.32%` | `51.95%` | `50.87%` | `50.50%` | `44.70%` | `40.11%` |
+| `lpnmr` | `116` | `81.90%` | `85.11%` | `81.82%` | `86.54%` | `91.38%` | `94.59%` |
+| `ALL` | `1781` | `59.40%` | `59.98%` | `58.02%` | `59.98%` | `57.05%` | `58.39%` |
+
+#### Session 9 Deliverables & Reproducibility Commands
+
+| Deliverable | Relative Location | Status / Checksum |
+|---|---|---|
+| Primary Submission (S9) | `submissions/submission.csv` | `ready` (`sha256:1bbf9e7f2261f654...`) |
+| Hedge Submission (S9) | `submissions/submission_hedge.csv` | `ready` (`sha256:45b4779899739e53...`) |
+| Archived S8 Submissions | `submissions/archive/session8_{primary_064504,hedge_065108}.csv` | `ready` |
+| Session 9 Audit Workbook (5 Tabs) | `reports/tables/session9_final_experiments_and_error_analysis.xlsx` | `ready` |
+| Session 9 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session9_*.png` | `ready` |
+| Final Academic Report (Markdown + PDF) | `reports/REPORT.md`, `reports/REPORT.pdf` | `ready` |
+
+```powershell
+# Offline evaluation / verification from cached Session 9 artifacts (Laptop CPU or PC)
+uv run python main.py --mode evaluate --config configs/session9.yaml --profile laptop --seed 42
+
+# Regenerate Session 9 figures, 5-tab Excel workbook, PDF report, and docs
+uv run python main.py --mode report --config configs/session9.yaml --profile auto --seed 42
+```
+
+### Session 10: Direction B Non-LLM Ceiling on `Method-4` (Pure-Tabular v5, Pairwise Persona Cross-Encoder, Inner-OOF `T` & Shrunk Per-Venue Prior Alignment)
+
+#### WP1: Pure-Tabular v5 (`240` cols, `0` Block A, `25` L1 / `5` L2 folds) vs. S4 v2
+
+| Pure-Tabular v5 Model | S4 v2 Baseline | v5 L1 298 | v2 L1 298 | v5 L1 AUC | v5 L1 Cal LL | v2 L1 Cal LL | v5 L2 298 | v2 L2 298 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `dense_v5_ord_compact_deepv3` | `dense_v2_ord_compact` | `0.61947` | `0.61914` | `0.81121` | `1.19312` | `1.21203` | `0.60941` | `0.60733` |
+| `catboost_v5_ordinal_deepv3` | `catboost_v2_ordinal` | `0.61871` | `0.61796` | `0.81496` | `1.19290` | `1.19217` | `0.60675` | `0.60973` |
+| `lgbm_v5_ordinal_deepv3` | `lgbm_v2_ordinal` | `0.61668` | `0.61690` | `0.81567` | `1.19068` | `1.19418` | `0.61156` | `0.60984` |
+| `lgbm_v5_hurdle_deepv3` | `lgbm_v2_hurdle` | `0.61616` | `0.61986` | `0.81567` | `1.19381` | `1.19834` | `0.61165` | `0.60948` |
+| `xgb_v5_ordinal_deepv3` | `xgb_v2_ordinal` | `0.61768` | `0.61797` | `0.81549` | `1.20127` | `1.20508` | `0.61009` | `0.61481` |
+
+#### WP2: Non-LLM Encoders & Quality-Floor Gate (`admitted=26`, `rejected=2`)
+
+- **Quality Floor**: `min_l1_auc=0.780`, `min_l1_mean_298=0.598`, `min_s10_encoder_auc=0.785`, `fold0_hard_abort_auc=0.740`.
+- **Admitted S10 Encoder (`ft_bge_large_v5_compact_swa`)**: `L1 AUC=0.81059`, `L1 Mean 298=0.61860`, `L2 Mean 298=0.61691`, `Cal LL=1.16463`, `w_logit=0.2330`, `w_prob=0.2834`.
+- **Admitted S10 Encoder (`ft_bge_m3_long1024_v5_2seed`)**: `L1 AUC=0.79371`, `L1 Mean 298=0.60950`, `L2 Mean 298=0.61217`, `Cal LL=1.21520`, `w_logit=0.0000`, `w_prob=0.0000`.
+- **Admitted S10 Encoder (`ft_cross_encoder_persona_bge_v5`)**: `L1 AUC=0.80754`, `L1 Mean 298=0.61651`, `L2 Mean 298=0.60521`, `Cal LL=1.19723`, `w_logit=0.2738`, `w_prob=0.2747`.
+- **Rejected / Guarded (`ft_gte_large_long1024_v5`)**: `L1 AUC=0.73170` — `OPTIONAL_SKIPPED (ABORTED_FOLD0_GUARD: Fold-0 Early Guard abort: ge713 AUC=0.7317 < 0.7400 after fallback lr_encoder=8.0e-6)`.
+- **Rejected / Guarded (`ft_e5_large_v3`)**: `L1 AUC=0.77858` — `L1 binary_auc 0.77858 < min_l1_auc 0.78000`.
+
+#### WP3: 15-Cell `(Pool Mode x Strategy)` Nested 5-Fold Meta-CV Grid (`inner_oof_temp=True`, `decoupled=False`, `delta_oof=0.0`)
+
+| Pool Mode | Models | Strategy | L1 Mean 298 | P10 298 | L1 AUC | Cal LogLoss | L2 Mean 298 | Alpha* | Delta Test Align | Gate 10 |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `anti_dc_v5_core` | `12` | `caruana_prob_blend` | `0.62942` | `0.60423` | `0.82796` | `1.13264` | `0.62565` | `0.35` | `-0.01771` | `PASS` |
+| `anti_dc_v5_core` | `12` | `caruana_logit_geom_blend` | `0.62927` | `0.60399` | `0.82890` | `1.13242` | `0.62552` | `0.35` | `-0.04366` | `PASS` |
+| `anti_dc_v5_core` | `12` | `l2_logit_stacker_probs_only` | `0.63003` | `0.60486` | `0.82825` | `1.13202` | `0.62486` | `0.35` | `-0.09047` | `PASS` |
+| `anti_dc_v5_core` | `12` | `ordinal_logit_meta_stacker` | `0.62699` | `0.60134` | `0.82725` | `1.14476` | `0.62551` | `0.00` | `-0.09945` | `FAIL` |
+| `anti_dc_v5_core` | `12` | `hybrid_caruana_ordinal_logit_50_50` | `0.63019` | `0.60473` | `0.82936` | `1.12884` | `0.62433` | `0.00` | `-0.05533` | `PASS` |
+| `anti_dc_v5_plus_v2_anchors` | `17` | `caruana_prob_blend` | `0.63092` | `0.60591` | `0.83037` | `1.13155` | `0.62649` | `0.50` | `-0.01470` | `PASS` |
+| `anti_dc_v5_plus_v2_anchors` | `17` | `caruana_logit_geom_blend` | `0.63114` | `0.60604` | `0.83028` | `1.13243` | `0.62578` | `0.35` | `-0.05002` | `PASS` |
+| `anti_dc_v5_plus_v2_anchors` | `17` | `l2_logit_stacker_probs_only` | `0.62937` | `0.60419` | `0.82913` | `1.12959` | `0.62570` | `0.35` | `-0.09663` | `PASS` |
+| `anti_dc_v5_plus_v2_anchors` | `17` | `ordinal_logit_meta_stacker` | `0.62995` | `0.60478` | `0.82935` | `1.13266` | `0.62730` | `0.00` | `-0.12322` | `PASS` |
+| `anti_dc_v5_plus_v2_anchors` | `17` | `hybrid_caruana_ordinal_logit_50_50` | `0.63064` | `0.60592` | `0.83059` | `1.12644` | `0.62658` | `0.00` | `-0.05810` | `PASS` |
+| `full_quality_v5` | `26` | `caruana_prob_blend` | `0.62998` | `0.60470` | `0.82999` | `1.13238` | `0.62633` | `0.35` | `-0.01705` | `PASS` |
+| `full_quality_v5` | `26` | `caruana_logit_geom_blend` | `0.63030` | `0.60558` | `0.82978` | `1.13450` | `0.62596` | `0.35` | `-0.05194` | `PASS` |
+| `full_quality_v5` | `26` | `l2_logit_stacker_probs_only` | `0.62657` | `0.60186` | `0.82743` | `1.13161` | `0.62757` | `0.70` | `-0.08840` | `FAIL` |
+| `full_quality_v5` | `26` | `ordinal_logit_meta_stacker` | `0.62765` | `0.60210` | `0.82723` | `1.13553` | `0.62668` | `0.35` | `-0.10450` | `PASS` |
+| `full_quality_v5` | `26` | `hybrid_caruana_ordinal_logit_50_50` | `0.62965` | `0.60456` | `0.82951` | `1.12810` | `0.62604` | `0.00` | `-0.05486` | `PASS` |
+
+#### Session 10 Final Ensembles & Gate 10 (`gate_passed=True`)
+
+| Variant | Pool / Strategy | Mean 298 | Std | P10 298 | Mean Q | Mean R | L1 AUC | Cal LL | L2 Mean 298 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **S10 Primary (`k=1.00`)** | `anti_dc_v5_plus_v2_anchors/caruana_logit_geom_blend` | `0.63114` | `0.0191` | `0.60604` | `0.5381` | `0.7644` | `0.83028` | `1.13243` | `0.62578` |
+| **S10 Hedge (`k=1.06`)** | `anti_dc_v5_plus_v2_anchors/l2_logit_stacker_probs_only` | `0.62928` | `0.0192` | `0.60397` | `0.5395` | `0.7562` | `0.82913` | `1.12959` | `0.62470` |
+
+- **Benchmark Gate 10**: `PASS` (`L1=0.63114 >= 0.6270`, `CalLL=1.13243 <= 1.13780`, `L2=0.62578 >= 0.6240`).
+- **Per-Venue Shrunk Prior Alignment (`alpha*=0.35`)**: `delta_oof=0.0`, `delta_global=-0.05002`, `max_venue_drift=1.06pp`, `Aligned Test Mean P(worth)=59.98%` vs. `Expected (v,y)=59.98%` (`residual=1.57e-03pp`).
+- **Forensic Bounds**: Primary kept=`57.72%` (`344/596`, `lpnmr=94.59%`), Hedge kept=`55.87%` (`333/596`, `-1.85pp`), `non_paper_header=0/16`, `Primary-Hedge Spearman(Test mu)=0.99494`.
+
+#### CAV DNN Verification Monitor (`7` IDs: S8 Primary -> S9 Primary -> S10 Primary / S10 Hedge)
+
+| Paper ID | S8 Primary Rank | S9 Primary Rank | S10 Primary Rank (Prio) | S10 Hedge Rank (Prio) |
+|---:|---:|---:|---:|---:|
+| `1648` | `#24` | `#10` | `#12` (`9.117`) | `#12` (`9.105`) |
+| `1627` | `#37` | `#13` | `#15` (`8.836`) | `#18` (`8.792`) |
+| `1710` | `#29` | `#16` | `#19` (`8.453`) | `#16` (`8.883`) |
+| `1747` | `#39` | `#20` | `#36` (`7.915`) | `#22` (`8.628`) |
+| `1837` | `#26` | `#17` | `#37` (`7.893`) | `#15` (`8.961`) |
+| `1925` | `#63` | `#46` | `#54` (`6.888`) | `#49` (`7.478`) |
+| `751` | `#80` | `#62` | `#64` (`6.148`) | `#62` (`6.527`) |
+
+#### Per-Venue Shrinkage Ablation (`alpha* = 0.35`)
+
+| Alpha | Stable OOF | Within Tol | Max Venue Drift (pp) | Mean Abs Drift (pp) | OOF Sim Mean 298 |
+|---:|---|---|---:|---:|---:|
+| `0.00` | `True` | `True` | `1.63pp` | `1.07pp` | `0.63481` |
+| `0.35` | `True` | `True` | `1.06pp` | `0.69pp` | `0.63456` |
+| `0.50` | `True` | `True` | `0.82pp` | `0.53pp` | `0.63422` |
+| `0.70` | `False` | `True` | `0.49pp` | `0.32pp` | `0.63369` |
+
+#### Session 10 Per-Venue Prior Alignment Audit (`prior_shift_audit.csv`)
+
+| Venue | N OOF | OOF True % | Expected Test (v,y) % | OOF Pred % | Aligned Test Pred % | OOF Kept % | Test Kept % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `cav` | `657` | `54.34%` | `53.56%` | `52.65%` | `54.62%` | `47.18%` | `48.42%` |
+| `kr` | `404` | `71.78%` | `73.19%` | `71.22%` | `72.27%` | `78.22%` | `80.79%` |
+| `lics` | `604` | `52.32%` | `51.95%` | `51.40%` | `51.39%` | `44.70%` | `42.78%` |
+| `lpnmr` | `116` | `81.90%` | `85.11%` | `81.42%` | `85.34%` | `88.79%` | `94.59%` |
+| `ALL` | `1781` | `59.40%` | `59.98%` | `58.31%` | `59.98%` | `56.09%` | `57.72%` |
+
+#### Session 10 Deliverables & Reproducibility Commands
+
+| Deliverable | Relative Location | Status / Checksum |
+|---|---|---|
+| Primary Submission (S10) | `submissions/submission.csv` | `ready` (`sha256:1bbf9e7f2261f654...`) |
+| Hedge Submission (S10) | `submissions/submission_hedge.csv` | `ready` (`sha256:45b4779899739e53...`) |
+| Archived S2, S4, S6, S8 & S9 Submissions | `submissions/archive/session{2,4,6,8,9}_*.csv` | `ready` |
+| Session 10 Audit Workbook (5 Tabs) | `reports/tables/session10_direction_b_ceiling_audit.xlsx` | `ready` |
+| Session 10 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session10_*.png` | `ready` |
+| Final Academic Report (Markdown + PDF) | `reports/REPORT.md`, `reports/REPORT.pdf` | `ready` |
+
+```powershell
+# Offline evaluation / verification from cached Session 10 artifacts (Laptop CPU or PC)
+uv run python main.py --mode evaluate --config configs/session10.yaml --profile laptop --seed 42
+
+# Regenerate Session 10 figures, 5-tab Excel workbook, PDF report, and docs
+uv run python main.py --mode report --config configs/session10.yaml --profile auto --seed 42
+```
+
 ### Session 1 Artifact Inventory
 
 | Artifact | Relative Location | Status |
@@ -560,6 +739,6 @@ uv run python main.py --mode report --config configs/session8.yaml --profile aut
 | Session 1 Summary & Metadata | `artifacts/session1/session1_summary.json`, `metadata.json` | `ready` |
 | Session 1 Audit Workbook | `reports/tables/session1_eda_and_feature_audit.xlsx` | `ready` |
 
-- **Pipeline Status**: Session 8 submissions & final report ready.
+- **Pipeline Status**: Session 10 submissions & final report ready.
 - **Pipeline Wall Time / Peak RSS**: `103.68s` / `926.7 MB`
 <!-- AUTO:RESULTS:END -->

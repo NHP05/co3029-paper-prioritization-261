@@ -1,6 +1,6 @@
 ---
 title: "Hệ thống Xếp hạng Ưu tiên Đọc Bài báo Khoa học (CO3029 — Khai phá Dữ liệu)"
-subtitle: "Làm giàu Học thuật v3, Bộ mã hóa Full-2494 Phi-LLM, Stacking Hai Giai đoạn Full-2494, Chuyên gia Hội nghị & Chốt Chống Trôi Phân phối n=298 (Sessions 1–8)"
+subtitle: "Pure-Tabular v5 (25-Fold Deep-v3), Pairwise Persona Cross-Encoder, Inner-OOF Temperature, Per-Venue Shrunk Alignment & Chống Trôi n=298 (Sessions 1–10)"
 lang: vi
 ---
 
@@ -13,8 +13,8 @@ lang: vi
 >   2. `[CẦN ĐIỀN: Họ và tên — MSSV — Vai trò & đóng góp]`
 > - **GitHub Repository URL:** `[CẦN ĐIỀN: https://github.com/<org>/<repo>]`
 > - **Final Commit Hash:** `[CẦN ĐIỀN: git rev-parse HEAD]`
-> - **Submission Chính (`l2_logit_stacker / override_decoupled`, `delta=-0.25`, Session 8 Primary):** `submissions/submission.csv` (`59.40%` kept)
-> - **Submission Dự phòng (`l2_logit_stacker / prob_derived`, `kappa=1.05`, `delta=-0.05`, Session 8 Hedge):** `submissions/submission_hedge.csv` (`57.89%` kept)
+> - **Submission Chính (`anti_dc_v5_plus_v2_anchors | caruana_logit_geom_blend | prob_derived`, `kappa=1.00`, `alpha*=0.35`, `delta_global=-0.05002`, Session 10 Primary):** `submissions/submission.csv` (`57.72%` kept, `344/596`)
+> - **Submission Dự phòng (`anti_dc_v5_plus_v2_anchors | l2_logit_stacker_probs_only | prob_derived`, `kappa=1.06`, `alpha*=0.35`, `delta_global=-0.09663`, Session 10 Hedge):** `submissions/submission_hedge.csv` (`55.87%` kept, `333/596`)
 
 ---
 
@@ -33,10 +33,10 @@ Qua **8 phiên phát triển tích lũy (Sessions 1–8)**, hệ thống đã ti
    - **Regression & Cross-Venue `298`-Batch Learning-to-Rank:** `Ridge`, `lgbm_v4_hurdle_full2494` (`0.65` Huber + `0.35` LambdaRank nhóm `298`), `xgb_v2_ordinal`, và **`HarmonicDCGNet v4`** tối ưu trực tiếp surrogate khả vi của $\text{HarmonicDCG@298}$ trên batch `298` phân tầng (`L2 = 0.61455`).
    - **Clustering:** **Spherical K-Means** (`K=12` tiêu đề, `K=10` tóm tắt), **Multi-Prototype Clustering (`K=5` cho `L5` và `L1`)** trên không gian dual-view (`specter2`, `bge_large`, `e5_large_v2`), cộng phân cụm thành phần liên thông đồ thị tác giả.
    - **Frequent Itemsets & Association Rules (`FP-Growth` CARs):** Khai phá luật kết hợp bằng `mlxtend.fpgrowth` cô lập nội fold, nâng cấp ở Session 8 với **`AUTHOR_AREA=`** và **`CITING_VENUE_GROUP=`** (`car_cols`, 7 đặc trưng).
-4. **Hành trình 8 Phiên & Kết quả Cuối cùng (Zero-Leakage + Prior-Shift Guard):**
-   - **Historical Kaggle Public LB Milestones:** `0.60953` Baseline $\to$ `S2 0.63457` $\to$ `S4 0.64702` $\to$ `S6 0.65023` (lưu ý điểm Kaggle S8 chưa được nộp chấm nên tuyệt đối không bịa đặt trên bảng Public LB).
-   - **Local Strict Nested CV (`1,000` phân hoạch `298`, `calibration_source = "nested_oof_raw"`):** `S1 0.61390` $\to$ `S2 0.62010` $\to$ `S3 0.61958` $\to$ `S4 0.62300` $\to$ `S5 0.62333` $\to$ `S6 0.62425` $\to$ `S7 Best Encoder 0.61992` $\to$ **`S8 Nested Primary = 0.62660 ± 0.01938`** (`P10 = 0.60142`, `Q = 0.53301`, `R = 0.76129`, **`AUC = 0.82538`**, **`lics_main = 0.75114`**, **`Cal LL = 1.15594`**) và **`Layer 2 Author-GroupKFold = 0.62362`** (`AUC = 0.82167`), trong khi `venue_specialist_routed_v4` đẩy **`cav_main = 0.79618`** và `lgbm_v4_residual_bc` đạt **`L2 = 0.62528`**.
-   - **S8 Primary (`submissions/submission.csv`) & S8 Hedge (`submissions/submission_hedge.csv`):** Đạt chuẩn toàn bộ **Anti-Drift Gate**: Primary giữ **`59.40%`** (`354/596`, `lics=41.71%`, `lpnmr=97.30% < 97.5%`), Hedge giữ **`57.89%`** (`345/596`, thấp hơn Primary `1.51pp`, `L1 = 0.62493 ± 0.01965`, `L2 = 0.62238`, `cav_main = 0.78328`, `Spearman = 0.65792`).
+4. **Hành trình 10 Phiên & Kết quả Cuối cùng (Direction B Ceiling, Zero-Leakage + Per-Venue Shrunk Prior Alignment):**
+   - **Historical Kaggle Public LB Milestones:** `0.60953` Baseline $\to$ `S2 0.63457` $\to$ `S4 0.64702` $\to$ `S6 0.65023` $\to$ `S8 Primary 0.64504` (suy thoái) / **`S8 Hedge 0.65108`** (lưu ý điểm Kaggle S9/S10 chưa được nộp chấm nên tuyệt đối không bịa đặt trên bảng Public LB).
+   - **Local Strict Nested CV (`1,000` phân hoạch `298`, `calibration_source = "nested_oof_raw"`, `inner_oof_temp_used = True`):** `S1 0.61390` $\to$ `S2 0.62010` $\to$ `S4 0.62300` $\to$ `S6 0.62425` $\to$ `S8 Hedge 0.62493` $\to$ `S9 Primary 0.62605 (CalLL 1.13781, L2 0.62335)` $\to$ **`S10 Nested Primary = 0.63114 ± 0.01910`** (`P10 = 0.60604`, `Q = 0.53805`, `R = 0.76441`, **`AUC = 0.83028`**, **`Spearman = 0.66794`**, **`Cal LL = 1.13243`**, **`Layer 2 Author-GroupKFold = 0.62578`**), vượt trọn vẹn **3/3 ngưỡng Benchmark Gate 10** (`L1 >= 0.6270`, `CalLL <= 1.13780`, `L2 >= 0.6240`).
+   - **S10 Primary (`submissions/submission.csv`) & S10 Hedge (`submissions/submission_hedge.csv`):** Đạt chuẩn toàn bộ **Forensic Policy & Per-Venue Shrunk Prior Alignment** (`delta_oof = 0.0`, `alpha* = 0.35`, `max_venue_drift = 1.06pp`): Primary giữ **`57.72%`** (`344/596`, `lpnmr=94.59% < 97.5%`), Hedge giữ **`55.87%`** (`333/596`, `-1.85pp` dưới Primary, `L1 = 0.62928 ± 0.01919`, `CalLL = 1.12959`, `L2 = 0.62470`, `Spearman(Test mu) = 0.99494`).
 
 ---
 
@@ -142,7 +142,9 @@ Toàn bộ dữ liệu bổ sung và mô hình tiền huấn luyện đều đư
    - **CrossRef REST API** — chuẩn hóa DOI và đối chiếu metadata thư mục.
    - **arXiv Atom/PDF API** — tải và trích xuất phần mở đầu (Introduction snippets) từ `1,309` bài arXiv OA.
    - **OpenCitations v2 & Open-Access PDFs** (`747` OpenAlex OA + `38` S2 OA PDFs) — đối chiếu liên kết trích dẫn và văn bản mở hợp lệ.
-2. **Các Bộ mã hóa Tiền huấn luyện Phi-LLM Cục bộ (ZERO Generative LLMs, ZERO external LLM APIs, `<= 435M` tham số):**
+2. **Các Bộ mã hóa Tiền huấn luyện Phi-LLM Cục bộ (ZERO Generative LLMs, ZERO external LLM APIs, `<= 568M` tham số):**
+   - `BAAI/bge-m3` (`568M`, encoder-only — S9 `ft_bge_m3_long1024_v4`, ngữ cảnh `1,024` tokens + SWA-Lite top-2, đạt `L1 AUC = 0.78695 >= 0.785`, được tuyển vào ensemble).
+   - `BAAI/bge-reranker-large` (`560M`, encoder-only — S9 `ft_bge_reranker_large_v4`, ngữ cảnh `512` tokens + SWA-Lite top-2, chỉ đạt `L1 AUC = 0.74135 < 0.785`, bị bộ lọc Quality Floor loại bỏ).
    - `BAAI/bge-large-en-v1.5` (`335M`, encoder-only — dùng cho Dual-View Embeddings, `ft_bge_large_v3`, `ft_rag_contrastive_bge_v3`, và S5 `ft_bge_large_full`).
    - `microsoft/deberta-v3-large` (`435M`, encoder-only — `ft_deberta_v3_large_v3_fixed`, chạy `fp32` `llrd=0.96`).
    - `answerdotai/ModernBERT-large` (`395M`, encoder-only — `ft_modernbert_large_long`, ngữ cảnh `1,024` tokens cho OA intro).
@@ -213,17 +215,215 @@ Toàn bộ dữ liệu bổ sung và mô hình tiền huấn luyện đều đư
 
 ---
 
-## 7. Khả năng Tái lập Hai Phần cứng & Phụ lục Kiểm toán Tệp Kết quả
+## 7. Session 9: Giải phẫu Suy thoái S8, Bộ lọc Chất lượng, Caruana Chống Đếm Kép & Hiệu chỉnh Tiên nghiệm Chỉ-Test
+
+### 7.1 Giải phẫu Nguyên nhân Suy thoái Session 8 Primary (`0.64504` vs. S8 Hedge `0.65108` & S6 Hedge `0.65023`)
+
+Kết quả đối chiếu trên Kaggle Public LB cho thấy một nghịch lý rõ ràng ở Session 8: trong khi **S8 Hedge** (`l2_logit_stacker` trên xác suất thuần `prob_derived`) đạt **`0.65108`** (vượt S6 Hedge `0.65023`), thì **S8 Primary** lại tụt xuống **`0.64504`** (`-0.00604` so với Hedge). Kiểm toán forensic phát hiện **3 nguyên nhân gốc rễ**:
+
+1. **Rò rỉ trọng số vào các mô hình dưới ngưỡng chất lượng (`~22%` tổng trọng số):** Hồ `top_pruned_cross_family` của S8 đã giữ lại `graph_lp_v4_6layer` (`AUC = 0.69905`, `L1 = 0.57195`, trọng số `0.0745`), `ft_deberta_v3_large_v3_fixed` (`AUC = 0.74464`, `L1 = 0.58232`, `0.0668`), và `ft_modernbert_large_long` (`AUC = 0.76300`, `L1 = 0.59579`, `0.0790`). Việc pha trộn các mô hình có LogLoss cao (`1.269–1.356`) làm méo xác suất biên trên phân hoạch Test `298`.
+2. **Đếm kép Stage 2 & nhiễu tách kênh `override_decoupled = True`:** S8 Primary tách riêng kênh xếp hạng `mu` bằng Ridge trên toàn bộ `11` khối đặc trưng/OOF (`w_mu`) thay vì suy dẫn trực tiếp từ phân phối xác suất đã hiệu chỉnh (`prob_derived`). Điều này khuếch đại độ lệch trên cụm bài **CAV DNN Verification** (7 bài benchmark kiểm chứng mạng nơ-ron), đẩy thứ hạng của chúng rơi từ `#10..#66` (S6 Hedge) / `#12..#65` (S8 Hedge) xuống **`#24..#80`** ở S8 Primary!
+3. **Dịch chuyển logit `delta = -0.25` áp cả trên OOF lẫn Test:** Việc dịch chuyển `delta` trên OOF trộn lẫn hiệu chuẩn nội bộ với bù trôi Test, khiến `Calibrated LogLoss` của S8 Primary lên tới `1.15594` (kém hơn S7 Quick Blend `1.14065`).
+
+### 7.2 Nâng cấp Bộ mã hóa SWA-Lite S9 (`BGE-M3` vs. `BGE-Reranker`) & Cổng Kiểm soát Chất lượng (Quality Floor)
+
+Session 9 áp dụng **SWA-Lite** (trung bình hóa 2 checkpoint có tổng loss + AUC tốt nhất mỗi fold) cho hai kiến trúc phi-LLM mới trên toàn bộ `2,494` bài, đồng thời áp đặt **Quality Floor Gate** nghiêm ngặt (`min_l1_auc = 0.775`, `min_l1_mean_298 = 0.595`, `min_s9_encoder_auc = 0.785`):
+
+| Mô hình / Ứng viên | Họ / Session | Max Len / Precision | L1 AUC | L1 Mean 298 | L1 Cal LL | L2 Mean 298 | Trạng thái Quality Floor |
+|---|---|---|---:|---:|---:|---:|---|
+| `ft_bge_m3_long1024_v4` | `finetuned_encoder_s9` (`BAAI/bge-m3`, `568M`) | `1024` / `bf16` | **`0.78695`** | **`0.60932`** | `1.2263` | **`0.61037`** | **ADMITTED** (`>= 0.785`, Caruana Prob `w=0.0561`) |
+| `ft_bge_reranker_large_v4` | `finetuned_encoder_s9` (`BAAI/bge-reranker-large`, `560M`) | `512` / `bf16` | `0.74135` | `0.57651` | `1.3184` | `0.57720` | **REJECTED** (`< 0.775`, `< 0.595`, `< 0.785`) |
+| `ft_bge_large_v3` | `finetuned_encoder_s7` | `512` / `bf16` | **`0.80983`** | **`0.61992`** | `1.1662` | `0.61072` | **ADMITTED** (Caruana Prob `w=0.5311`, Hybrid `0.3059`) |
+| `ft_rag_contrastive_bge_v3` | `finetuned_encoder_s7` | `512` / `bf16` | `0.78781` | `0.61051` | `1.2130` | `0.61297` | **ADMITTED** (Hybrid `w=0.0455`) |
+| `ft_bge_large_full` | `finetuned_encoder_s5` | `512` / `bf16` | `0.79050` | `0.61226` | `1.1986` | `0.61176` | **ADMITTED** (Hybrid `w=0.0455`) |
+| `ft_e5_large_v3` | `finetuned_encoder_s7` | `512` / `bf16` | `0.77858` | `0.59928` | `1.2451` | `0.60420` | **ADMITTED** (Hybrid `w=0.0455`) |
+| `ft_modernbert_large_long` | `finetuned_encoder_s7` | `1024` / `bf16` | `0.76300` | `0.59579` | `1.2690` | `0.60264` | **EXCLUDED** (S8 yếu, `< 0.775`) |
+| `ft_deberta_v3_large_v3_fixed` | `finetuned_encoder_s7` | `512` / `fp32` | `0.74464` | `0.58232` | `1.2867` | `0.58069` | **EXCLUDED** (S8 yếu, `< 0.775`) |
+| `graph_lp_v4_6layer` | `graph_lp_v4` (S8) | Graph 6-layer | `0.69905` | `0.57195` | `1.3562` | `0.57024` | **EXCLUDED** (S8 yếu, `< 0.775`) |
+
+- **Lý do `BGE-Reranker` thất bại trong khi `BGE-M3` vượt ngưỡng:** `BAAI/bge-reranker-large` được tiền huấn luyện dưới dạng cross-encoder cho cặp `(query, passage)`, nên khi đưa vào biểu diễn đơn văn bản (`rich_v3`) mất ổn định biểu diễn và chỉ đạt `AUC = 0.74135`. Trái lại, `BAAI/bge-m3` là bi-encoder đa ngữ cảnh dài `1,024` tokens, tiếp nhận trọn vẹn phần mở đầu OA PDF mà không bị cắt cụt, đạt `L2 = 0.61037` (`L2 AUC = 0.79173`) và được Caruana chọn trực tiếp trong cả không gian xác suất (`5.61%`) lẫn logit (`4.76%`).
+- Tổng cộng **`21 / 22`** ứng viên Session 9 vượt Quality Floor (`1` bị loại: `ft_bge_reranker_large_v4`), cộng với 3 mô hình yếu của S8 bị loại từ đầu.
+
+![Phân tích suy thoái Session 8, kiểm toán bộ mã hóa Quality Floor và khôi phục hạng bài CAV DNN Verification ở Session 9](figures/fig1_session9_regression_forensics_and_encoders.png)
+
+### 7.3 Lưới Chọn lọc Caruana Đa Hồ × Chiến lược (`12` Tổ hợp Nested 5-Fold Meta-CV)
+
+Để giải quyết hiện tượng đếm kép Stage 2, Session 9 đánh giá đồng thời **3 hồ ứng viên** (`full_quality_filtered` 21 mô hình, `anti_dc_11` 11 mô hình chống đếm kép, và `anti_dc_9_tight` 9 mô hình tối giản) trên **4 chiến lược** (`caruana_prob_blend`, `caruana_logit_geom_blend`, `l2_logit_stacker_probs_only`, `hybrid_caruana_logit_50_50`), toàn bộ khóa cứng **`decoupled = False`** (`prob_derived`) và **`delta_oof = 0.0`**:
+
+| Hồ Mô hình | Số MH | Chiến lược | L1 Mean 298 | P10 298 | L1 AUC | L1 Cal LL | L2 Mean 298 | `delta_test_align` |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| `full_quality_filtered` | `21` | `caruana_prob_blend` | `0.62511` | `0.59982` | `0.82398` | `1.14350` | `0.62176` | `-0.02666` |
+| `full_quality_filtered` | `21` | `caruana_logit_geom_blend` | `0.62603` | `0.60085` | `0.82484` | `1.14453` | `0.62368` | `-0.06007` |
+| `full_quality_filtered` | `21` | `l2_logit_stacker_probs_only` | `0.62209` | `0.59740` | `0.81937` | `1.14508` | `0.62369` | `-0.08010` |
+| `full_quality_filtered` | `21` | `hybrid_caruana_logit_50_50` | `0.62495` | `0.60029` | `0.82307` | `1.13977` | `0.62243` | `-0.05426` |
+| `anti_dc_11` | `11` | `caruana_prob_blend` | `0.62432` | `0.59914` | `0.82443` | `1.14302` | `0.62268` | `-0.03709` |
+| `anti_dc_11` | `11` | `caruana_logit_geom_blend` | `0.62494` | `0.59961` | `0.82524` | `1.14349` | `0.62336` | `-0.05726` |
+| `anti_dc_11` | `11` | `l2_logit_stacker_probs_only` | `0.62447` | `0.59916` | `0.82093` | `1.14339` | `0.62353` | `-0.08690` |
+| **`anti_dc_11`** | **`11`** | **`hybrid_caruana_logit_50_50` (`k=0.98` Primary)** | **`0.62605`** | **`0.60113`** | `0.82411` | **`1.13781`** | **`0.62335`** | **`-0.05341`** |
+| `anti_dc_9_tight` | `9` | `caruana_prob_blend` | `0.62432` | `0.59914` | `0.82443` | `1.14302` | `0.62268` | `-0.03709` |
+| `anti_dc_9_tight` | `9` | `caruana_logit_geom_blend` | `0.62494` | `0.59961` | `0.82524` | `1.14349` | `0.62336` | `-0.05726` |
+| **`anti_dc_9_tight`** | **`9`** | **`l2_logit_stacker_probs_only` (`k=1.06` Hedge)** | **`0.62462`** | **`0.59943`** | `0.82309` | `1.14218` | **`0.62204`** | **`-0.07933`** |
+| `anti_dc_9_tight` | `9` | `hybrid_caruana_logit_50_50` | `0.62505` | `0.60020` | `0.82520` | `1.13763` | `0.62332` | `-0.05121` |
+
+- **Benchmark Gate 9 (`gate_passed = True`):** Primary (`anti_dc_11 | hybrid_caruana_logit_50_50`, $\kappa = 0.98$, `T* = 0.9234`) đạt **`L1 = 0.62605`** ($\ge 0.6260$), **`Cal LL = 1.13781`** ($\le 1.1407$, giảm `-0.01813` so với S8 Primary `1.15594` và vượt cả S7 Quick Blend `1.14065`), và **`L2 = 0.62335`** ($\ge 0.6224$). Phân bổ trọng số Caruana tập trung rõ nét vào 4 trụ cột bổ trợ: `ft_bge_large_v3` (`w_prob = 0.5311`, `hybrid = 0.3059`), `dense_v2_ord_compact` (`0.2756`, `hybrid = 0.1605`), `catboost_v2_ordinal` (`0.1372`, `hybrid = 0.1462`), và `ft_bge_m3_long1024_v4` (`0.0561`, `hybrid = 0.0693`), cùng `0.0455` mỗi mô hình còn lại trong `anti_dc_11` từ thành phần `l2_logit_stacker_probs_only`.
+- **Hedge (`anti_dc_9_tight | l2_logit_stacker_probs_only`, $\kappa = 1.06$, `T* = 0.9706`):** Giữ `335/596` (`56.21%`, thấp hơn Primary `2.18pp` trong biên `[1.5, 2.5]pp`), tương quan Spearman trên Test với Primary đạt **`0.99880`**.
+
+![Lưới Caruana đa hồ x chiến lược, tiến trình đa phiên và hiệu chỉnh tiên nghiệm chỉ-Test ở Session 9](figures/fig2_session9_caruana_pools_and_progression.png)
+
+### 7.4 Hiệu chỉnh Tiên nghiệm Chỉ-Test (`delta_oof = 0.0` vs. `delta_test_align`) & Bảng Khôi phục CAV DNN Verification
+
+Session 9 loại bỏ hoàn toàn việc dịch logit trên OOF (`delta_oof = 0.0`), và giải bài toán tìm $\Delta_{\text{test}}$ bằng chia đôi 60 bước sao cho trung bình $P_{\text{test}}(y > 1)$ sau hiệu chỉnh khớp chính xác kỳ vọng phân bố `(venue, year)` từ tập huấn luyện (`59.9834%`):
+
+| Hội nghị | `N OOF` | OOF True Worth % | Expected Test `(v,y)` % | OOF Pred Worth % | Aligned Test Pred Worth % | OOF Kept % | Test Kept % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `cav` | `657` | `54.34%` | `53.56%` | `52.06%` | `55.15%` | `48.25%` | `50.68%` |
+| `kr` | `404` | `71.78%` | `73.19%` | `71.58%` | `72.30%` | `79.95%` | `83.44%` |
+| `lics` | `604` | `52.32%` | `51.95%` | `50.87%` | `50.50%` | `44.70%` | `40.11%` |
+| `lpnmr` | `116` | `81.90%` | `85.11%` | `81.82%` | `86.54%` | `91.38%` | `94.59%` |
+| **`ALL`** | **`1,781`** | **`59.40%`** | **`59.98%`** | **`58.02%`** | **`59.98%`** *(Unshifted `60.89%`)* | **`57.05%`** | **`58.39%`** (`348/596`) |
+
+Nhờ khóa `prob_derived` (`decoupled = False`) và loại bỏ mô hình dưới ngưỡng + đếm kép Stage 2, toàn bộ **7 bài CAV DNN Verification** được khôi phục thứ hạng vượt bậc so với bản S8 Primary bị suy thoái:
+
+| Paper ID | Hội nghị | Tiêu đề | S6 Hedge (`0.65023`) | S8 Primary (`064504`) | S8 Hedge (`065108`) | **S9 Primary (`submission.csv`)** | **S9 Hedge (`submission_hedge.csv`)** | Cải thiện Hạng (`S8P -> S9P`) |
+|---:|---|---|---:|---:|---:|---:|---:|---:|
+| `1648` | `cav_main` | *NNV 2.0: The Neural Network Verification Tool.* | `#19` (`8.736`) | `#24` (`8.243`) | `#15` (`8.988`) | **`#10`** (`9.200`) | `#11` (`9.156`) | **`+14`** |
+| `1627` | `cav_main` | *Supporting Standardization of NN Verification with VNNLIB...* | `#14` (`8.808`) | `#37` (`7.564`) | `#21` (`8.793`) | **`#13`** (`9.056`) | `#15` (`8.927`) | **`+24`** |
+| `1710` | `cav_main` | *Neural Networks in Imandra: Matrix Representation...* | `#15` (`8.788`) | `#29` (`7.983`) | `#16` (`8.912`) | **`#16`** (`8.924`) | `#16` (`8.924`) | **`+13`** |
+| `1837` | `cav_main` | *NNrepair: Constraint-Based Repair of NN Classifiers.* | `#18` (`8.743`) | `#26` (`8.100`) | `#12` (`9.028`) | **`#17`** (`8.836`) | `#18` (`8.805`) | **`+9`** |
+| `1747` | `cav_main` | *VPN: Verification of Poisoning in Neural Networks.* | `#10` (`8.962`) | `#39` (`7.526`) | `#20` (`8.814`) | **`#20`** (`8.636`) | `#20` (`8.767`) | **`+19`** |
+| `1925` | `cav_main` | *Systematic Generation of Diverse Benchmarks for DNN Verif.* | `#46` (`7.509`) | `#63` (`6.032`) | `#45` (`7.744`) | **`#46`** (`7.476`) | `#45` (`7.608`) | **`+17`** |
+| `751` | `kr_main` | *Embed2Sym - Scalable neurosymbolic Reasoning...* | `#66` (`6.039`) | `#80` (`5.477`) | `#65` (`6.360`) | **`#62`** (`6.457`) | `#62` (`6.638`) | **`+18`** |
+
+### 7.5 Bảng Tổng hợp Tiến trình Toàn cục (`S1 -> S9`) & Kết luận
+
+| Phiên / Mốc | Bối cảnh Đánh giá | L1 Mean 298 | L1 P10 | L1 AUC | Spearman | Cal LL | L2 Mean 298 | Test Kept % |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **S1 Dense Baseline** (`268d`) | Local L1/L2 | `0.61390` | `0.58826` | `0.8098` | `0.6155` | `1.2319` | `0.59520` | — |
+| **S2 7-Fam Nested** | Local (`LB 0.63457`) | `0.62010` | `0.59504` | `0.8108` | `0.6251` | `1.1939` | `0.60780` | — |
+| **S4 8-Fam Nested** | Local (`LB 0.64702`) | `0.62300` | `0.59743` | `0.8170` | `0.6319` | `1.1712` | `0.61780` | — |
+| **S6 Final Nested Primary** | Local (`LB 0.64975 / 0.65023`) | `0.62425` | `0.59921` | `0.8238` | `0.6497` | `1.1551` | `0.62082` | `61.58%` |
+| **S7 Quick Blend (`5Enc+S4`)** | Local Reference | `0.62941` | `0.60434` | `0.8257` | — | `1.1407` | `0.62260` | `64.26%` |
+| **S8 Primary (Archived)** | `LB 0.64504` (`override_decoupled`) | `0.62660` | `0.60142` | `0.8254` | `0.6520` | `1.1559` | `0.62362` | `59.40%` |
+| **S8 Hedge (Archived)** | `LB 0.65108` (`prob_derived`) | `0.62493` | `0.59912` | `0.8251` | `0.6579` | `1.1484` | `0.62238` | `57.89%` |
+| **S9 Primary (`anti_dc_11`)** | **Gate 9 PASS (`prob_derived`)** | **`0.62605`** | **`0.60113`** | `0.8241` | **`0.6581`** | **`1.1378`** | **`0.62335`** | **`58.39%`** (`348`) |
+| **S9 Hedge (`anti_dc_9_tight`)** | **Backup (`k=1.06, prob_derived`)** | `0.62462` | `0.59943` | `0.8231` | `0.6569` | `1.1422` | `0.62204` | **`56.21%`** (`335`) |
+
+---
+
+## 7B. Session 10: Đẩy Trần Direction B Phi-LLM trên `Method-4`
+
+Session 10 triển khai một đợt đẩy trần có hệ thống theo **Hướng B (Pure Non-LLM, `<= 568M` tham số, 0 generative LLMs, 0 API ngoài)** trên kiến trúc `Method-4`, đánh thẳng vào 4 điểm nghẽn còn lại sau Session 9: (1) thiếu các mô hình bảng **Pure-Tabular** thế hệ mới (`0` cột Block A) được trang bị **Deep Enrichment v3** và **OA Intro SVD**; (2) thiếu một **Pairwise Persona Cross-Encoder** đúng bản chất truy vấn–tài liệu; (3) sai lệch **In-Sample `T` Fit** bên trong `l2_logit_stacker` ở Meta-CV; và (4) trôi phân phối cục bộ từng hội nghị khi hiệu chỉnh tiên nghiệm toàn cục ($\alpha = 0$).
+
+### 7B.1 WP1: Pure-Tabular v5 (`240` cột, `0` Block A, `25` Fold L1 / `5` Fold L2) vs. S4 v2
+
+Để ngăn triệt để hiện tượng đếm kép Stage 2, WP1 xây dựng bộ đặc trưng **`pure_tabular_v5`** gồm đúng **`240` cột** chia thành 3 khối hoàn toàn cô lập nội fold (`151` cột `block1_s3_core_compact` + `58` cột `block2_deep_enrichment_v3` + `31` cột `block3_dual_view_plus_cars`), tuyệt đối **`0` cột Block A** (`s2_enc_*`, `enc_*`, `ft_*`), huấn luyện lại cả 5 họ bảng trên trọn vẹn **`25` fold L1** (`5x5`) và **`5` fold L2** (`Author-GroupKFold`):
+
+| Mô hình Pure-Tabular v5 | Đối chứng S4 v2 | v5 L1 298 | v2 L1 298 | $\Delta$ L1 | v5 L1 AUC | v5 L1 Cal LL | v2 L1 Cal LL | $\Delta$ Cal LL | v5 L2 298 | v2 L2 298 | $\Delta$ L2 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `dense_v5_ord_compact_deepv3` | `dense_v2_ord_compact` | **`0.61947`** | `0.61914` | `+0.00033` | `0.81121` | **`1.19312`** | `1.21203` | **`-0.01891`** | **`0.60941`** | `0.60733` | **`+0.00208`** |
+| `catboost_v5_ordinal_deepv3` | `catboost_v2_ordinal` | **`0.61871`** | `0.61796` | **`+0.00075`** | **`0.81496`** | `1.19290` | `1.19217` | `+0.00073` | `0.60675` | `0.60973` | `-0.00298` |
+| `lgbm_v5_ordinal_deepv3` | `lgbm_v2_ordinal` | `0.61668` | `0.61690` | `-0.00022` | **`0.81567`** | **`1.19068`** | `1.19418` | **`-0.00350`** | **`0.61156`** | `0.60984` | **`+0.00171`** |
+| `lgbm_v5_hurdle_deepv3` | `lgbm_v2_hurdle` | `0.61616` | `0.61986` | `-0.00370` | **`0.81567`** | **`1.19381`** | `1.19834` | **`-0.00454`** | **`0.61165`** | `0.60948` | **`+0.00216`** |
+| `xgb_v5_ordinal_deepv3` | `xgb_v2_ordinal` | `0.61768` | `0.61797` | `-0.00030` | **`0.81549`** | **`1.20127`** | `1.20508` | **`-0.00381`** | `0.61009` | `0.61481` | `-0.00472` |
+
+- `dense_v5_ord_compact_deepv3` cải thiện mạnh nhất về độ hiệu chuẩn xác suất (**`Cal LL -0.01891`**) và **L2 Author-GroupKFold (`+0.00208`)**; cả 4 mô hình cây `v5` vượt `v2` về `L1 Binary AUC` (`0.81496–0.81567`), và `catboost_v5_ordinal_deepv3` được Caruana chọn trực tiếp với trọng số **`0.1069`** trong Primary (`0.1171` trong `caruana_prob`).
+
+### 7B.2 WP2: Bộ mã hóa Phi-LLM v5, True Pairwise Persona Cross-Encoder (`0.80754`) & GTE Fold-0 Guard
+
+WP2 huấn luyện và kiểm toán 4 nhánh bộ mã hóa phi-LLM mới (`finetuned_encoders_s10`, SWA top-2 checkpoints, Multi-Task CE + Ordinal BCE + SmoothL1 + Pairwise Rank):
+
+| Bộ mã hóa / Ứng viên | Kiến trúc & Prompt | Max Len | L1 AUC | L1 Mean 298 | L1 Cal LL | L2 Mean 298 | Trạng thái Quality Floor & Vai trò |
+|---|---|---:|---:|---:|---:|---:|---|
+| **`ft_bge_large_v5_compact_swa`** | `BAAI/bge-large-en-v1.5`, `compact_v3` | `256` | **`0.81059`** | **`0.61860`** | **`1.16463`** | **`0.61691`** | **ADMITTED** — **Đỉnh L2 & CalLL toàn bộ encoder**, Caruana `w_logit=0.2330` |
+| **`ft_cross_encoder_persona_bge_v5`** | `BAAI/bge-reranker-v2-m3`, `pairwise_persona_v3` | `768` | **`0.80754`** | **`0.61651`** | `1.19723` | `0.60521` | **ADMITTED** — **+0.06619 AUC vs S9 Reranker (`0.74135`)**, Caruana **`w_logit=0.2738` (#1)** |
+| **`ft_bge_m3_long1024_v5_2seed`** | `BAAI/bge-m3` merge 2 seeds (`42` + `1042`) | `1024` | `0.79371` | `0.60950` | `1.21520` | `0.61217` | **ADMITTED** — Tăng `+0.00676` AUC so với S9 1-seed (`0.78695`) |
+| `ft_gte_large_long1024_v5` | `Alibaba-NLP/gte-large-en-v1.5`, `rich_v3` | `1024` | `0.73170` | `—` | `—` | `—` | **`ABORTED_FOLD0_GUARD`** (`0.7523` @ `1.2e-5`, `0.7317 < 0.7400` @ `8e-6`) |
+| `ft_e5_large_v3` | `intfloat/e5-large-v2` (S7) | `512` | `0.77858` | `0.59928` | `1.24512` | `0.60420` | **REJECTED** (`< min_l1_auc 0.78000`) |
+
+- **Bước nhảy của Pairwise Persona Cross-Encoder (`0.74135` $\to$ `0.80754`):** Thay vì đưa văn bản đơn lẻ vào cross-encoder như Session 9 (`ft_bge_reranker_large_v4`), Session 10 xây dựng truy vấn persona hoàn toàn nội fold từ `meta_tr` qua `build_fold_persona_query` (TF-IDF + log-odds giữa `y == 5` và `y == 1`, **bất biến tuyệt đối với nhãn tập validation `delta == 0.0`**) và ghép cặp `(persona_query, paper_text)` cho `BAAI/bge-reranker-v2-m3`. Nhờ đúng cấu trúc cross-attention truy vấn–tài liệu, AUC tăng vọt **`+0.06619`** (`lics_main = 0.74048`, `lpnmr_main = 0.91579`) và vươn lên giữ trọng số lớn nhất (**`27.38%`**) trong tổ hợp Primary!
+- **Kiểm soát GTE Fold-0 Guard:** `Alibaba-NLP/gte-large-en-v1.5` được cơ chế bảo vệ sớm (`fold0_hard_abort_auc = 0.7400`) dừng sạch ở Fold 0 sau khi thử cả `lr=1.2e-5` (`0.7523`) lẫn fallback `8.0e-6` (`0.7317 < 0.7400`), không lãng phí GPU vào 24 fold còn lại.
+
+![So sánh Pure-Tabular v5 vs S4 v2, kiểm toán các bộ mã hóa phi-LLM Session 10 và phân bổ trọng số Caruana Logit-Geom](figures/fig1_session10_pure_tabular_v5_and_encoders.png)
+
+### 7B.3 WP3: Sửa lỗi `In-Sample T`, Lưới 15 Tổ hợp Meta-CV & Gate 10 (`L1 = 0.63114`, `CalLL = 1.13243`, `L2 = 0.62578`)
+
+- **Khắc phục rò rỉ `In-Sample T` (`use_inner_oof_temp = True`):** Ở Session 9, `fit_temperature` nhận `clf_stk.predict_proba(X_tr)` (in-sample của meta-stacker), làm nhiệt độ $T$ bị lệch thấp. Session 10 tính **inner 3-fold OOF probabilities** ngay bên trong mỗi outer fold `meta_tr` của cả `l2_logit_stacker_probs_only` lẫn `ordinal_logit_meta_stacker` (`fit_l2_logit_stacker_probs_only(..., return_inner_oof=True)`), đảm bảo nhiệt độ `T*` (`0.9093` Primary / `0.9918` Hedge) hoàn toàn không chạm dữ liệu in-sample!
+- **Lưới `3` Hồ $\times$ `5` Chiến lược (`15` tổ hợp Nested 5-Fold Meta-CV, `decoupled = False`, `delta_oof = 0.0`):**
+
+| Hồ Mô hình | Số MH | Chiến lược | L1 Mean 298 | P10 298 | L1 AUC | L1 Cal LL | L2 Mean 298 | $\alpha^*$ | `delta_test_align` | Gate 10 |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `anti_dc_v5_core` | `12` | `caruana_prob_blend` | `0.62942` | `0.60423` | `0.82796` | `1.13264` | `0.62565` | `0.35` | `-0.01771` | **PASS** |
+| `anti_dc_v5_core` | `12` | `caruana_logit_geom_blend` | `0.62927` | `0.60399` | `0.82890` | `1.13242` | `0.62552` | `0.35` | `-0.04366` | **PASS** |
+| `anti_dc_v5_core` | `12` | `l2_logit_stacker_probs_only` | `0.63003` | `0.60486` | `0.82825` | `1.13202` | `0.62486` | `0.35` | `-0.09047` | **PASS** |
+| `anti_dc_v5_core` | `12` | `ordinal_logit_meta_stacker` | `0.62699` | `0.60134` | `0.82725` | `1.14476` | `0.62551` | `0.00` | `-0.09945` | FAIL |
+| `anti_dc_v5_core` | `12` | `hybrid_caruana_ordinal_logit_50_50` | `0.63019` | `0.60473` | `0.82936` | `1.12884` | `0.62433` | `0.00` | `-0.05533` | **PASS** |
+| `anti_dc_v5_plus_v2_anchors` | `17` | `caruana_prob_blend` | `0.63092` | `0.60591` | `0.83037` | `1.13155` | `0.62649` | `0.50` | `-0.01470` | **PASS** |
+| **`anti_dc_v5_plus_v2_anchors`** | **`17`** | **`caruana_logit_geom_blend` (`k=1.00` Primary)** | **`0.63114`** | **`0.60604`** | **`0.83028`** | **`1.13243`** | **`0.62578`** | **`0.35`** | **`-0.05002`** | **PASS** |
+| **`anti_dc_v5_plus_v2_anchors`** | **`17`** | **`l2_logit_stacker_probs_only` (`k=1.06` Hedge)** | **`0.62928`** | **`0.60397`** | **`0.82913`** | **`1.12959`** | **`0.62470`** | **`0.35`** | **`-0.09663`** | **PASS** |
+| `anti_dc_v5_plus_v2_anchors` | `17` | `ordinal_logit_meta_stacker` | `0.62995` | `0.60478` | `0.82935` | `1.13266` | `0.62730` | `0.00` | `-0.12322` | **PASS** |
+| `anti_dc_v5_plus_v2_anchors` | `17` | `hybrid_caruana_ordinal_logit_50_50` | `0.63064` | `0.60592` | `0.83059` | `1.12644` | `0.62658` | `0.00` | `-0.05810` | **PASS** |
+| `full_quality_v5` | `26` | `caruana_prob_blend` | `0.62998` | `0.60470` | `0.82999` | `1.13238` | `0.62633` | `0.35` | `-0.01705` | **PASS** |
+| `full_quality_v5` | `26` | `caruana_logit_geom_blend` | `0.63030` | `0.60558` | `0.82978` | `1.13450` | `0.62596` | `0.35` | `-0.05194` | **PASS** |
+| `full_quality_v5` | `26` | `l2_logit_stacker_probs_only` | `0.62657` | `0.60186` | `0.82743` | `1.13161` | `0.62757` | `0.70` | `-0.08840` | FAIL |
+| `full_quality_v5` | `26` | `ordinal_logit_meta_stacker` | `0.62765` | `0.60210` | `0.82723` | `1.13553` | `0.62668` | `0.35` | `-0.10450` | **PASS** |
+| `full_quality_v5` | `26` | `hybrid_caruana_ordinal_logit_50_50` | `0.62965` | `0.60456` | `0.82951` | `1.12810` | `0.62604` | `0.00` | `-0.05486` | **PASS** |
+
+- **`13 / 15`** tổ hợp vượt trọn vẹn **Gate 10** (`L1 >= 0.6270`, `CalLL <= 1.13780`, `L2 >= 0.6240`). Tổ hợp chiến thắng **`anti_dc_v5_plus_v2_anchors | caruana_logit_geom_blend`** ($\kappa = 1.00$) đặt trọng số tối ưu lên 6 trụ cột đa dạng: `ft_cross_encoder_persona_bge_v5` (`27.38%`), `ft_bge_large_v5_compact_swa` (`23.30%`), `dense_v2_ord_compact` (`17.94%`), `ft_bge_large_v3` (`15.44%`), `catboost_v5_ordinal_deepv3` (`10.69%`), và `catboost_v2_ordinal` (`5.25%`) — đạt **`L1 = 0.63114` (`+0.00509` vs S9)**, **`L1 AUC = 0.83028`** (`lics_main = 0.75796`), **`CalLL = 1.13243`**, **`L2 = 0.62578`**.
+
+![Tiến trình 10 phiên S1-S10, lưới 15 tổ hợp Meta-CV và hiệu chỉnh tiên nghiệm thu co theo hội nghị](figures/fig2_session10_10session_ceiling_and_venue_alignment.png)
+
+### 7B.4 Hiệu chỉnh Tiên nghiệm Thu co Theo Hội nghị (`alpha* = 0.35`) & Theo dõi CAV DNN (`7` ID)
+
+Thay vì dịch chuyển đồng nhất mọi hội nghị ($\alpha = 0$), Session 10 tối ưu hệ số thu co $\alpha \in \{0.0, 0.35, 0.50, 0.70\}$ giữa độ dịch toàn cục $\Delta_{\text{global}}$ và độ dịch riêng từng hội nghị $\Delta_v$: $\Delta_v(\alpha) = (1 - \alpha)\Delta_{\text{global}} + \alpha \Delta_v$, đồng thời kiểm tra độ ổn định OOF (`n_sim_oof_shift = 200`):
+
+- **Ablation $\alpha$ (Primary):** $\alpha = 0.0$ có `max_venue_drift = 1.63pp` (`mean_abs = 1.07pp`); $\alpha = 0.70$ trượt kiểm tra `stable_oof = False`; **`alpha* = 0.35`** được chọn tự động với `stable_oof = True`, giảm **`max_venue_drift` từ `1.63pp` xuống `1.06pp`** (`mean_abs_drift` từ `1.07pp` xuống `0.69pp`) và giữ sai số tổng chỉ **`0.0016pp`** (`59.9849%` vs. kỳ vọng `59.9834%`).
+
+| Hội nghị | `N Test` | Expected `(v,y)` % | S9 Test Pred % ($\alpha=0$) | S10 Unshifted % | S10 $\Delta_v(\alpha^*=0.35)$ | S10 Aligned Test Pred % | S10 Drift (pp) | Test Kept % |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `cav` | `221` | `53.56%` | `55.15%` (`+1.59pp`) | `56.07%` | `-0.08248` | **`54.62%`** | `+1.06pp` | `48.42%` |
+| `kr` | `151` | `73.19%` | `72.30%` (`-0.89pp`) | `72.43%` | `-0.01223` | **`72.27%`** | `-0.92pp` | `80.79%` |
+| `lics` | `187` | `51.95%` | `50.50%` (`-1.44pp`) | `52.11%` | `-0.03536` | **`51.39%`** | `-0.56pp` | `42.78%` |
+| `lpnmr` | `37` | `85.11%` | `86.54%` (`+1.43pp`) | `85.96%` | `-0.06247` | **`85.34%`** | `+0.23pp` | `94.59%` |
+| **`ALL`** | **`596`** | **`59.98%`** | **`59.98%`** | `60.83%` | `-0.05002` | **`59.98%`** | **`0.0016pp`** | **`57.72%`** (`344/596`) |
+
+- **Giám sát 7 bài CAV DNN Verification:** Toàn bộ 7 ID giữ thứ hạng ổn định vùng top (`#12..#64` trên Primary, `#12..#62` trên Hedge), vượt xa bản suy thoái S8 Primary (`#24..#80`):
+
+| Paper ID | Hội nghị | S8 Primary (`064504`) | S9 Primary (`065492`) | **S10 Primary (`submission.csv`)** | **S10 Hedge (`submission_hedge.csv`)** | Cải thiện vs S8P |
+|---:|---|---:|---:|---:|---:|---:|
+| `1648` | `cav_main` | `#24` (`8.243`) | `#10` (`9.200`) | **`#12`** (`9.117`) | `#12` (`9.105`) | **`+12`** |
+| `1627` | `cav_main` | `#37` (`7.564`) | `#13` (`9.056`) | **`#15`** (`8.836`) | `#18` (`8.792`) | **`+22`** |
+| `1710` | `cav_main` | `#29` (`7.983`) | `#16` (`8.924`) | **`#19`** (`8.453`) | `#16` (`8.883`) | **`+10`** |
+| `1747` | `cav_main` | `#39` (`7.526`) | `#20` (`8.636`) | **`#36`** (`7.915`) | `#22` (`8.628`) | **`+3`** |
+| `1837` | `cav_main` | `#26` (`8.100`) | `#17` (`8.836`) | **`#37`** (`7.893`) | `#15` (`8.961`) | **`-11`** (`Hedge +11`) |
+| `1925` | `cav_main` | `#63` (`6.032`) | `#46` (`7.476`) | **`#54`** (`6.888`) | `#49` (`7.478`) | **`+9`** |
+| `751` | `kr_main` | `#80` (`5.477`) | `#62` (`6.457`) | **`#64`** (`6.148`) | `#62` (`6.527`) | **`+16`** |
+
+### 7B.5 Bảng Tổng hợp Tiến trình Toàn cục (`S1 -> S10`)
+
+| Phiên / Mốc | Bối cảnh Đánh giá | L1 Mean 298 | L1 P10 | L1 AUC | Spearman | Cal LL | L2 Mean 298 | Test Kept % |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **S1 Dense Baseline** (`268d`) | Local L1/L2 | `0.61390` | `0.58826` | `0.8098` | `0.6155` | `1.2319` | `0.59520` | — |
+| **S2 7-Fam Nested** | Local (`LB 0.63457`) | `0.62010` | `0.59504` | `0.8108` | `0.6251` | `1.1939` | `0.60780` | — |
+| **S4 8-Fam Nested** | Local (`LB 0.64702`) | `0.62300` | `0.59743` | `0.8170` | `0.6319` | `1.1712` | `0.61780` | — |
+| **S6 Final Nested Primary** | Local (`LB 0.64975 / 0.65023`) | `0.62425` | `0.59921` | `0.8238` | `0.6497` | `1.1551` | `0.62082` | `61.58%` |
+| **S8 Primary / Hedge (Archived)** | `LB 0.64504 / 0.65108` | `0.62660` / `0.62493` | `0.60142` | `0.8254` | `0.6579` | `1.1484` | `0.62362` | `59.40%` / `57.89%` |
+| **S9 Primary (`anti_dc_11`)** | Gate 9 PASS (`065492`) | `0.62605` | `0.60113` | `0.8241` | `0.6581` | `1.1378` | `0.62335` | `58.39%` (`348`) |
+| **S10 Primary (`anti_dc_v5_plus_v2_anchors`)** | **Gate 10 PASS (`caruana_logit`)** | **`0.63114`** | **`0.60604`** | **`0.8303`** | **`0.6679`** | **`1.1324`** | **`0.62578`** | **`57.72%`** (`344`) |
+| **S10 Hedge (`anti_dc_v5_plus_v2_anchors`)** | **Backup (`l2_logit_stacker`)** | `0.62928` | `0.60397` | `0.8291` | `0.6667` | **`1.1296`** | `0.62470` | **`55.87%`** (`333`) |
+
+---
+
+## 8. Khả năng Tái lập Hai Phần cứng & Phụ lục Kiểm toán Tệp Kết quả
 
 - **Tái lập Xác định Hai Phần cứng (`PC CUDA` & `Laptop CPU Offline`):**
   - **PC (`--profile auto` / `pc`):** Windows 11, 20 cores, 31.72 GB RAM, NVIDIA GeForce RTX 5070 Ti (15.89 GB VRAM).
-  - **Laptop (`--profile laptop` + `HF_HUB_OFFLINE=1`):** Tự động chuyển CPU (`force_cpu=True`), nạp cache `artifacts/session{5,6,7,8}/` cục bộ với **RAM < 6 GB**, tái tạo **trùng khớp 100% từng byte (SHA-256)** cả `submissions/submission.csv` lẫn `submissions/submission_hedge.csv`.
+  - **Laptop (`--profile laptop` + `HF_HUB_OFFLINE=1`):** Tự động chuyển CPU (`force_cpu=True`), nạp toàn bộ cache `artifacts/session{4..10}/` cục bộ với **0 lời gọi mạng HuggingFace**, tái tạo **trùng khớp 100% từng byte (SHA-256)** cả `submissions/submission.csv` lẫn `submissions/submission_hedge.csv`.
 
 | Thành phần | Đường dẫn Tương đối | Trạng thái / Kiểm chứng |
 |---|---|---|
-| **Submission Chính (S8 Primary)** | `submissions/submission.csv` | `596` dòng, `354` kept (`59.40%`), `lpnmr=97.30%`, `lics=41.71%`, `non_paper_header=0/16` |
-| **Submission Dự phòng (S8 Hedge)** | `submissions/submission_hedge.csv` | `596` dòng, `345` kept (`57.89%`, `-1.51pp`), `lpnmr=97.30%`, `non_paper_header=0/16` |
-| **Lưu trữ S2, S4 & S6** | `submissions/archive/session{2,4,6}_*.csv` | Nguyên vẹn, bất biến (`0.63234..0.65023`) |
-| **Bảng Audit Excel S8 (5 Tabs)** | `reports/tables/session8_final_experiments_and_error_analysis.xlsx` | Font Arial, `3,069` công thức Excel-2007, LibreOffice recalc `0` lỗi / `0` `None` |
-| **5 Biểu đồ 300 DPI S8** | `reports/figures/fig{1..5}_session8_*.png` | Đã nhúng đầy đủ trong `reports/REPORT.md` và `reports/REPORT.pdf` |
-| **Lệnh Tái lập Chính thức** | `main.py` | `--mode full\|train\|evaluate\|report --config configs/session8.yaml --profile auto\|laptop\|pc --seed 42` |
+| **Submission Chính (S10 Primary)** | `submissions/submission.csv` | `596` dòng, `344` kept (`57.72%`), `lpnmr=94.59%`, `lics=42.78%`, `non_paper_header=0/16`, SHA-256 `1bbf9e7f2261f654...` |
+| **Submission Dự phòng (S10 Hedge)** | `submissions/submission_hedge.csv` | `596` dòng, `333` kept (`55.87%`, `-1.85pp`), `lpnmr=94.59%`, `non_paper_header=0/16`, SHA-256 `45b4779899739e53...` |
+| **Lưu trữ Bất biến S2, S4, S6, S8 & S9** | `submissions/archive/session{2,4,6,8,9}_*.csv` | Nguyên vẹn, bất biến (`0.63234..0.65492`) |
+| **Bảng Audit Excel S10 (5 Tabs)** | `reports/tables/session10_direction_b_ceiling_audit.xlsx` | Font Arial, `477` công thức Excel-2007, LibreOffice recalc `0` lỗi / `0` `None` |
+| **2 Biểu đồ 300 DPI S10** | `reports/figures/fig{1,2}_session10_*.png` | Đã nhúng đầy đủ trong `reports/REPORT.md` và `reports/REPORT.pdf` |
+| **Lệnh Tái lập Chính thức (S10)** | `main.py` | `--mode full\|train\|evaluate\|report --config configs/session10.yaml --profile auto\|laptop\|pc --seed 42` |

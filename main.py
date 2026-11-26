@@ -1,4 +1,4 @@
-"""Production single-command CLI for the CO3029 Paper Ranking Pipeline (Sessions 1–8)."""
+"""Production single-command CLI for the CO3029 Paper Ranking Pipeline (Sessions 1–10)."""
 
 from __future__ import annotations
 
@@ -22,6 +22,10 @@ from scripts.generate_session6_audit_xlsx import generate_session6_audit_workboo
 from scripts.generate_session6_figures import generate_session6_figures
 from scripts.generate_session8_audit_xlsx import generate_session8_audit_workbook
 from scripts.generate_session8_figures import generate_session8_figures
+from scripts.generate_session9_audit_xlsx import generate_session9_audit_workbook
+from scripts.generate_session9_figures import generate_session9_figures
+from scripts.generate_session10_audit_xlsx import generate_session10_audit_workbook
+from scripts.generate_session10_figures import generate_session10_figures
 from src.features.pipeline import run_session1_feature_pipeline
 from src.utils.config import ProjectConfig, load_config
 from src.utils.doc_synchronizer import sync_all_docs
@@ -77,7 +81,63 @@ def _resolve_config(
     return cfg, cfg_file, raw_yaml
 
 
+def _is_session10_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if cfg_file is not None:
+        p = Path(cfg_file)
+        if p.name in {
+            "session1.yaml",
+            "session2.yaml",
+            "session3.yaml",
+            "session4.yaml",
+            "session5.yaml",
+            "session6.yaml",
+            "session7.yaml",
+            "session8.yaml",
+            "session9.yaml",
+        }:
+            return False
+        if "session10" in p.name.lower():
+            return True
+        if raw_yaml is None and p.exists():
+            loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            raw_yaml = loaded if isinstance(loaded, dict) else {}
+    ry = raw_yaml or {}
+    return bool(
+        "pure_tabular_v5" in ry
+        or "optimization_s10" in ry
+        or "finetuned_encoders_s10" in ry
+        or "artifacts_s10_dir" in ry
+    )
+
+
+def _is_session9_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if _is_session10_mode(cfg_file, raw_yaml):
+        return False
+    if cfg_file is not None:
+        p = Path(cfg_file)
+        if p.name in {
+            "session1.yaml",
+            "session2.yaml",
+            "session3.yaml",
+            "session4.yaml",
+            "session5.yaml",
+            "session6.yaml",
+            "session7.yaml",
+            "session8.yaml",
+        }:
+            return False
+        if raw_yaml is None and p.exists():
+            loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            raw_yaml = loaded if isinstance(loaded, dict) else {}
+    ry = raw_yaml or {}
+    return bool(
+        "artifacts_s9_dir" in ry or "optimization_s9" in ry or "finetuned_encoders_s9" in ry
+    )
+
+
 def _is_session8_mode(cfg_file: Path | None, raw_yaml: dict[str, Any]) -> bool:
+    if _is_session9_mode(cfg_file, raw_yaml):
+        return False
     if cfg_file is not None and cfg_file.name in {
         "session1.yaml",
         "session2.yaml",
@@ -701,6 +761,376 @@ def _run_session8_mode(
     return 0
 
 
+def _run_session9_report_generation(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    skip_docs: bool = False,
+    compile_pdf: bool = True,
+) -> dict[str, Any]:
+    from src.optimization.caruana_ensemble import load_session9_settings
+
+    s9_settings = load_session9_settings(cfg, config_path=config_path)
+    s9_dir = Path(s9_settings["artifacts_s9_dir"])
+    ens_path = s9_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session9_ensemble_and_report"}
+    if ens_path.exists():
+        summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    with resource_monitor("generate_session9_figures", logger=logger):
+        fig_paths = generate_session9_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 9 figures.", len(fig_paths))
+
+    with resource_monitor("generate_session9_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session9_audit_workbook(
+            cfg=cfg, config_path=config_path, recalculate=True
+        )
+        logger.info(
+            "Generated %s (formulas=%s, errors=%s, none=%s)",
+            xlsx_path,
+            xlsx_info.get("formula_count"),
+            xlsx_info.get("error_count"),
+            xlsx_info.get("none_cached_count"),
+        )
+
+    pdf_info: dict[str, Any] = {}
+    if compile_pdf:
+        report_md = cfg.project_root / "reports" / "REPORT.md"
+        if report_md.exists():
+            with resource_monitor("build_report_pdf", logger=logger):
+                pdf_info = build_report_pdf(
+                    md_path=report_md, pdf_path=cfg.project_root / "reports" / "REPORT.pdf"
+                )
+                logger.info(
+                    "Built REPORT.pdf (%s pages, %s chars)",
+                    pdf_info.get("num_pages"),
+                    pdf_info.get("total_chars"),
+                )
+        else:
+            logger.warning("Skipping REPORT.pdf build because %s does not exist.", report_md)
+
+    if not skip_docs:
+        sync_profile = profile if isinstance(profile, RuntimeProfile) else detect_hardware_profile()
+        sync_all_docs(cfg=cfg, summary=summary_payload, profile=sync_profile)
+
+    return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
+
+
+def _run_session9_mode(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    mode: str,
+    logger: logging.Logger,
+    skip_docs: bool,
+    config_path: str | Path,
+    force_rebuild: bool = False,
+) -> int:
+    from src.models.deberta_encoders import train_or_load_session9_all_encoders
+    from src.optimization.caruana_ensemble import (
+        load_session9_settings,
+        run_session9_caruana_pipeline,
+    )
+
+    s9_settings = load_session9_settings(cfg, config_path=config_path)
+    s9_dir = Path(s9_settings["artifacts_s9_dir"])
+
+    if mode == "report":
+        with resource_monitor("session9_stage1_encoders_verify", logger=logger):
+            train_or_load_session9_all_encoders(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                force_rebuild=False,
+                skip_existing_on_gpu=True,
+            )
+        eval_only_flag = (s9_dir / "optimization_log.json").exists()
+        with resource_monitor("session9_caruana_pipeline", logger=logger):
+            summary = run_session9_caruana_pipeline(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                eval_only=eval_only_flag,
+            )
+        print(
+            f"Session 9 Report pipeline complete | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"gate_passed={summary['gate_passed']} | "
+            f"delta_test_align={summary['delta_test_align']:.5f}"
+        )
+        _run_session9_report_generation(
+            cfg=cfg,
+            profile=profile,
+            logger=logger,
+            config_path=config_path,
+            skip_docs=skip_docs,
+            compile_pdf=True,
+        )
+        return 0
+
+    _ensure_session1_cache(cfg, profile, logger, force_rebuild=force_rebuild)
+
+    if mode == "evaluate":
+        with resource_monitor("session9_stage1_encoders_load", logger=logger):
+            train_or_load_session9_all_encoders(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                force_rebuild=False,
+                skip_existing_on_gpu=True,
+            )
+        with resource_monitor("session9_caruana_evaluate_only", logger=logger):
+            summary = run_session9_caruana_pipeline(
+                cfg=cfg, profile=profile, config_path=config_path, eval_only=True
+            )
+        print(
+            f"Session 9 Evaluate complete | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+            f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+            f"cal_src={summary['calibration_source']}"
+        )
+        return 0
+
+    # --mode train / full
+    with resource_monitor("session9_stage1_encoders", logger=logger):
+        train_or_load_session9_all_encoders(
+            cfg=cfg,
+            profile=profile,
+            config_path=config_path,
+            force_rebuild=force_rebuild,
+            skip_existing_on_gpu=not force_rebuild,
+        )
+
+    with resource_monitor("session9_caruana_train", logger=logger):
+        summary = run_session9_caruana_pipeline(
+            cfg=cfg, profile=profile, config_path=config_path, eval_only=False
+        )
+    print(
+        f"Session 9 {mode.capitalize()} complete | "
+        f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+        f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+        f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+        f"gate_passed={summary['gate_passed']} | "
+        f"cal_src={summary['calibration_source']}"
+    )
+    _run_session9_report_generation(
+        cfg=cfg,
+        profile=profile,
+        logger=logger,
+        config_path=config_path,
+        skip_docs=skip_docs,
+        compile_pdf=(mode == "full"),
+    )
+    return 0
+
+
+def _run_session10_report_generation(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    skip_docs: bool = False,
+    compile_pdf: bool = True,
+) -> dict[str, Any]:
+    from src.optimization.caruana_ensemble import load_session10_settings
+
+    s10_settings = load_session10_settings(cfg, config_path=config_path)
+    s10_dir = Path(s10_settings["artifacts_s10_dir"])
+    ens_path = s10_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session10_direction_b_ceiling"}
+    if ens_path.exists():
+        summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    with resource_monitor("generate_session10_figures", logger=logger):
+        fig_paths = generate_session10_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 10 figures.", len(fig_paths))
+
+    with resource_monitor("generate_session10_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session10_audit_workbook(
+            cfg=cfg, config_path=config_path, recalculate=True
+        )
+        logger.info(
+            "Generated %s (formulas=%s, errors=%s, none=%s)",
+            xlsx_path,
+            xlsx_info.get("formula_count"),
+            xlsx_info.get("error_count"),
+            xlsx_info.get("none_cached_count"),
+        )
+
+    pdf_info: dict[str, Any] = {}
+    if compile_pdf:
+        report_md = cfg.project_root / "reports" / "REPORT.md"
+        if report_md.exists():
+            with resource_monitor("build_report_pdf", logger=logger):
+                pdf_info = build_report_pdf(
+                    md_path=report_md, pdf_path=cfg.project_root / "reports" / "REPORT.pdf"
+                )
+                logger.info(
+                    "Built REPORT.pdf (%s pages, %s chars)",
+                    pdf_info.get("num_pages"),
+                    pdf_info.get("total_chars"),
+                )
+        else:
+            logger.warning("Skipping REPORT.pdf build because %s does not exist.", report_md)
+
+    if not skip_docs:
+        sync_profile = profile if isinstance(profile, RuntimeProfile) else detect_hardware_profile()
+        sync_all_docs(cfg=cfg, summary=summary_payload, profile=sync_profile)
+
+    return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
+
+
+def _run_session10_mode(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    mode: str,
+    logger: logging.Logger,
+    skip_docs: bool,
+    config_path: str | Path,
+    force_rebuild: bool = False,
+) -> int:
+    from src.models.deberta_encoders import train_or_load_session10_all_encoders
+    from src.models.pure_tabular_v5_models import run_session10_pure_tabular_v5_models
+    from src.optimization.caruana_ensemble import (
+        load_session10_settings,
+        run_session10_caruana_pipeline,
+    )
+
+    s10_settings = load_session10_settings(cfg, config_path=config_path)
+    s10_dir = Path(s10_settings["artifacts_s10_dir"])
+
+    if mode == "report":
+        with resource_monitor("session10_wp1_pure_tabular_v5_verify", logger=logger):
+            run_session10_pure_tabular_v5_models(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                force_rebuild=False,
+                skip_existing=True,
+            )
+        with resource_monitor("session10_wp2_encoders_verify", logger=logger):
+            train_or_load_session10_all_encoders(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                force_rebuild=False,
+                skip_existing_on_gpu=True,
+            )
+        eval_only_flag = (s10_dir / "optimization_log.json").exists()
+        with resource_monitor("session10_caruana_pipeline", logger=logger):
+            summary = run_session10_caruana_pipeline(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                eval_only=eval_only_flag,
+            )
+        print(
+            f"Session 10 Report pipeline complete | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"gate_passed={summary['gate_passed']} | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"delta_test_align={summary['delta_test_align']:.5f}"
+        )
+        _run_session10_report_generation(
+            cfg=cfg,
+            profile=profile,
+            logger=logger,
+            config_path=config_path,
+            skip_docs=skip_docs,
+            compile_pdf=True,
+        )
+        return 0
+
+    _ensure_session1_cache(cfg, profile, logger, force_rebuild=force_rebuild)
+
+    if mode == "evaluate":
+        with resource_monitor("session10_wp1_pure_tabular_v5_load", logger=logger):
+            run_session10_pure_tabular_v5_models(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                force_rebuild=False,
+                skip_existing=True,
+            )
+        with resource_monitor("session10_wp2_encoders_load", logger=logger):
+            train_or_load_session10_all_encoders(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                force_rebuild=False,
+                skip_existing_on_gpu=True,
+            )
+        with resource_monitor("session10_caruana_evaluate_only", logger=logger):
+            summary = run_session10_caruana_pipeline(
+                cfg=cfg, profile=profile, config_path=config_path, eval_only=True
+            )
+        print(
+            f"Session 10 Evaluate complete | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+            f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"cal_src={summary['calibration_source']}"
+        )
+        return 0
+
+    # --mode train / full
+    with resource_monitor("session10_wp1_pure_tabular_v5", logger=logger):
+        run_session10_pure_tabular_v5_models(
+            cfg=cfg,
+            profile=profile,
+            config_path=config_path,
+            force_rebuild=force_rebuild,
+            skip_existing=not force_rebuild,
+        )
+    with resource_monitor("session10_wp2_encoders", logger=logger):
+        train_or_load_session10_all_encoders(
+            cfg=cfg,
+            profile=profile,
+            config_path=config_path,
+            force_rebuild=force_rebuild,
+            skip_existing_on_gpu=not force_rebuild,
+        )
+
+    with resource_monitor("session10_caruana_train", logger=logger):
+        summary = run_session10_caruana_pipeline(
+            cfg=cfg, profile=profile, config_path=config_path, eval_only=False
+        )
+    print(
+        f"Session 10 {mode.capitalize()} complete | "
+        f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+        f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+        f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+        f"gate_passed={summary['gate_passed']} | "
+        f"alpha*={summary['selected_alpha']:.2f} | "
+        f"cal_src={summary['calibration_source']}"
+    )
+    _run_session10_report_generation(
+        cfg=cfg,
+        profile=profile,
+        logger=logger,
+        config_path=config_path,
+        skip_docs=skip_docs,
+        compile_pdf=(mode == "full"),
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="CO3029 Paper Ranking End-to-End Pipeline.")
     parser.add_argument(
@@ -736,6 +1166,30 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.mode == "session1":
         return _run_session1_mode(cfg=cfg, profile=profile, logger=logger, skip_docs=args.skip_docs)
+
+    if _is_session10_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session10.yaml"
+        return _run_session10_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+            force_rebuild=args.force_rebuild,
+        )
+
+    if _is_session9_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session9.yaml"
+        return _run_session9_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+            force_rebuild=args.force_rebuild,
+        )
 
     if _is_session8_mode(cfg_file, raw_yaml):
         cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session8.yaml"
