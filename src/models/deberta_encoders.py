@@ -61,6 +61,8 @@ _VALID_S7_PROMPT_MODES: tuple[str, ...] = (
     "compact_v3",
     "rag_rich_v3",
     "pairwise_persona_v3",
+    "venue_persona_v4",
+    "venue_rag_cross_v4",
 )
 _LAYER_RE = re.compile(r"(?:^|\.)(?:encoder\.)?layers?\.(\d+)\.")
 _NATURAL_AUTHOR_SPLIT_RE = re.compile(r"\s*,\s*|\s*;\s*|\s+and\s+", flags=re.IGNORECASE)
@@ -302,24 +304,14 @@ def load_session9_encoder_config(
     )
 
 
-def load_session10_encoder_config(
-    cfg: ProjectConfig | None = None,
-    config_path: str | Path | None = None,
+def _attach_merge_2seed_spec(
+    loaded: dict[str, Any],
+    section_key: str,
 ) -> dict[str, Any]:
-    """Load Session 10 YAML configuration for Direction B encoders, 2-seed merge spec, and paths."""
-    loaded = _load_v3_encoder_config(
-        cfg=cfg,
-        config_path=config_path,
-        default_yaml_rel="configs/session10.yaml",
-        section_key="finetuned_encoders_s10",
-        models_dir_key="models_s10_dir",
-        default_models_rel="artifacts/session10/models",
-        artifacts_dir_key="artifacts_s10_dir",
-        default_artifacts_rel="artifacts/session10",
-    )
+    """Attach normalized `merge_2seed_spec` from a session encoder YAML section if configured."""
     root = Path(loaded["project_root"])
-    ft_s10 = dict((loaded["raw"] or {}).get("finetuned_encoders_s10", {}) or {})
-    raw_merge = dict(ft_s10.get("merge_2seed_spec", {}) or {})
+    ft_sec = dict((loaded["raw"] or {}).get(section_key, {}) or {})
+    raw_merge = dict(ft_sec.get("merge_2seed_spec", {}) or {})
     if raw_merge:
         def _res_dir(val: Any, default_rel: str) -> Path:
             p = Path(str(val if val is not None else default_rel))
@@ -339,12 +331,48 @@ def load_session10_encoder_config(
     return loaded
 
 
+def load_session10_encoder_config(
+    cfg: ProjectConfig | None = None,
+    config_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Load Session 10 YAML configuration for Direction B encoders, 2-seed merge spec, and paths."""
+    loaded = _load_v3_encoder_config(
+        cfg=cfg,
+        config_path=config_path,
+        default_yaml_rel="configs/session10.yaml",
+        section_key="finetuned_encoders_s10",
+        models_dir_key="models_s10_dir",
+        default_models_rel="artifacts/session10/models",
+        artifacts_dir_key="artifacts_s10_dir",
+        default_artifacts_rel="artifacts/session10",
+    )
+    return _attach_merge_2seed_spec(loaded, "finetuned_encoders_s10")
+
+
+def load_session11_encoder_config(
+    cfg: ProjectConfig | None = None,
+    config_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Load Session 11 YAML configuration for venue-persona/RAG cross-encoders, bi-encoders, and merge spec."""
+    loaded = _load_v3_encoder_config(
+        cfg=cfg,
+        config_path=config_path,
+        default_yaml_rel="configs/session11.yaml",
+        section_key="finetuned_encoders_s11",
+        models_dir_key="models_s11_dir",
+        default_models_rel="artifacts/session11/models",
+        artifacts_dir_key="artifacts_s11_dir",
+        default_artifacts_rel="artifacts/session11",
+    )
+    return _attach_merge_2seed_spec(loaded, "finetuned_encoders_s11")
+
+
 def resolve_encoder_precision(
     backbone_id: str,
     model_cfg: dict[str, Any],
     use_cuda: bool,
 ) -> dict[str, Any]:
-    """Resolve precision mode safely (forcing use_bf16=False on DeBERTa to avoid fp32 collapse)."""
+    """Resolve precision mode safely (forcing use_bf16=False on DeBERTa/mxbai-rerank to avoid fp32 collapse)."""
     raw_mode = model_cfg.get("precision_mode")
     if raw_mode is not None and str(raw_mode).strip():
         mode = str(raw_mode).strip().lower()
@@ -354,7 +382,19 @@ def resolve_encoder_precision(
     if mode not in {"bf16", "fp16", "fp32"}:
         raise ValueError(f"Unsupported precision_mode '{mode}'. Expected 'bf16', 'fp16', or 'fp32'.")
 
-    is_deberta = "deberta" in str(backbone_id).lower()
+    bid_lower = str(backbone_id).lower()
+    is_deberta = ("deberta" in bid_lower) or ("mxbai-rerank" in bid_lower)
+    if not is_deberta:
+        try:
+            from transformers import AutoConfig
+
+            cfg_probe = AutoConfig.from_pretrained(str(backbone_id), local_files_only=True)
+            model_type_str = str(getattr(cfg_probe, "model_type", "") or "").lower()
+            if "deberta" in model_type_str:
+                is_deberta = True
+        except Exception:
+            pass
+
     if is_deberta:
         if mode == "bf16" or raw_mode is None or bool(model_cfg.get("use_bf16", False)):
             if mode == "bf16":
@@ -1021,7 +1061,12 @@ def _format_v3_prompts_for_split(
         )
         intro_s = intros_v3[idx] if intros_v3[idx] else "none"
 
-        if prompt_mode in ("rich_v3", "pairwise_persona_v3"):
+        if prompt_mode in (
+            "rich_v3",
+            "pairwise_persona_v3",
+            "venue_persona_v4",
+            "venue_rag_cross_v4",
+        ):
             texts.append(
                 f"Title: {title_s} | "
                 f"Venue: {v_str} ({year_i}, {sv_str}) | "
@@ -1243,6 +1288,260 @@ def build_fold_persona_query(
         f"Researcher strongly prefers papers on: {', '.join(pref_terms)}. "
         f"Researcher avoids papers on: {', '.join(avoid_terms)}."
     )
+
+
+def build_fold_venue_persona_queries(
+    df: pd.DataFrame,
+    deep_v3_df: pd.DataFrame | None,
+    y_all: np.ndarray,
+    pool_idx: np.ndarray,
+    *,
+    top_v_terms: int = 14,
+    top_global_terms: int = 6,
+    max_features: int = 3000,
+    min_df: int = 2,
+) -> dict[str, str]:
+    """Build strictly fold-local venue-specific persona queries from `pool_idx` (y>=4 vs y==1)."""
+    n_rows = len(df)
+    venues_col = (
+        df["venue"].fillna("").astype(str).str.strip().str.lower().tolist()
+        if "venue" in df.columns
+        else [""] * n_rows
+    )
+    unique_venues = sorted({v for v in venues_col if v})
+
+    def _fmt_query(v_label: str, prefs: Sequence[str], avoids: Sequence[str]) -> str:
+        p_str = ", ".join(prefs) if prefs else "none"
+        a_str = ", ".join(avoids) if avoids else "none"
+        return f"Venue {v_label} researcher prefers papers on: {p_str}. Avoids: {a_str}."
+
+    def _fallback_all() -> dict[str, str]:
+        out_fb = {"__default__": _fmt_query("ALL", ["none"], ["none"])}
+        for v in unique_venues:
+            out_fb[v] = _fmt_query(v.upper(), ["none"], ["none"])
+        return out_fb
+
+    pool_arr = np.asarray(pool_idx, dtype=np.int64)
+    if len(pool_arr) == 0 or n_rows == 0:
+        return _fallback_all()
+
+    v3_aligned = _align_v3_split(df, deep_v3_df, "train")
+    title_col = (
+        df["clean_title"]
+        if "clean_title" in df.columns
+        else (df["title"] if "title" in df.columns else pd.Series([""] * n_rows))
+    )
+    topics_col = (
+        v3_aligned["author_career_topics_summary"]
+        if "author_career_topics_summary" in v3_aligned.columns
+        else pd.Series([""] * n_rows)
+    )
+    citing_col = (
+        v3_aligned["citing_venues_top5"]
+        if "citing_venues_top5" in v3_aligned.columns
+        else pd.Series([""] * n_rows)
+    )
+
+    titles_pool = title_col.iloc[pool_arr].fillna("").astype(str).tolist()
+    topics_pool = topics_col.iloc[pool_arr].fillna("").astype(str).tolist()
+    citing_pool = citing_col.iloc[pool_arr].fillna("").astype(str).tolist()
+    pool_texts = [
+        _MULTI_WS_RE.sub(" ", f"{t} {a} {c}").strip()
+        for t, a, c in zip(titles_pool, topics_pool, citing_pool)
+    ]
+    pool_y = np.asarray(y_all, dtype=np.int64)[pool_arr]
+    pool_venues = [venues_col[int(i)] for i in pool_arr.tolist()]
+
+    vec = TfidfVectorizer(
+        ngram_range=(1, 2),
+        min_df=int(min_df),
+        max_features=int(max_features),
+        stop_words="english",
+    )
+    try:
+        x_mat = vec.fit_transform(pool_texts)
+    except ValueError:
+        vec = TfidfVectorizer(
+            ngram_range=(1, 2),
+            min_df=1,
+            max_features=int(max_features),
+            stop_words="english",
+        )
+        try:
+            x_mat = vec.fit_transform(pool_texts)
+        except ValueError:
+            return _fallback_all()
+
+    vocab = vec.get_feature_names_out()
+    n_terms = len(vocab)
+    if n_terms == 0:
+        return _fallback_all()
+
+    def _rank_terms(
+        x_sub: Any,
+        y_sub: np.ndarray,
+        k_pref: int,
+        k_avoid: int,
+        *,
+        require_active: bool = True,
+    ) -> tuple[list[str], list[str]]:
+        mask_pos = y_sub >= 4
+        mask_neg = y_sub == 1
+
+        if np.any(mask_pos):
+            sub_pos = x_sub[mask_pos]
+            mean_pos = np.asarray(sub_pos.mean(axis=0), dtype=np.float64).ravel()
+            sum_pos = np.asarray(sub_pos.sum(axis=0), dtype=np.float64).ravel()
+        else:
+            mean_pos = np.zeros(n_terms, dtype=np.float64)
+            sum_pos = np.zeros(n_terms, dtype=np.float64)
+
+        if np.any(mask_neg):
+            sub_neg = x_sub[mask_neg]
+            mean_neg = np.asarray(sub_neg.mean(axis=0), dtype=np.float64).ravel()
+            sum_neg = np.asarray(sub_neg.sum(axis=0), dtype=np.float64).ravel()
+        else:
+            mean_neg = np.zeros(n_terms, dtype=np.float64)
+            sum_neg = np.zeros(n_terms, dtype=np.float64)
+
+        alpha = 0.05
+        active_mask = (sum_pos + sum_neg) > 0.0 if require_active else np.ones(n_terms, dtype=bool)
+        n_eff = max(1, int(np.sum(active_mask)))
+        p_pos = (sum_pos + alpha) / (float(np.sum(sum_pos)) + alpha * float(n_eff))
+        p_neg = (sum_neg + alpha) / (float(np.sum(sum_neg)) + alpha * float(n_eff))
+        log_odds = np.log(p_pos) - np.log(p_neg)
+        diff = mean_pos - mean_neg
+        score = diff + 0.01 * log_odds
+
+        cand_idx = [j for j in range(n_terms) if active_mask[j]]
+        pref_order = sorted(
+            cand_idx,
+            key=lambda j: (-round(float(score[j]), 12), str(vocab[j])),
+        )
+        avoid_order = sorted(
+            cand_idx,
+            key=lambda j: (round(float(score[j]), 12), str(vocab[j])),
+        )
+
+        prefs: list[str] = []
+        pref_set: set[str] = set()
+        for j in pref_order:
+            if len(prefs) >= max(0, int(k_pref)):
+                break
+            if score[j] > 0.0:
+                term = str(vocab[j])
+                prefs.append(term)
+                pref_set.add(term)
+
+        avoids: list[str] = []
+        for j in avoid_order:
+            if len(avoids) >= max(0, int(k_avoid)):
+                break
+            term = str(vocab[j])
+            if term in pref_set:
+                continue
+            if score[j] < 0.0:
+                avoids.append(term)
+        return prefs, avoids
+
+    def _merge_dedup(
+        primary: Sequence[str],
+        anchors: Sequence[str],
+        *,
+        exclude: set[str] | None = None,
+    ) -> list[str]:
+        out_list: list[str] = []
+        seen: set[str] = set(exclude) if exclude else set()
+        for t in list(primary) + list(anchors):
+            if t and t != "none" and t not in seen:
+                seen.add(t)
+                out_list.append(t)
+        return out_list
+
+    k_global_cap = max(int(top_v_terms), int(top_global_terms))
+    g_pref_full, g_avoid_full = _rank_terms(
+        x_mat,
+        pool_y,
+        k_global_cap,
+        k_global_cap,
+        require_active=False,
+    )
+    g_pref_anchors = g_pref_full[: max(0, int(top_global_terms))]
+    g_avoid_anchors = g_avoid_full[: max(0, int(top_global_terms))]
+    default_prefs = g_pref_full[: max(1, int(top_v_terms))] or ["none"]
+    default_avoids = [t for t in g_avoid_full[: max(1, int(top_v_terms))] if t not in set(default_prefs)] or ["none"]
+
+    queries: dict[str, str] = {
+        "__default__": _fmt_query("ALL", default_prefs, default_avoids),
+    }
+    for v in unique_venues:
+        v_pos = np.array([idx for idx, pv in enumerate(pool_venues) if pv == v], dtype=np.int64)
+        if (
+            len(v_pos) >= 5
+            and np.any(pool_y[v_pos] >= 4)
+            and np.any(pool_y[v_pos] == 1)
+        ):
+            v_pref, v_avoid = _rank_terms(
+                x_mat[v_pos],
+                pool_y[v_pos],
+                int(top_v_terms),
+                int(top_v_terms),
+                require_active=True,
+            )
+            merged_pref = _merge_dedup(v_pref, g_pref_anchors) or ["none"]
+            merged_avoid = _merge_dedup(v_avoid, g_avoid_anchors, exclude=set(merged_pref)) or ["none"]
+        else:
+            merged_pref = list(default_prefs)
+            merged_avoid = list(default_avoids)
+        queries[v] = _fmt_query(v.upper(), merged_pref, merged_avoid)
+    return queries
+
+
+def build_fold_venue_rag_queries(
+    *,
+    venue_persona_queries: dict[str, str],
+    venues_query: Sequence[str],
+    emb_tr: np.ndarray,
+    emb_te: np.ndarray | None,
+    pool_idx: np.ndarray,
+    query_idx: np.ndarray,
+    is_test_query: bool,
+    y_all: np.ndarray,
+    venues_all: Sequence[str] | np.ndarray,
+    titles_all: Sequence[str] | np.ndarray,
+    dup_groups: np.ndarray,
+    top_k_l5: int = 2,
+    top_k_l1: int = 2,
+) -> list[str]:
+    """Combine fold-local venue persona queries with fold-local L5/L1 RAG anchor titles."""
+    rag_neighbors = retrieve_fold_rag_neighbors(
+        emb_tr=emb_tr,
+        emb_te=emb_te,
+        pool_idx=pool_idx,
+        query_idx=query_idx,
+        is_test_query=is_test_query,
+        y_all=y_all,
+        venues_all=venues_all,
+        titles_all=titles_all,
+        dup_groups=dup_groups,
+        top_k_l5=top_k_l5,
+        top_k_l1=top_k_l1,
+    )
+    if len(venues_query) != len(rag_neighbors):
+        raise ValueError(
+            f"Expected venues_query length {len(rag_neighbors)}, got {len(venues_query)}."
+        )
+    default_q = venue_persona_queries.get("__default__", "")
+    out: list[str] = []
+    for v_raw, (loved, skipped) in zip(venues_query, rag_neighbors):
+        v_key = str(v_raw or "").strip().lower()
+        vq = venue_persona_queries.get(v_key, default_q)
+        loved_clean = [_MULTI_WS_RE.sub(" ", str(t)).strip() for t in loved if str(t).strip()]
+        skipped_clean = [_MULTI_WS_RE.sub(" ", str(t)).strip() for t in skipped if str(t).strip()]
+        loved_str = "; ".join(loved_clean) if loved_clean else "none"
+        skipped_str = "; ".join(skipped_clean) if skipped_clean else "none"
+        out.append(f"{vq} | Loved Anchors (L5): {loved_str} | Skipped Anchors (L1): {skipped_str}")
+    return out
 
 
 class MultiTaskPaperRankerModel(nn.Module):
@@ -2967,6 +3266,10 @@ def _train_predict_session7_fold(
     dup_groups: np.ndarray | None = None,
     paper_texts_tr: Sequence[str] | None = None,
     paper_texts_te: Sequence[str] | None = None,
+    train_df: pd.DataFrame | None = None,
+    deep_v3_tr: pd.DataFrame | None = None,
+    venues_tr: Sequence[str] | None = None,
+    venues_te: Sequence[str] | None = None,
     encoder_factory: Callable[[], nn.Module] | None = None,
 ) -> tuple[FoldPredictions, FoldPredictions | None]:
     """Fine-tune one Session 7+ fold (supporting RAG and pairwise persona cross-encoder modes)."""
@@ -3135,6 +3438,180 @@ def _train_predict_session7_fold(
             te_papers = list(paper_texts_te)
             te_ids, te_mask = _tokenize_text_pairs(
                 tokenizer, [outer_query] * len(te_papers), te_papers, max_length
+            )
+        else:
+            te_ids, te_mask = None, None
+    elif prompt_mode in ("venue_persona_v4", "venue_rag_cross_v4"):
+        if tokenizer is None or paper_texts_tr is None or train_df is None:
+            raise ValueError(
+                f"Missing tokenizer, paper_texts_tr, or train_df for prompt_mode='{prompt_mode}'."
+            )
+        if eval_test and paper_texts_te is None:
+            raise ValueError(
+                f"Missing paper_texts_te for eval_test=True in prompt_mode='{prompt_mode}'."
+            )
+
+        tr_venues_seq = (
+            [str(v or "").strip().lower() for v in venues_tr]
+            if venues_tr is not None
+            else train_df["venue"].fillna("").astype(str).str.strip().str.lower().tolist()
+        )
+        te_venues_seq = (
+            [str(v or "").strip().lower() for v in venues_te]
+            if venues_te is not None
+            else [""] * (len(paper_texts_te) if paper_texts_te is not None else 0)
+        )
+
+        top_v_terms = int(model_cfg.get("venue_persona_top_v_terms", 14))
+        top_global_terms = int(model_cfg.get("venue_persona_top_global_terms", 6))
+        max_features = int(model_cfg.get("persona_max_features", 3000))
+        min_df = int(model_cfg.get("persona_min_df", 2))
+
+        sub_v_queries = build_fold_venue_persona_queries(
+            train_df,
+            deep_v3_tr,
+            y_all,
+            sub_tr_global,
+            top_v_terms=top_v_terms,
+            top_global_terms=top_global_terms,
+            max_features=max_features,
+            min_df=min_df,
+        )
+        outer_v_queries = build_fold_venue_persona_queries(
+            train_df,
+            deep_v3_tr,
+            y_all,
+            tr_idx,
+            top_v_terms=top_v_terms,
+            top_global_terms=top_global_terms,
+            max_features=max_features,
+            min_df=min_df,
+        )
+
+        sub_tr_papers = [paper_texts_tr[int(idx)] for idx in sub_tr_global.tolist()]
+        sub_va_papers = [paper_texts_tr[int(idx)] for idx in sub_va_global.tolist()]
+        va_papers = [paper_texts_tr[int(idx)] for idx in va_idx.tolist()]
+
+        if prompt_mode == "venue_persona_v4":
+            sub_tr_q = [
+                sub_v_queries.get(tr_venues_seq[int(idx)], sub_v_queries["__default__"])
+                for idx in sub_tr_global.tolist()
+            ]
+            sub_va_q = [
+                sub_v_queries.get(tr_venues_seq[int(idx)], sub_v_queries["__default__"])
+                for idx in sub_va_global.tolist()
+            ]
+            va_q = [
+                outer_v_queries.get(tr_venues_seq[int(idx)], outer_v_queries["__default__"])
+                for idx in va_idx.tolist()
+            ]
+            te_q = (
+                [
+                    outer_v_queries.get(v_str, outer_v_queries["__default__"])
+                    for v_str in te_venues_seq
+                ]
+                if eval_test and paper_texts_te is not None
+                else []
+            )
+        else:
+            if (
+                rag_emb_tr is None
+                or venues_all is None
+                or titles_all is None
+                or dup_groups is None
+            ):
+                raise ValueError(
+                    "Missing RAG embeddings, venues_all, titles_all, or dup_groups for prompt_mode='venue_rag_cross_v4'."
+                )
+            top_k_l5 = int(model_cfg.get("rag_top_k_l5", 2))
+            top_k_l1 = int(model_cfg.get("rag_top_k_l1", 2))
+
+            sub_tr_q = build_fold_venue_rag_queries(
+                venue_persona_queries=sub_v_queries,
+                venues_query=[tr_venues_seq[int(idx)] for idx in sub_tr_global.tolist()],
+                emb_tr=rag_emb_tr,
+                emb_te=rag_emb_te,
+                pool_idx=sub_tr_global,
+                query_idx=sub_tr_global,
+                is_test_query=False,
+                y_all=y_all,
+                venues_all=venues_all,
+                titles_all=titles_all,
+                dup_groups=dup_groups,
+                top_k_l5=top_k_l5,
+                top_k_l1=top_k_l1,
+            )
+            sub_va_q = (
+                build_fold_venue_rag_queries(
+                    venue_persona_queries=sub_v_queries,
+                    venues_query=[tr_venues_seq[int(idx)] for idx in sub_va_global.tolist()],
+                    emb_tr=rag_emb_tr,
+                    emb_te=rag_emb_te,
+                    pool_idx=sub_tr_global,
+                    query_idx=sub_va_global,
+                    is_test_query=False,
+                    y_all=y_all,
+                    venues_all=venues_all,
+                    titles_all=titles_all,
+                    dup_groups=dup_groups,
+                    top_k_l5=top_k_l5,
+                    top_k_l1=top_k_l1,
+                )
+                if len(sub_va_papers) > 0
+                else []
+            )
+            va_q = build_fold_venue_rag_queries(
+                venue_persona_queries=outer_v_queries,
+                venues_query=[tr_venues_seq[int(idx)] for idx in va_idx.tolist()],
+                emb_tr=rag_emb_tr,
+                emb_te=rag_emb_te,
+                pool_idx=tr_idx,
+                query_idx=va_idx,
+                is_test_query=False,
+                y_all=y_all,
+                venues_all=venues_all,
+                titles_all=titles_all,
+                dup_groups=dup_groups,
+                top_k_l5=top_k_l5,
+                top_k_l1=top_k_l1,
+            )
+            if eval_test and paper_texts_te is not None:
+                te_idx_arr = np.arange(len(paper_texts_te), dtype=np.int64)
+                te_q = build_fold_venue_rag_queries(
+                    venue_persona_queries=outer_v_queries,
+                    venues_query=te_venues_seq,
+                    emb_tr=rag_emb_tr,
+                    emb_te=rag_emb_te,
+                    pool_idx=tr_idx,
+                    query_idx=te_idx_arr,
+                    is_test_query=True,
+                    y_all=y_all,
+                    venues_all=venues_all,
+                    titles_all=titles_all,
+                    dup_groups=dup_groups,
+                    top_k_l5=top_k_l5,
+                    top_k_l1=top_k_l1,
+                )
+            else:
+                te_q = []
+
+        sub_tr_ids, sub_tr_mask = _tokenize_text_pairs(
+            tokenizer, sub_tr_q, sub_tr_papers, max_length
+        )
+        if len(sub_va_papers) > 0:
+            sub_va_ids, sub_va_mask = _tokenize_text_pairs(
+                tokenizer, sub_va_q, sub_va_papers, max_length
+            )
+        else:
+            sub_va_ids = torch.empty((0, max_length), dtype=torch.long)
+            sub_va_mask = torch.empty((0, max_length), dtype=torch.long)
+        va_ids, va_mask = _tokenize_text_pairs(
+            tokenizer, va_q, va_papers, max_length
+        )
+
+        if eval_test and paper_texts_te is not None:
+            te_ids, te_mask = _tokenize_text_pairs(
+                tokenizer, te_q, list(paper_texts_te), max_length
             )
         else:
             te_ids, te_mask = None, None
@@ -3449,6 +3926,9 @@ def _train_or_load_v3_single_encoder(
     dup_groups_tr: np.ndarray | None = None
     paper_texts_tr: list[str] | None = None
     paper_texts_te: list[str] | None = None
+    venues_tr_list: list[str] | None = None
+    venues_te_list: list[str] | None = None
+    v3_tr_aligned_cache: pd.DataFrame | None = None
 
     if prompt_mode == "rag_rich_v3":
         eff_enr_tr = enr_tr if enr_tr is not None else pd.DataFrame(index=range(len(train_df)))
@@ -3506,7 +3986,7 @@ def _train_or_load_v3_single_encoder(
             else train_df["title"].fillna("").astype(str).str.strip().tolist()
         )
         dup_groups_tr = build_duplicate_group_ids(train_df)
-    elif prompt_mode == "pairwise_persona_v3":
+    elif prompt_mode in ("pairwise_persona_v3", "venue_persona_v4", "venue_rag_cross_v4"):
         paper_texts_tr, paper_texts_te = build_session7_encoder_texts(
             train_df=train_df,
             test_df=test_df,
@@ -3523,6 +4003,26 @@ def _train_or_load_v3_single_encoder(
             max_venues=max_venues,
             rag_abstract_max_words=rag_abs_words,
         )
+        if prompt_mode in ("venue_persona_v4", "venue_rag_cross_v4"):
+            v3_tr_aligned_cache = _align_v3_split(train_df, deep_v3_tr, "train")
+            venues_tr_list = train_df["venue"].fillna("").astype(str).str.strip().tolist()
+            venues_te_list = test_df["venue"].fillna("").astype(str).str.strip().tolist()
+        if prompt_mode == "venue_rag_cross_v4":
+            if rag_emb_tr is None or rag_emb_te is None:
+                raw_rag_npz = active_model_cfg.get("rag_embedding_npz")
+                if raw_rag_npz is not None:
+                    p_rag = Path(str(raw_rag_npz))
+                    rag_npz_path = p_rag if p_rag.is_absolute() else (Path(session_cfg["project_root"]) / p_rag)
+                else:
+                    rag_npz_path = Path(session_cfg["rag_embedding_npz"])
+                rag_emb_tr, rag_emb_te = _load_rag_embeddings_aligned(rag_npz_path, train_df, test_df)
+            venues_all = (venues_tr_list or []) + (venues_te_list or [])
+            titles_all = (
+                train_df["clean_title"].fillna("").astype(str).str.strip().tolist()
+                if "clean_title" in train_df.columns
+                else train_df["title"].fillna("").astype(str).str.strip().tolist()
+            )
+            dup_groups_tr = build_duplicate_group_ids(train_df)
     else:
         texts_tr, texts_te = build_session7_encoder_texts(
             train_df=train_df,
@@ -3595,6 +4095,10 @@ def _train_or_load_v3_single_encoder(
                 dup_groups=dup_groups_tr,
                 paper_texts_tr=paper_texts_tr,
                 paper_texts_te=paper_texts_te,
+                train_df=train_df,
+                deep_v3_tr=v3_tr_aligned_cache,
+                venues_tr=venues_tr_list,
+                venues_te=venues_te_list,
                 encoder_factory=encoder_factory,
             )
             assert te_p is not None
@@ -3733,6 +4237,10 @@ def _train_or_load_v3_single_encoder(
                     dup_groups=dup_groups_tr,
                     paper_texts_tr=paper_texts_tr,
                     paper_texts_te=paper_texts_te,
+                    train_df=train_df,
+                    deep_v3_tr=v3_tr_aligned_cache,
+                    venues_tr=venues_tr_list,
+                    venues_te=venues_te_list,
                     encoder_factory=encoder_factory,
                 )
                 _LOGGER.info(
@@ -4006,6 +4514,60 @@ def train_or_load_session10_single_encoder(
     )
 
 
+def train_or_load_session11_single_encoder(
+    model_name: str,
+    model_cfg: dict[str, Any],
+    *,
+    s11_cfg: dict[str, Any],
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    doi_train_df: pd.DataFrame,
+    doi_test_df: pd.DataFrame,
+    enr_tr: pd.DataFrame,
+    enr_te: pd.DataFrame,
+    deep_v3_tr: pd.DataFrame | None = None,
+    deep_v3_te: pd.DataFrame | None = None,
+    splits_l1: Sequence[FoldSplit] | None = None,
+    splits_l2: Sequence[FoldSplit] | None = None,
+    rag_emb_tr: np.ndarray | None = None,
+    rag_emb_te: np.ndarray | None = None,
+    out_dir: Path | None = None,
+    force_rebuild: bool = False,
+    tokenizer: Any | None = None,
+    encoder_factory: Callable[[], nn.Module] | None = None,
+) -> ModelResult | None:
+    """Train, offline-load, or gracefully Fold-0-abort one Session 11 multi-task encoder."""
+    return _train_or_load_v3_single_encoder(
+        model_name=model_name,
+        model_cfg=model_cfg,
+        session_cfg=s11_cfg,
+        models_dir_key="models_s11_dir",
+        family_name="finetuned_encoder_s11",
+        monitor_prefix="session11_encoder",
+        cfg=cfg,
+        profile=profile,
+        train_df=train_df,
+        test_df=test_df,
+        doi_train_df=doi_train_df,
+        doi_test_df=doi_test_df,
+        enr_tr=enr_tr,
+        enr_te=enr_te,
+        deep_v3_tr=deep_v3_tr,
+        deep_v3_te=deep_v3_te,
+        splits_l1=splits_l1,
+        splits_l2=splits_l2,
+        rag_emb_tr=rag_emb_tr,
+        rag_emb_te=rag_emb_te,
+        out_dir=out_dir,
+        force_rebuild=force_rebuild,
+        tokenizer=tokenizer,
+        encoder_factory=encoder_factory,
+        write_status_json=True,
+    )
+
+
 def merge_two_seed_encoder_artifacts(
     *,
     base_dir: Path,
@@ -4014,6 +4576,7 @@ def merge_two_seed_encoder_artifacts(
     seed2_name: str,
     out_dir: Path,
     out_name: str = "ft_bge_m3_long1024_v5_2seed",
+    family: str = "finetuned_encoder_s10",
     weight_base: float = 0.50,
     weight_seed2: float = 0.50,
     train_df: pd.DataFrame | None = None,
@@ -4170,7 +4733,7 @@ def merge_two_seed_encoder_artifacts(
 
     res = ModelResult(
         name=out_name,
-        family="finetuned_encoder_s10",
+        family=family,
         formulation=f"{seed2_res.formulation}_2seed_merge",
         oof_probs_l1=oof_probs_l1,
         oof_p_worth_l1=oof_p_l1,
@@ -4499,10 +5062,16 @@ def train_or_load_session9_all_encoders(
     )
 
 
-def train_or_load_session10_all_encoders(
+def _train_or_load_v3_all_with_merge(
+    *,
+    default_config_rel: str,
+    loader_fn: Callable[..., dict[str, Any]],
+    models_dir_key: str,
+    family_name: str,
+    monitor_prefix: str,
+    session_label: str,
     cfg: ProjectConfig | None = None,
     profile: RuntimeProfile | None = None,
-    *,
     config_path: str | Path | None = None,
     train_df: pd.DataFrame | None = None,
     test_df: pd.DataFrame | None = None,
@@ -4515,12 +5084,12 @@ def train_or_load_session10_all_encoders(
     force_rebuild: bool = False,
     skip_existing_on_gpu: bool = True,
 ) -> list[ModelResult]:
-    """Train or offline-load all Session 10 encoders + run 2-seed BGE-M3 merge per merge_2seed_spec."""
-    eff_cfg = cfg or load_config(config_path or "configs/session10.yaml")
+    """Train/offline-load session encoders and optionally run configured `merge_2seed_spec`."""
+    eff_cfg = cfg or load_config(config_path or default_config_rel)
     active_profile = profile or detect_hardware_profile()
-    s10_cfg = load_session10_encoder_config(cfg=eff_cfg, config_path=config_path)
-    save_dir = Path(out_dir) if out_dir is not None else Path(s10_cfg["models_s10_dir"])
-    merge_spec = s10_cfg.get("merge_2seed_spec")
+    session_cfg = loader_fn(cfg=eff_cfg, config_path=config_path)
+    save_dir = Path(out_dir) if out_dir is not None else Path(session_cfg[models_dir_key])
+    merge_spec = session_cfg.get("merge_2seed_spec")
 
     sub_models_to_run: Sequence[str] | None = models_to_run
     merge_only_requested = False
@@ -4534,12 +5103,12 @@ def train_or_load_session10_all_encoders(
     results: list[ModelResult] = []
     if not merge_only_requested:
         results = _train_or_load_v3_all_encoders(
-            default_config_rel="configs/session10.yaml",
-            loader_fn=load_session10_encoder_config,
-            models_dir_key="models_s10_dir",
-            family_name="finetuned_encoder_s10",
-            monitor_prefix="session10_encoder",
-            session_label="Session 10",
+            default_config_rel=default_config_rel,
+            loader_fn=loader_fn,
+            models_dir_key=models_dir_key,
+            family_name=family_name,
+            monitor_prefix=monitor_prefix,
+            session_label=session_label,
             cfg=eff_cfg,
             profile=active_profile,
             config_path=config_path,
@@ -4573,39 +5142,131 @@ def train_or_load_session10_all_encoders(
         seed2_exists = (seed2_dir / f"{seed2_name}.json").exists() and (seed2_dir / f"{seed2_name}.npz").exists()
         out_cached = (save_dir / f"{out_name}.json").exists() and (save_dir / f"{out_name}.npz").exists()
 
-        if should_merge and base_exists and seed2_exists:
-            if (not force_rebuild) and ((not active_profile.use_gpu) or skip_existing_on_gpu) and out_cached:
-                _LOGGER.info("Loading cached 2-seed merged encoder %s from %s", out_name, save_dir)
-                results.append(load_model_result(out_name, save_dir))
+        if should_merge:
+            if base_exists and seed2_exists:
+                if (not force_rebuild) and ((not active_profile.use_gpu) or skip_existing_on_gpu) and out_cached:
+                    _LOGGER.info("Loading cached merged encoder %s from %s", out_name, save_dir)
+                    results.append(load_model_result(out_name, save_dir))
+                else:
+                    merged_res = merge_two_seed_encoder_artifacts(
+                        base_dir=base_dir,
+                        base_name=base_name,
+                        seed2_dir=seed2_dir,
+                        seed2_name=seed2_name,
+                        out_dir=save_dir,
+                        out_name=out_name,
+                        family=family_name,
+                        weight_base=float(merge_spec["weight_base"]),
+                        weight_seed2=float(merge_spec["weight_seed2"]),
+                        train_df=train_df,
+                        cfg=eff_cfg,
+                        id_threshold=int(session_cfg["id_threshold"]),
+                        n_trials=int(session_cfg["n_sim_trials"]),
+                        seed=int(session_cfg["seed"]),
+                        target_eval_n=int(session_cfg["target_eval_n"]),
+                    )
+                    results.append(merged_res)
             else:
-                merged_res = merge_two_seed_encoder_artifacts(
-                    base_dir=base_dir,
-                    base_name=base_name,
-                    seed2_dir=seed2_dir,
-                    seed2_name=seed2_name,
-                    out_dir=save_dir,
-                    out_name=out_name,
-                    weight_base=float(merge_spec["weight_base"]),
-                    weight_seed2=float(merge_spec["weight_seed2"]),
-                    train_df=train_df,
-                    cfg=eff_cfg,
-                    id_threshold=int(s10_cfg["id_threshold"]),
-                    n_trials=int(s10_cfg["n_sim_trials"]),
-                    seed=int(s10_cfg["seed"]),
-                    target_eval_n=int(s10_cfg["target_eval_n"]),
+                _LOGGER.info(
+                    "[%s] Skipping merge %s <- %s + %s (base_exists=%s, seed2_exists=%s).",
+                    session_label,
+                    out_name,
+                    base_name,
+                    seed2_name,
+                    base_exists,
+                    seed2_exists,
                 )
-                results.append(merged_res)
     return results
 
 
+def train_or_load_session10_all_encoders(
+    cfg: ProjectConfig | None = None,
+    profile: RuntimeProfile | None = None,
+    *,
+    config_path: str | Path | None = None,
+    train_df: pd.DataFrame | None = None,
+    test_df: pd.DataFrame | None = None,
+    doi_train_df: pd.DataFrame | None = None,
+    doi_test_df: pd.DataFrame | None = None,
+    enrichment_df: pd.DataFrame | None = None,
+    deep_v3_df: pd.DataFrame | None = None,
+    out_dir: Path | None = None,
+    models_to_run: Sequence[str] | None = None,
+    force_rebuild: bool = False,
+    skip_existing_on_gpu: bool = True,
+) -> list[ModelResult]:
+    """Train or offline-load all Session 10 encoders + run 2-seed BGE-M3 merge per merge_2seed_spec."""
+    return _train_or_load_v3_all_with_merge(
+        default_config_rel="configs/session10.yaml",
+        loader_fn=load_session10_encoder_config,
+        models_dir_key="models_s10_dir",
+        family_name="finetuned_encoder_s10",
+        monitor_prefix="session10_encoder",
+        session_label="Session 10",
+        cfg=cfg,
+        profile=profile,
+        config_path=config_path,
+        train_df=train_df,
+        test_df=test_df,
+        doi_train_df=doi_train_df,
+        doi_test_df=doi_test_df,
+        enrichment_df=enrichment_df,
+        deep_v3_df=deep_v3_df,
+        out_dir=out_dir,
+        models_to_run=models_to_run,
+        force_rebuild=force_rebuild,
+        skip_existing_on_gpu=skip_existing_on_gpu,
+    )
+
+
+def train_or_load_session11_all_encoders(
+    cfg: ProjectConfig | None = None,
+    profile: RuntimeProfile | None = None,
+    *,
+    config_path: str | Path | None = None,
+    train_df: pd.DataFrame | None = None,
+    test_df: pd.DataFrame | None = None,
+    doi_train_df: pd.DataFrame | None = None,
+    doi_test_df: pd.DataFrame | None = None,
+    enrichment_df: pd.DataFrame | None = None,
+    deep_v3_df: pd.DataFrame | None = None,
+    out_dir: Path | None = None,
+    models_to_run: Sequence[str] | None = None,
+    force_rebuild: bool = False,
+    skip_existing_on_gpu: bool = True,
+) -> list[ModelResult]:
+    """Train or offline-load all Session 11 encoders + run configured merge_2seed_spec."""
+    return _train_or_load_v3_all_with_merge(
+        default_config_rel="configs/session11.yaml",
+        loader_fn=load_session11_encoder_config,
+        models_dir_key="models_s11_dir",
+        family_name="finetuned_encoder_s11",
+        monitor_prefix="session11_encoder",
+        session_label="Session 11",
+        cfg=cfg,
+        profile=profile,
+        config_path=config_path,
+        train_df=train_df,
+        test_df=test_df,
+        doi_train_df=doi_train_df,
+        doi_test_df=doi_test_df,
+        enrichment_df=enrichment_df,
+        deep_v3_df=deep_v3_df,
+        out_dir=out_dir,
+        models_to_run=models_to_run,
+        force_rebuild=force_rebuild,
+        skip_existing_on_gpu=skip_existing_on_gpu,
+    )
+
+
 def _cli_main(argv: Sequence[str] | None = None) -> None:
-    """CLI entry point supporting Session 10, Session 9, Session 7, and Session 5 configs."""
+    """CLI entry point supporting Session 11, Session 10, Session 9, Session 7, and Session 5 configs."""
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
     )
     parser = argparse.ArgumentParser(
-        description="Train or load Session 10 / Session 9 / Session 7 / Session 5 fine-tuned encoders."
+        description="Train or load Session 11 / Session 10 / Session 9 / Session 7 / Session 5 fine-tuned encoders."
     )
     parser.add_argument("--config", type=str, default="configs/session7.yaml", help="Path to YAML config.")
     parser.add_argument(
@@ -4638,7 +5299,16 @@ def _cli_main(argv: Sequence[str] | None = None) -> None:
     with yaml_path.open("r", encoding="utf-8") as fh:
         raw_yaml = yaml.safe_load(fh) or {}
 
-    if "finetuned_encoders_s10" in raw_yaml:
+    if "finetuned_encoders_s11" in raw_yaml:
+        results = train_or_load_session11_all_encoders(
+            cfg=cfg,
+            profile=profile,
+            config_path=yaml_path,
+            models_to_run=selected,
+            force_rebuild=bool(args.force_rebuild),
+            skip_existing_on_gpu=not bool(args.no_skip_existing),
+        )
+    elif "finetuned_encoders_s10" in raw_yaml:
         results = train_or_load_session10_all_encoders(
             cfg=cfg,
             profile=profile,

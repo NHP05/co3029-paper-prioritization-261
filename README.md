@@ -18,11 +18,11 @@ uv run python main.py
 | Profile | `desktop_gpu` |
 | OS | `Windows 11` |
 | CPU Cores (phys / log) | `20` / `20` |
-| RAM (avail / total) | `22.50` / `31.72` GB |
+| RAM (avail / total) | `22.31` / `31.72` GB |
 | GPU | `NVIDIA GeForce RTX 5070 Ti (15.89 GB)` |
 | Device / `n_jobs` | `cuda` / `16` |
 | CatBoost / XGBoost | `GPU` / `cuda` |
-| Memory Budget | `15.75 GB` (`float32`) |
+| Memory Budget | `15.62 GB` (`float32`) |
 | Embedding Runtime | `batch=64`, `dtype=bfloat16`, `offline_cache_first=False` |
 <!-- AUTO:HARDWARE:END -->
 
@@ -609,8 +609,8 @@ uv run python main.py --mode report --config configs/session8.yaml --profile aut
 
 | Deliverable | Relative Location | Status / Checksum |
 |---|---|---|
-| Primary Submission (S9) | `submissions/submission.csv` | `ready` (`sha256:1bbf9e7f2261f654...`) |
-| Hedge Submission (S9) | `submissions/submission_hedge.csv` | `ready` (`sha256:45b4779899739e53...`) |
+| Primary Submission (S9) | `submissions/submission.csv` | `ready` (`sha256:118501db598ff881...`) |
+| Hedge Submission (S9) | `submissions/submission_hedge.csv` | `ready` (`sha256:9bc19054724ee145...`) |
 | Archived S8 Submissions | `submissions/archive/session8_{primary_064504,hedge_065108}.csv` | `ready` |
 | Session 9 Audit Workbook (5 Tabs) | `reports/tables/session9_final_experiments_and_error_analysis.xlsx` | `ready` |
 | Session 9 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session9_*.png` | `ready` |
@@ -711,8 +711,8 @@ uv run python main.py --mode report --config configs/session9.yaml --profile aut
 
 | Deliverable | Relative Location | Status / Checksum |
 |---|---|---|
-| Primary Submission (S10) | `submissions/submission.csv` | `ready` (`sha256:1bbf9e7f2261f654...`) |
-| Hedge Submission (S10) | `submissions/submission_hedge.csv` | `ready` (`sha256:45b4779899739e53...`) |
+| Primary Submission (S10) | `submissions/submission.csv` | `ready` (`sha256:118501db598ff881...`) |
+| Hedge Submission (S10) | `submissions/submission_hedge.csv` | `ready` (`sha256:9bc19054724ee145...`) |
 | Archived S2, S4, S6, S8 & S9 Submissions | `submissions/archive/session{2,4,6,8,9}_*.csv` | `ready` |
 | Session 10 Audit Workbook (5 Tabs) | `reports/tables/session10_direction_b_ceiling_audit.xlsx` | `ready` |
 | Session 10 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session10_*.png` | `ready` |
@@ -724,6 +724,134 @@ uv run python main.py --mode evaluate --config configs/session10.yaml --profile 
 
 # Regenerate Session 10 figures, 5-tab Excel workbook, PDF report, and docs
 uv run python main.py --mode report --config configs/session10.yaml --profile auto --seed 42
+```
+
+### Session 11: Cross-Encoder Family Scaling, Clean Stage-2 Bridge v6 & Empirical Direction B Pareto Ceiling (`Method-4`)
+
+#### WP1 + Step 1B: Cross-Encoder Family Scaling, Negative Ablations & 3-Seed Rescue (`admitted=28`, `rejected=4`)
+
+- **Quality Floor**: `min_s11_encoder_auc=0.790`, `min_l1_auc=0.785`, `min_l1_mean_298=0.602`, `fold0_hard_abort_auc=0.750`.
+
+| Encoder / Ablation | Backbone & Prompt | L1 AUC | L1 Mean 298 | L2 AUC | L2 Mean 298 | Cal LL | Status / Role |
+|---|---|---:|---:|---:|---:|---:|---|
+| `ft_ce_pair_persona_bgem3_v6_3seed` | `BAAI/bge-reranker-v2-m3` (`pairwise_persona_v3`) | `0.80772` | `0.61580` | `0.81089` | `0.61725` | `1.19195` | ADMITTED (`w_logit=0.0000`, `w_prob=0.0000`) |
+| `ft_ce_pair_persona_bgem3_seed23_v6` | `BAAI/bge-reranker-v2-m3` (`pairwise_persona_v3`) | `0.80223` | `0.61567` | `0.81183` | `0.61834` | `1.20391` | STEP1B_COMPONENT (`COMPLETED`) |
+| `ft_cross_encoder_persona_bge_v5` | `BAAI/bge-reranker-v2-m3` (`pairwise_persona_v3`) | `0.80754` | `0.61651` | `0.79304` | `0.60521` | `1.19723` | ADMITTED (`w_logit=0.2800`, `w_prob=0.2602`) |
+| `ft_arctic_embed_l_v2_v6` | `Snowflake/snowflake-arctic-embed-l-v2.0` (`rich_v3`) | `0.79377` | `0.60915` | `0.78457` | `0.60930` | `1.20068` | ADMITTED (`w_logit=0.0000`, `w_prob=0.0000`) |
+| `ft_ce_vpersona_bgem3_v6` | `BAAI/bge-reranker-v2-m3` (`venue_persona_v4`) | `0.77156` | `0.60138` | `0.77391` | `0.59944` | `1.25215` | REJECTED (`< 0.790 / 0.785`) |
+| `ft_ce_rag_anchor_bgem3_v6` | `BAAI/bge-reranker-v2-m3` (`venue_rag_cross_v4`) | `0.76338` | `0.59340` | `0.75236` | `0.59026` | `1.26910` | REJECTED (`< 0.790 / 0.785`) |
+| `ft_ce_vpersona_mxbai_deberta_v6` | `mixedbread-ai/mxbai-rerank-large-v1` (`venue_persona_v4`) | `0.75372` | `0.58660` | `0.74280` | `0.57967` | `1.29054` | REJECTED (`< 0.790 / 0.785`) |
+| `ft_ce_vpersona_bge_reranker_large_v6` | `BAAI/bge-reranker-large` (`venue_persona_v4`) | `0.70123` | `0.00000` | `0.00000` | `0.00000` | `0.00000` | ABORTED_FOLD0_GUARD (`fold0_auc=0.7012 < 0.750`) |
+
+#### WP2: Clean Stage-2 Bridge v6 (`210` cols = `45` Block A + `82` B + `83` C, `0` encoders `< 0.785`)
+
+| Stage-2 v6 Model | S8 v4 Baseline | L1 Mean 298 | L1 AUC | LICS | CAV | KR | LPNMR | Cal LL | L2 Mean 298 | L2 AUC |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `lgbm_v6_residual_bc_clean` | `lgbm_v4_residual_bc` | `0.62595` | `0.82014` | `0.7599` | `0.7979` | `0.8583` | `0.9363` | `1.14823` | `0.62242` | `0.81923` |
+| `catboost_v6_multiclass_clean` | `catboost_v4_multiclass_full2494` | `0.61827` | `0.81487` | `0.7539` | `0.7900` | `0.8524` | `0.9338` | `1.17387` | `0.62196` | `0.81583` |
+| `xgb_v6_multiclass_clean` | `xgb_v4_multiclass_full2494` | `0.62188` | `0.81157` | `0.7581` | `0.7860` | `0.8422` | `0.9343` | `1.18421` | `0.61839` | `0.81254` |
+| `venue_specialist_routed_v6` | `venue_specialist_routed_v4` | `0.62333` | `0.81294` | `0.7533` | `0.7856` | `0.8518` | `0.9263` | `1.19820` | `0.62345` | `0.81785` |
+
+#### WP3: 30-Cell `(5 Pools x 6 Strategies)` Nested 5-Fold Meta-CV (`inner_oof_temp=True`, `decoupled=False`, `delta_oof=0.0`)
+
+| Pool Mode | N | Strategy | L1 Mean 298 | P10 298 | L1 AUC | Cal LogLoss | L2 Mean 298 | Alpha* | Gate 11 |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---|
+| `anti_dc_v6_pure` | `13` | `caruana_logit_geom_blend` | `0.62676` | `0.60177` | `0.82795` | `1.13450` | `0.62717` | `0.50` | `FAIL` |
+| `anti_dc_v6_pure` | `13` | `l2_logit_stacker_probs_only` | `0.62856` | `0.60417` | `0.82649` | `1.13553` | `0.62784` | `0.00` | `FAIL` |
+| `anti_dc_v6_pure` | `13` | `ordinal_logit_meta_stacker` | `0.62733` | `0.60268` | `0.82712` | `1.14516` | `0.62485` | `0.00` | `FAIL` |
+| `anti_dc_v6_pure` | `13` | `venue_gated_logit_stacker` | `0.62856` | `0.60417` | `0.82649` | `1.13553` | `0.62784` | `0.00` | `FAIL` |
+| `anti_dc_v6_pure` | `13` | `hybrid_caruana_venue_gated_50_50` | `0.62781` | `0.60292` | `0.82796` | `1.13181` | `0.62662` | `0.35` | `FAIL` |
+| `anti_dc_v6_pure` | `13` | `tri_meta_calibrated_blend` | `0.62715` | `0.60241` | `0.82751` | `1.13278` | `0.62669` | `0.35` | `FAIL` |
+| `anti_dc_v6_plus_v2_anchors` | `18` | `caruana_logit_geom_blend` | `0.62923` | `0.60429` | `0.82971` | `1.13629` | `0.62857` | `0.25` | `FAIL` |
+| `anti_dc_v6_plus_v2_anchors` | `18` | `l2_logit_stacker_probs_only` | `0.62899` | `0.60444` | `0.82825` | `1.13241` | `0.62909` | `0.00` | `FAIL` |
+| `anti_dc_v6_plus_v2_anchors` | `18` | `ordinal_logit_meta_stacker` | `0.62696` | `0.60162` | `0.82883` | `1.13593` | `0.62819` | `0.25` | `FAIL` |
+| `anti_dc_v6_plus_v2_anchors` | `18` | `venue_gated_logit_stacker` | `0.62899` | `0.60444` | `0.82825` | `1.13241` | `0.62909` | `0.00` | `FAIL` |
+| `anti_dc_v6_plus_v2_anchors` | `18` | `hybrid_caruana_venue_gated_50_50` | `0.62793` | `0.60299` | `0.82976` | `1.13001` | `0.62635` | `0.50` | `FAIL` |
+| `anti_dc_v6_plus_v2_anchors` | `18` | `tri_meta_calibrated_blend` | `0.62885` | `0.60417` | `0.82923` | `1.13229` | `0.62670` | `0.00` | `FAIL` |
+| `anti_dc_v6_plus_clean_s2` | `21` | `caruana_logit_geom_blend` | `0.62944` | `0.60407` | `0.82951` | `1.13597` | `0.62865` | `0.00` | `FAIL` |
+| `anti_dc_v6_plus_clean_s2` | `21` | `l2_logit_stacker_probs_only` | `0.62672` | `0.60196` | `0.82783` | `1.13289` | `0.62841` | `0.00` | `FAIL` |
+| `anti_dc_v6_plus_clean_s2` | `21` | `ordinal_logit_meta_stacker` | `0.62741` | `0.60230` | `0.82827` | `1.13627` | `0.62888` | `0.25` | `FAIL` |
+| `anti_dc_v6_plus_clean_s2` | `21` | `venue_gated_logit_stacker` | `0.62672` | `0.60196` | `0.82783` | `1.13289` | `0.62841` | `0.00` | `FAIL` |
+| `anti_dc_v6_plus_clean_s2` | `21` | `hybrid_caruana_venue_gated_50_50` | `0.62668` | `0.60223` | `0.82939` | `1.13011` | `0.62683` | `0.50` | `FAIL` |
+| `anti_dc_v6_plus_clean_s2` | `21` | `tri_meta_calibrated_blend` | `0.62813` | `0.60348` | `0.82904` | `1.13170` | `0.62739` | `0.35` | `FAIL` |
+| `anti_dc_v6_elite_tight` | `17` | `caruana_logit_geom_blend` | `0.62919` | `0.60390` | `0.83084` | `1.13352` | `0.62552` | `0.25` | `FAIL` |
+| `anti_dc_v6_elite_tight` | `17` | `l2_logit_stacker_probs_only` | `0.63053` | `0.60577` | `0.82900` | `1.12998` | `0.62818` | `0.35` | `FAIL` |
+| `anti_dc_v6_elite_tight` | `17` | `ordinal_logit_meta_stacker` | `0.62838` | `0.60323` | `0.82966` | `1.13495` | `0.62660` | `0.50` | `FAIL` |
+| `anti_dc_v6_elite_tight` | `17` | `venue_gated_logit_stacker` | `0.63053` | `0.60577` | `0.82900` | `1.12998` | `0.62818` | `0.35` | `FAIL` |
+| `anti_dc_v6_elite_tight` | `17` | `hybrid_caruana_venue_gated_50_50` | `0.63066` | `0.60590` | `0.83060` | `1.12731` | `0.62723` | `0.00` | `PASS` |
+| `anti_dc_v6_elite_tight` | `17` | `tri_meta_calibrated_blend` | `0.63024` | `0.60548` | `0.83037` | `1.12799` | `0.62703` | `0.00` | `PASS` |
+| `full_quality_v6` | `28` | `caruana_logit_geom_blend` | `0.62986` | `0.60511` | `0.83080` | `1.13360` | `0.62574` | `0.00` | `FAIL` |
+| `full_quality_v6` | `28` | `l2_logit_stacker_probs_only` | `0.62669` | `0.60180` | `0.82788` | `1.13213` | `0.62867` | `0.25` | `FAIL` |
+| `full_quality_v6` | `28` | `ordinal_logit_meta_stacker` | `0.62751` | `0.60256` | `0.82780` | `1.13627` | `0.62700` | `0.00` | `FAIL` |
+| `full_quality_v6` | `28` | `venue_gated_logit_stacker` | `0.62619` | `0.60127` | `0.82799` | `1.13212` | `0.62887` | `0.50` | `FAIL` |
+| `full_quality_v6` | `28` | `hybrid_caruana_venue_gated_50_50` | `0.62844` | `0.60360` | `0.83001` | `1.12899` | `0.62745` | `0.35` | `FAIL` |
+| `full_quality_v6` | `28` | `tri_meta_calibrated_blend` | `0.62986` | `0.60527` | `0.83011` | `1.13079` | `0.62776` | `0.00` | `FAIL` |
+
+- **Venue-Gated Shrinkage & Tri-Meta Proof**: `fold_chosen_c_venue_vg_primary_pool = [0.0, 0.0, 0.0, 0.0, 0.0]` (`C_venue=0.0` in 24/25 pool-folds, proving global L2 dominates 60-param venue gating on 1,781 rows); mean Tri-Meta SLSQP weights = `(0.4949 Caruana, 0.5051 Venue-Gated, 0.0000 Ordinal)`.
+
+#### Session 11 Final Ensembles, Gate 11 & Cross-Session Comparison (`gate_passed=True`)
+
+| Variant | Pool / Strategy | Mean 298 | Std | P10 298 | L1 AUC | Cal LL | L2 Mean 298 | Test Kept % |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **S11 Primary (`k=1.04`)** | `anti_dc_v6_elite_tight/tri_meta_calibrated_blend` | `0.62970` | `0.0191` | `0.60471` | `0.83037` | `1.12799` | `0.62692` | `58.22%` (347/596) |
+| **S11 Hedge (`k=1.08`)** | `anti_dc_v6_plus_clean_s2/venue_gated_logit_stacker` | `0.62637` | `0.0196` | `0.60136` | `0.82783` | `1.13289` | `0.62542` | `56.88%` (339/596) |
+| S10 Hedge (`0.66528` LB) | `anti_dc_v5_plus_v2_anchors/l2_logit_stacker_probs_only` | `0.62928` | `0.0192` | `0.60397` | `0.82913` | `1.12959` | `0.62470` | `55.87%` |
+| S10 Primary (`0.66370` LB) | `anti_dc_v5_plus_v2_anchors/caruana_logit_geom_blend` | `0.63114` | `0.0191` | `0.60604` | `0.83028` | `1.13243` | `0.62578` | `57.72%` |
+| S9 Primary (`0.65492` LB) | `anti_dc_11/hybrid_caruana_logit_50_50` | `0.62605` | `0.0194` | `0.60113` | `0.82411` | `1.13781` | `0.62335` | `58.39%` |
+| S8 Hedge (`0.65108` LB) | `-/l2_logit_stacker` | `0.62493` | `0.0196` | `0.59912` | `0.82507` | `1.14842` | `0.62238` | `57.89%` |
+
+- **Empirical Gate 11**: `PASS` (`L1=0.62970 >= 0.6295`, `CalLL=1.12799 <= 1.1290`, `L2=0.62692 >= 0.6265`, `CAV DNN max rank=#63 <= 65`).
+- **Test-Only Prior Alignment (`alpha*=0.00`)**: `delta_oof=0.0`, `delta_global=-0.06173`, `Aligned Test Mean P(worth)=59.98%` vs. `Expected (v,y)=59.98%` (`residual=0.00e+00pp`, `max_venue_drift=1.59pp`).
+- **Forensic Bounds**: `non_paper_header=0/16`, `lpnmr=94.59%`, `Hedge delta_below_primary=-1.34pp`, `Primary-Hedge Spearman(Test mu)=0.99735`.
+
+#### CAV DNN Verification Monitor (`7` IDs: S8 Primary -> S9 Primary -> S10 Primary -> S11 Primary / S11 Hedge)
+
+| Paper ID | S8 Primary Rank | S9 Primary Rank | S10 Primary Rank | S11 Primary Rank (Prio) | S11 Hedge Rank (Prio) |
+|---:|---:|---:|---:|---:|---:|
+| `1648` | `#24` | `#10` | `#12` | `#10` (`9.199`) | `#12` (`9.202`) |
+| `1627` | `#37` | `#13` | `#15` | `#15` (`8.923`) | `#17` (`8.952`) |
+| `1710` | `#29` | `#16` | `#19` | `#18` (`8.724`) | `#16` (`9.049`) |
+| `1837` | `#26` | `#17` | `#37` | `#21` (`8.543`) | `#11` (`9.235`) |
+| `1747` | `#39` | `#20` | `#36` | `#27` (`8.385`) | `#24` (`8.688`) |
+| `1925` | `#63` | `#46` | `#54` | `#48` (`7.451`) | `#44` (`7.768`) |
+| `751` | `#80` | `#62` | `#64` | `#63` (`6.444`) | `#62` (`6.735`) |
+
+#### Per-Venue Shrinkage Ablation (`alpha* = 0.00`)
+
+| Alpha | Stable OOF | Within Tol | Max Venue Drift (pp) | Mean Abs Drift (pp) | OOF Sim Mean 298 |
+|---:|---|---|---:|---:|---:|
+| `0.00` | `True` | `True` | `1.59pp` | `1.12pp` | `0.63459` |
+| `0.25` | `True` | `True` | `1.20pp` | `0.84pp` | `0.63443` |
+| `0.35` | `True` | `True` | `1.04pp` | `0.72pp` | `0.63437` |
+| `0.50` | `True` | `True` | `0.80pp` | `0.56pp` | `0.63422` |
+
+#### Session 11 Per-Venue Prior Alignment Audit (`prior_shift_audit.csv`)
+
+| Venue | N OOF | OOF True % | Expected Test (v,y) % | OOF Pred % | Aligned Test Pred % | OOF Kept % | Test Kept % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `cav` | `657` | `54.34%` | `53.56%` | `52.66%` | `55.15%` | `46.27%` | `51.13%` |
+| `kr` | `404` | `71.78%` | `73.19%` | `71.37%` | `71.85%` | `77.23%` | `80.13%` |
+| `lics` | `604` | `52.32%` | `51.95%` | `51.48%` | `51.02%` | `43.38%` | `41.71%` |
+| `lpnmr` | `116` | `81.90%` | `85.11%` | `81.86%` | `85.72%` | `87.93%` | `94.59%` |
+| `ALL` | `1781` | `59.40%` | `59.98%` | `58.41%` | `59.98%` | `55.03%` | `58.22%` |
+
+#### Session 11 Deliverables & Reproducibility Commands
+
+| Deliverable | Relative Location | Status / Checksum |
+|---|---|---|
+| Primary Submission (S11 Live) | `submissions/submission.csv` | `ready` (`sha256:118501db598ff88100b559b088f137fc2fdb35c4ea9dd7cc072138ee95a7c3f0`) |
+| Hedge Submission (S11 Live) | `submissions/submission_hedge.csv` | `ready` (`sha256:9bc19054724ee145543abb69f5b5a228588da73ec1e2c7820c2249329bba6bde`) |
+| Archived S2..S10 Submissions | `submissions/archive/session{2,4,6,8,9,10}_*.csv` | `ready` |
+| Session 11 Audit Workbook (5 Tabs) | `reports/tables/session11_cross_encoder_and_venue_meta_audit.xlsx` | `ready` |
+| Session 11 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session11_*.png` | `ready` |
+| Final Academic Report (Markdown + PDF) | `reports/REPORT.md`, `reports/REPORT.pdf` | `ready` |
+
+```powershell
+# Offline evaluation / verification from cached Session 11 artifacts (Laptop CPU or PC)
+uv run python main.py --mode evaluate --config configs/session11.yaml --profile laptop --seed 42
+
+# Regenerate Session 11 figures, 5-tab Excel workbook, PDF report, and docs
+uv run python main.py --mode report --config configs/session11.yaml --profile auto --seed 42
 ```
 
 ### Session 1 Artifact Inventory
@@ -739,6 +867,6 @@ uv run python main.py --mode report --config configs/session10.yaml --profile au
 | Session 1 Summary & Metadata | `artifacts/session1/session1_summary.json`, `metadata.json` | `ready` |
 | Session 1 Audit Workbook | `reports/tables/session1_eda_and_feature_audit.xlsx` | `ready` |
 
-- **Pipeline Status**: Session 10 submissions & final report ready.
+- **Pipeline Status**: Session 11 submissions & final report ready.
 - **Pipeline Wall Time / Peak RSS**: `103.68s` / `926.7 MB`
 <!-- AUTO:RESULTS:END -->

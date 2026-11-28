@@ -259,7 +259,7 @@ def test_session10_ensemble_summary_contract() -> None:
 def test_session10_offline_laptop_parity_matches_live_submissions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Offline CPU (--profile laptop, HF_HUB_OFFLINE=1) matches live submission SHA-256 hashes exactly."""
+    """Offline CPU (--profile laptop, HF_HUB_OFFLINE=1) matches immutable Session 10 archive SHA-256 hashes."""
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     cfg = load_config("configs/session10.yaml")
     s10 = load_session10_settings(cfg, config_path="configs/session10.yaml")
@@ -287,12 +287,12 @@ def test_session10_offline_laptop_parity_matches_live_submissions(
     def _sha256(p: Path) -> str:
         return hashlib.sha256(p.read_bytes()).hexdigest()
 
-    live_prim = Path(s10["primary_sub_path"])
-    live_hedge = Path(s10["hedge_sub_path"])
+    arch_prim = cfg.submissions_dir / "archive" / "session10_primary_066370.csv"
+    arch_hedge = cfg.submissions_dir / "archive" / "session10_hedge_066528.csv"
     tmp_prim = tmp_path / "submission.csv"
     tmp_hedge = tmp_path / "submission_hedge.csv"
 
-    assert live_prim.exists() and live_hedge.exists()
+    assert arch_prim.exists() and arch_hedge.exists()
     assert tmp_prim.exists() and tmp_hedge.exists()
-    assert _sha256(tmp_prim) == _sha256(live_prim)
-    assert _sha256(tmp_hedge) == _sha256(live_hedge)
+    assert _sha256(tmp_prim) == _sha256(arch_prim)
+    assert _sha256(tmp_hedge) == _sha256(arch_hedge)

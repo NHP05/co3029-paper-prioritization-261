@@ -1,4 +1,4 @@
-"""Production single-command CLI for the CO3029 Paper Ranking Pipeline (Sessions 1–10)."""
+"""Production single-command CLI for the CO3029 Paper Ranking Pipeline (Sessions 1–11)."""
 
 from __future__ import annotations
 
@@ -26,6 +26,8 @@ from scripts.generate_session9_audit_xlsx import generate_session9_audit_workboo
 from scripts.generate_session9_figures import generate_session9_figures
 from scripts.generate_session10_audit_xlsx import generate_session10_audit_workbook
 from scripts.generate_session10_figures import generate_session10_figures
+from scripts.generate_session11_audit_xlsx import generate_session11_audit_workbook
+from scripts.generate_session11_figures import generate_all_session11_figures
 from src.features.pipeline import run_session1_feature_pipeline
 from src.utils.config import ProjectConfig, load_config
 from src.utils.doc_synchronizer import sync_all_docs
@@ -81,7 +83,39 @@ def _resolve_config(
     return cfg, cfg_file, raw_yaml
 
 
+def _is_session11_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if cfg_file is not None:
+        p = Path(cfg_file)
+        if p.name in {
+            "session1.yaml",
+            "session2.yaml",
+            "session3.yaml",
+            "session4.yaml",
+            "session5.yaml",
+            "session6.yaml",
+            "session7.yaml",
+            "session8.yaml",
+            "session9.yaml",
+            "session10.yaml",
+        }:
+            return False
+        if "session11" in p.name.lower():
+            return True
+        if raw_yaml is None and p.exists():
+            loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            raw_yaml = loaded if isinstance(loaded, dict) else {}
+    ry = raw_yaml or {}
+    return bool(
+        "artifacts_s11_dir" in ry
+        or "optimization_s11" in ry
+        or "finetuned_encoders_s11" in ry
+        or "stage2_v6" in ry
+    )
+
+
 def _is_session10_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if _is_session11_mode(cfg_file, raw_yaml):
+        return False
     if cfg_file is not None:
         p = Path(cfg_file)
         if p.name in {
@@ -1131,6 +1165,183 @@ def _run_session10_mode(
     return 0
 
 
+def _run_session11_report_generation(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    skip_docs: bool = False,
+    compile_pdf: bool = True,
+) -> dict[str, Any]:
+    from src.optimization.caruana_ensemble import load_session11_settings
+
+    s11_settings = load_session11_settings(cfg, config_path=config_path)
+    s11_dir = Path(s11_settings["artifacts_s11_dir"])
+    ens_path = s11_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session11_cross_encoder_and_venue_meta"}
+    if ens_path.exists():
+        summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    with resource_monitor("generate_session11_figures", logger=logger):
+        fig_paths = generate_all_session11_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 11 figures.", len(fig_paths))
+
+    with resource_monitor("generate_session11_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session11_audit_workbook(
+            cfg=cfg, config_path=config_path, recalculate=True
+        )
+        logger.info(
+            "Generated %s (formulas=%s, errors=%s, none=%s)",
+            xlsx_path,
+            xlsx_info.get("formula_count"),
+            xlsx_info.get("error_count"),
+            xlsx_info.get("none_cached_count"),
+        )
+
+    pdf_info: dict[str, Any] = {}
+    if compile_pdf:
+        report_md = cfg.project_root / "reports" / "REPORT.md"
+        if report_md.exists():
+            with resource_monitor("build_report_pdf", logger=logger):
+                pdf_info = build_report_pdf(
+                    md_path=report_md, pdf_path=cfg.project_root / "reports" / "REPORT.pdf"
+                )
+                logger.info(
+                    "Built REPORT.pdf (%s pages, %s chars)",
+                    pdf_info.get("num_pages"),
+                    pdf_info.get("total_chars"),
+                )
+        else:
+            logger.warning("Skipping REPORT.pdf build because %s does not exist.", report_md)
+
+    if not skip_docs:
+        sync_profile = profile if isinstance(profile, RuntimeProfile) else detect_hardware_profile()
+        sync_all_docs(cfg=cfg, summary=summary_payload, profile=sync_profile)
+
+    return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
+
+
+def _run_session11_mode(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    mode: str,
+    logger: logging.Logger,
+    skip_docs: bool,
+    config_path: str | Path,
+    force_rebuild: bool = False,
+) -> int:
+    from src.features.stage2_full2494_bridge_v6 import build_or_load_stage2_full2494_v6_cache
+    from src.models.deberta_encoders import train_or_load_session11_all_encoders
+    from src.models.stage2_v6_models import run_session11_stage2_v6_models
+    from src.optimization.caruana_ensemble import (
+        load_session11_settings,
+        run_session11_caruana_pipeline,
+    )
+
+    s11_settings = load_session11_settings(cfg, config_path=config_path)
+    s11_dir = Path(s11_settings["artifacts_s11_dir"])
+
+    if mode == "evaluate":
+        with resource_monitor("session11_caruana_evaluate_only", logger=logger):
+            summary = run_session11_caruana_pipeline(
+                cfg=cfg, profile=profile, config_path=config_path, eval_only=True
+            )
+        print(
+            f"Session 11 Evaluate complete | "
+            f"calibration_source={summary['calibration_source']} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+            f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        return 0
+
+    if mode == "report":
+        eval_only_flag = (s11_dir / "optimization_log.json").exists()
+        with resource_monitor("session11_caruana_pipeline", logger=logger):
+            summary = run_session11_caruana_pipeline(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                eval_only=eval_only_flag,
+            )
+        print(
+            f"Session 11 Report pipeline complete | "
+            f"calibration_source={summary['calibration_source']} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        _run_session11_report_generation(
+            cfg=cfg,
+            profile=profile,
+            logger=logger,
+            config_path=config_path,
+            skip_docs=skip_docs,
+            compile_pdf=True,
+        )
+        return 0
+
+    # --mode train / full
+    _ensure_session1_cache(cfg, profile, logger, force_rebuild=force_rebuild)
+
+    with resource_monitor("session11_wp1_encoders", logger=logger):
+        train_or_load_session11_all_encoders(
+            cfg=cfg,
+            profile=profile,
+            config_path=config_path,
+            force_rebuild=force_rebuild,
+            skip_existing_on_gpu=not force_rebuild,
+        )
+    with resource_monitor("session11_wp2_stage2_bridge_v6", logger=logger):
+        build_or_load_stage2_full2494_v6_cache(
+            cfg=cfg, profile=profile, layer="layer1", config_path=config_path, force_rebuild=force_rebuild
+        )
+        build_or_load_stage2_full2494_v6_cache(
+            cfg=cfg, profile=profile, layer="layer2", config_path=config_path, force_rebuild=force_rebuild
+        )
+    with resource_monitor("session11_wp2_stage2_v6_models", logger=logger):
+        run_session11_stage2_v6_models(
+            cfg=cfg,
+            profile=profile,
+            config_path=config_path,
+            force_rebuild=force_rebuild,
+            skip_existing=not force_rebuild,
+        )
+    with resource_monitor("session11_wp3_caruana_train", logger=logger):
+        summary = run_session11_caruana_pipeline(
+            cfg=cfg, profile=profile, config_path=config_path, eval_only=False
+        )
+    print(
+        f"Session 11 {mode.capitalize()} complete | "
+        f"calibration_source={summary['calibration_source']} | "
+        f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+        f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+        f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+        f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+        f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+        f"alpha*={summary['selected_alpha']:.2f} | "
+        f"gate_passed={summary['gate_passed']}"
+    )
+    _run_session11_report_generation(
+        cfg=cfg,
+        profile=profile,
+        logger=logger,
+        config_path=config_path,
+        skip_docs=skip_docs,
+        compile_pdf=(mode == "full"),
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="CO3029 Paper Ranking End-to-End Pipeline.")
     parser.add_argument(
@@ -1166,6 +1377,18 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.mode == "session1":
         return _run_session1_mode(cfg=cfg, profile=profile, logger=logger, skip_docs=args.skip_docs)
+
+    if _is_session11_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session11.yaml"
+        return _run_session11_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+            force_rebuild=args.force_rebuild,
+        )
 
     if _is_session10_mode(cfg_file, raw_yaml):
         cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session10.yaml"

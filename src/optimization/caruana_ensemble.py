@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 import numpy as np
 import pandas as pd
 import yaml
+from scipy.optimize import minimize
 from scipy.stats import spearmanr
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import log_loss
@@ -190,6 +191,65 @@ def load_session10_settings(
     }
 
 
+def load_session11_settings(
+    cfg: ProjectConfig | None = None,
+    config_path: str | Path = "configs/session11.yaml",
+) -> dict[str, Any]:
+    """Load Session 11 YAML settings and resolve all relative paths under project_root."""
+    root = cfg.project_root if cfg is not None else resolve_project_root()
+    yaml_path = _resolve_path(root, config_path)
+    if not yaml_path.exists():
+        raise FileNotFoundError(f"Session 11 config YAML not found: {yaml_path}")
+
+    with yaml_path.open("r", encoding="utf-8") as fh:
+        raw = yaml.safe_load(fh) or {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"Expected dict in {yaml_path}, got {type(raw)}.")
+
+    paths_cfg = dict(raw.get("paths", {}) or {})
+
+    def _get_path(key: str, default: str) -> Path:
+        val = raw.get(key, paths_cfg.get(key, default))
+        return _resolve_path(root, val)
+
+    model_search_dirs = [
+        _get_path("models_s11_dir", "artifacts/session11/models"),
+        _get_path("models_s10_dir", "artifacts/session10/models"),
+        _get_path("models_s9_dir", "artifacts/session9/models"),
+        _get_path("models_s8_dir", "artifacts/session8/models"),
+        _get_path("models_s7_dir", "artifacts/session7/models"),
+        _get_path("models_s6_dir", "artifacts/session6/models"),
+        _get_path("models_s5_dir", "artifacts/session5/models"),
+        _get_path("models_s4_dir", "artifacts/session4/models"),
+        _get_path("models_s4_final_dir", "artifacts/session4/models_final"),
+    ]
+
+    return {
+        "raw": raw,
+        "config_path": yaml_path,
+        "project_root": root,
+        "seed": int(raw.get("seed", 42)),
+        "id_threshold": int(raw.get("id_threshold", 713)),
+        "artifacts_dir": _get_path("artifacts_dir", "artifacts/session1"),
+        "artifacts_s9_dir": _get_path("artifacts_s9_dir", "artifacts/session9"),
+        "artifacts_s10_dir": _get_path("artifacts_s10_dir", "artifacts/session10"),
+        "artifacts_s11_dir": _get_path("artifacts_s11_dir", "artifacts/session11"),
+        "models_s11_dir": _get_path("models_s11_dir", "artifacts/session11/models"),
+        "model_search_dirs": model_search_dirs,
+        "primary_sub_path": _get_path("primary_sub_path", "submissions/submission.csv"),
+        "hedge_sub_path": _get_path("hedge_sub_path", "submissions/submission_hedge.csv"),
+        "s6_hedge_archive_path": _get_path("s6_hedge_archive_path", "submissions/archive/session6_hedge_065023.csv"),
+        "s8_primary_archive_path": _get_path("s8_primary_archive_path", "submissions/archive/session8_primary_064504.csv"),
+        "s8_hedge_archive_path": _get_path("s8_hedge_archive_path", "submissions/archive/session8_hedge_065108.csv"),
+        "s9_primary_archive_path": _get_path("s9_primary_archive_path", "submissions/archive/session9_primary_065492.csv"),
+        "s9_hedge_archive_path": _get_path("s9_hedge_archive_path", "submissions/archive/session9_hedge_065481.csv"),
+        "s10_primary_archive_path": _get_path("s10_primary_archive_path", "submissions/archive/session10_primary_066370.csv"),
+        "s10_hedge_archive_path": _get_path("s10_hedge_archive_path", "submissions/archive/session10_hedge_066528.csv"),
+        "optimization_s11": dict(raw.get("optimization_s11", {}) or {}),
+        "finetuned_encoders_s11": dict(raw.get("finetuned_encoders_s11", {}) or {}),
+    }
+
+
 def _find_and_load_model(name: str, search_dirs: Sequence[Path]) -> tuple[ModelResult, Path]:
     from src.models.base import load_model_result
 
@@ -222,7 +282,10 @@ def filter_models_by_quality_floor(
     min_l1_auc = float(quality_floor["min_l1_auc"])
     min_l1_mean = float(quality_floor["min_l1_mean_298"])
     min_enc_auc = float(
-        quality_floor.get("min_s10_encoder_auc", quality_floor.get("min_s9_encoder_auc", min_l1_auc))
+        quality_floor.get(
+            "min_s11_encoder_auc",
+            quality_floor.get("min_s10_encoder_auc", quality_floor.get("min_s9_encoder_auc", min_l1_auc)),
+        )
     )
     enc_set = {str(n) for n in s9_encoder_names}
     opt_set = {str(n) for n in (optional_models or ())}
@@ -531,6 +594,254 @@ def fit_ordinal_logit_meta_stacker(
     return clfs_final, best_c, best_oof_in
 
 
+def _build_venue_gated_interactions(
+    logits_stack: np.ndarray,
+    model_names: Sequence[str],
+    venues: Sequence[str] | np.ndarray,
+    *,
+    cross_encoder_models: Sequence[str] = (),
+    bi_encoder_models: Sequence[str] = (),
+    venue_list: Sequence[str] = ("cav", "kr", "lics", "lpnmr"),
+) -> np.ndarray:
+    """Build (N, 15 * len(venue_list)) cross-family 3-channel logits interacted with venue one-hot."""
+    m_models, n_rows, n_classes = logits_stack.shape
+    if n_classes != 5:
+        raise ValueError(f"Expected 5 classes in logits_stack, got {n_classes}.")
+    if len(model_names) != m_models:
+        raise ValueError(f"model_names length {len(model_names)} != logits_stack.shape[0] {m_models}.")
+
+    ce_set = {str(n) for n in cross_encoder_models}
+    bi_set = {str(n) for n in bi_encoder_models}
+    ce_idx = [i for i, name in enumerate(model_names) if str(name) in ce_set]
+    ce_idx_set = set(ce_idx)
+    bi_idx = [i for i, name in enumerate(model_names) if str(name) in bi_set and i not in ce_idx_set]
+    bi_idx_set = set(bi_idx)
+    tab_idx = [i for i in range(m_models) if i not in ce_idx_set and i not in bi_idx_set]
+
+    def _channel_mean(indices: list[int]) -> np.ndarray:
+        if not indices:
+            return np.zeros((n_rows, 5), dtype=np.float64)
+        return np.mean(logits_stack[indices], axis=0)
+
+    channels = np.hstack([_channel_mean(ce_idx), _channel_mean(bi_idx), _channel_mean(tab_idx)])
+    v_clean = np.array([str(v).strip().lower() for v in venues], dtype=object)
+    if len(v_clean) != n_rows:
+        raise ValueError(f"venues length {len(v_clean)} != n_rows {n_rows}.")
+    inter_blocks = [
+        channels * (v_clean == str(v_tok).strip().lower()).astype(np.float64)[:, None]
+        for v_tok in venue_list
+    ]
+    return np.hstack(inter_blocks) if inter_blocks else np.empty((n_rows, 0), dtype=np.float64)
+
+
+def _fit_multinomial_offset_l2(
+    x_inter: np.ndarray,
+    z0_offset: np.ndarray,
+    y_arr: np.ndarray,
+    *,
+    c_venue: float,
+    sample_weight: np.ndarray | None = None,
+) -> np.ndarray:
+    """Minimize convex L2-regularized multinomial NLL with fixed offset Z0 via L-BFGS-B."""
+    n_rows, n_feat = x_inter.shape
+    if n_feat == 0 or float(c_venue) <= 0.0:
+        return np.zeros((n_feat, 5), dtype=np.float64)
+
+    y_onehot = np.zeros((n_rows, 5), dtype=np.float64)
+    y_onehot[np.arange(n_rows), y_arr - 1] = 1.0
+
+    if sample_weight is None:
+        sw = np.full(n_rows, 1.0 / float(n_rows), dtype=np.float64)
+    else:
+        sw_raw = np.asarray(sample_weight, dtype=np.float64)
+        sw = sw_raw / float(np.sum(sw_raw))
+
+    reg_coeff = 0.5 / (float(c_venue) * float(n_rows))
+
+    def _loss_and_grad(w_flat: np.ndarray) -> tuple[float, np.ndarray]:
+        w_mat = w_flat.reshape(n_feat, 5)
+        logits = z0_offset + x_inter @ w_mat
+        logits_shifted = logits - np.max(logits, axis=1, keepdims=True)
+        exp_l = np.exp(logits_shifted)
+        sum_exp = np.sum(exp_l, axis=1, keepdims=True)
+        probs = exp_l / sum_exp
+        log_probs = logits_shifted - np.log(sum_exp)
+        nll = float(-np.sum(sw[:, None] * y_onehot * log_probs))
+        loss = nll + reg_coeff * float(np.sum(w_mat * w_mat))
+        d_logits = sw[:, None] * (probs - y_onehot)
+        grad_w = x_inter.T @ d_logits + (2.0 * reg_coeff) * w_mat
+        return loss, grad_w.ravel()
+
+    w0 = np.zeros(n_feat * 5, dtype=np.float64)
+    res = minimize(
+        _loss_and_grad,
+        w0,
+        method="L-BFGS-B",
+        jac=True,
+        options={"maxiter": 300, "ftol": 1e-10, "gtol": 1e-7},
+    )
+    return np.asarray(res.x, dtype=np.float64).reshape(n_feat, 5)
+
+
+def fit_venue_gated_logit_stacker(
+    logits_tr_stack: np.ndarray,
+    y_tr: np.ndarray,
+    venues_tr: Sequence[str] | np.ndarray,
+    model_names: Sequence[str],
+    *,
+    c0_grid: Sequence[float],
+    c_venue_grid: Sequence[float],
+    cross_encoder_models: Sequence[str] = (),
+    bi_encoder_models: Sequence[str] = (),
+    venue_list: Sequence[str] = ("cav", "kr", "lics", "lpnmr"),
+    seed: int = 42,
+) -> tuple[dict[str, Any], float, float, np.ndarray]:
+    """Fit global L2 logit stacker + venue-gated 3-channel cross-family offset residual."""
+    y_arr = np.asarray(y_tr, dtype=np.int64)
+    x_tr_concat = np.hstack([logits_tr_stack[i] for i in range(logits_tr_stack.shape[0])])
+
+    clf_global, best_c0, global_tr_oof_probs = fit_l2_logit_stacker_probs_only(
+        logits_tr_stack,
+        y_arr,
+        c_grid=c0_grid,
+        seed=int(seed),
+        return_inner_oof=True,
+    )
+    z0_tr_oof = _probs_to_centered_logits(global_tr_oof_probs)
+    z0_tr_fit = _probs_to_centered_logits(_normalize_probs(clf_global.predict_proba(x_tr_concat)))
+
+    x_inter = _build_venue_gated_interactions(
+        logits_tr_stack,
+        model_names,
+        venues_tr,
+        cross_encoder_models=cross_encoder_models,
+        bi_encoder_models=bi_encoder_models,
+        venue_list=venue_list,
+    )
+
+    skf_inner = StratifiedKFold(n_splits=3, shuffle=True, random_state=int(seed))
+    splits = list(skf_inner.split(x_tr_concat, y_arr))
+
+    ordered_cv = sorted([float(c) for c in c_venue_grid], key=lambda v: (0 if v <= 0.0 else 1, v))
+    best_c_venue = float(ordered_cv[0])
+    best_ll = float("inf")
+    best_oof_in = _normalize_probs(global_tr_oof_probs)
+
+    for c_v in ordered_cv:
+        if c_v <= 0.0:
+            oof_in = _normalize_probs(global_tr_oof_probs)
+        else:
+            oof_in = np.zeros((len(y_arr), 5), dtype=np.float64)
+            for itr, iva in splits:
+                w_in = _fit_multinomial_offset_l2(
+                    x_inter[itr],
+                    z0_tr_oof[itr],
+                    y_arr[itr],
+                    c_venue=c_v,
+                )
+                oof_in[iva] = _softmax(z0_tr_oof[iva] + x_inter[iva] @ w_in)
+            oof_in = _normalize_probs(oof_in)
+        ll = float(log_loss(y_arr, oof_in, labels=[1, 2, 3, 4, 5]))
+        if ll < best_ll - 1e-12:
+            best_ll = ll
+            best_c_venue = float(c_v)
+            best_oof_in = oof_in
+
+    if best_c_venue <= 0.0:
+        w_final = np.zeros((x_inter.shape[1], 5), dtype=np.float64)
+    else:
+        w_final = _fit_multinomial_offset_l2(
+            x_inter,
+            z0_tr_fit,
+            y_arr,
+            c_venue=best_c_venue,
+        )
+
+    bundle = {
+        "clf_global": clf_global,
+        "W": w_final,
+        "best_c0": float(best_c0),
+        "best_c_venue": float(best_c_venue),
+        "venue_list": tuple(str(v) for v in venue_list),
+        "model_names": [str(m) for m in model_names],
+        "cross_encoder_models": [str(m) for m in cross_encoder_models],
+        "bi_encoder_models": [str(m) for m in bi_encoder_models],
+    }
+    return bundle, float(best_c0), float(best_c_venue), best_oof_in
+
+
+def _predict_venue_gated_logit_stacker(
+    bundle: dict[str, Any],
+    logits_stack: np.ndarray,
+    venues: Sequence[str] | np.ndarray,
+) -> np.ndarray:
+    x_concat = np.hstack([logits_stack[i] for i in range(logits_stack.shape[0])])
+    p0 = _normalize_probs(bundle["clf_global"].predict_proba(x_concat))
+    if float(bundle["best_c_venue"]) <= 0.0:
+        return p0
+    z0 = _probs_to_centered_logits(p0)
+    x_inter = _build_venue_gated_interactions(
+        logits_stack,
+        bundle["model_names"],
+        venues,
+        cross_encoder_models=bundle["cross_encoder_models"],
+        bi_encoder_models=bundle["bi_encoder_models"],
+        venue_list=bundle["venue_list"],
+    )
+    return _softmax(z0 + x_inter @ bundle["W"])
+
+
+def _fit_tri_meta_simplex_weights(
+    p_caruana: np.ndarray,
+    p_vg: np.ndarray,
+    p_ord: np.ndarray,
+    y_tr: np.ndarray,
+) -> np.ndarray:
+    """Optimize simplex weights w in Delta^2 minimizing 5-class log_loss on meta_tr."""
+    p0 = _normalize_probs(p_caruana)
+    p1 = _normalize_probs(p_vg)
+    p2 = _normalize_probs(p_ord)
+    y_idx = np.asarray(y_tr, dtype=np.int64) - 1
+    rows = np.arange(len(y_idx))
+
+    p0_t = p0[rows, y_idx]
+    p1_t = p1[rows, y_idx]
+    p2_t = p2[rows, y_idx]
+
+    def _obj_and_grad(w: np.ndarray) -> tuple[float, np.ndarray]:
+        p_true = np.clip(w[0] * p0_t + w[1] * p1_t + w[2] * p2_t, 1e-12, 1.0)
+        nll = float(-np.mean(np.log(p_true)))
+        grad = np.array(
+            [
+                -np.mean(p0_t / p_true),
+                -np.mean(p1_t / p_true),
+                -np.mean(p2_t / p_true),
+            ],
+            dtype=np.float64,
+        )
+        return nll, grad
+
+    w_init = np.array([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], dtype=np.float64)
+    res = minimize(
+        _obj_and_grad,
+        w_init,
+        method="SLSQP",
+        jac=True,
+        bounds=[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0)],
+        constraints={
+            "type": "eq",
+            "fun": lambda w: float(np.sum(w) - 1.0),
+            "jac": lambda w: np.ones(3, dtype=np.float64),
+        },
+        options={"maxiter": 200, "ftol": 1e-10},
+    )
+    w_opt = np.clip(np.asarray(res.x, dtype=np.float64), 0.0, 1.0)
+    s = float(np.sum(w_opt))
+    if not np.isfinite(s) or s <= 0.0:
+        return w_init
+    return w_opt / s
+
+
 def _make_strata(train_ge_df: pd.DataFrame) -> np.ndarray:
     venues = train_ge_df["venue"].fillna("unknown").astype(str).str.strip().str.lower().to_numpy()
     labels = train_ge_df["Label"].to_numpy(dtype=np.int64)
@@ -629,12 +940,25 @@ def evaluate_caruana_strategies_nested_cv(
     ord_c_grid = [float(c) for c in ord_cfg.get("C_grid", c_grid)]
     ord_venues = tuple(str(v) for v in ord_cfg.get("venues", ("cav", "kr", "lics", "lpnmr")))
     ord_use_disagree = bool(ord_cfg.get("use_disagreement_features", True))
+
+    vg_cfg = dict(opt_cfg.get("venue_gated_logit_stacker", {}) or {})
+    vg_c0_grid = [float(c) for c in vg_cfg.get("C0_grid", c_grid)]
+    vg_c_venue_grid = [float(c) for c in vg_cfg.get("C_venue_grid", (0.0, 0.0002, 0.0005, 0.001, 0.002))]
+    vg_venues = tuple(str(v) for v in vg_cfg.get("venues", ("cav", "kr", "lics", "lpnmr")))
+    ce_models = [str(m) for m in (opt_cfg.get("cross_encoder_models", []) or [])]
+    bi_models = [str(m) for m in (opt_cfg.get("bi_encoder_models", []) or [])]
+
     use_inner_oof_temp = bool(opt_cfg.get("use_inner_oof_temp", False))
     strategies_order = [str(s) for s in opt_cfg["strategies"]]
     gate_cfg = dict(opt_cfg["benchmark_gate"])
 
-    need_ord = any(
+    need_tri = "tri_meta_calibrated_blend" in strategies_order
+    need_ord = need_tri or any(
         s in ("ordinal_logit_meta_stacker", "hybrid_caruana_ordinal_logit_50_50")
+        for s in strategies_order
+    )
+    need_vg = need_tri or any(
+        s in ("venue_gated_logit_stacker", "hybrid_caruana_venue_gated_50_50")
         for s in strategies_order
     )
 
@@ -645,6 +969,7 @@ def evaluate_caruana_strategies_nested_cv(
     probs_test = np.stack([_normalize_probs(r.test_probs_l1) for r in admitted_results], axis=0)
     logits_test = np.stack([_probs_to_centered_logits(p) for p in probs_test], axis=0)
     families = [str(r.family) for r in admitted_results]
+    model_names = [str(r.name) for r in admitted_results]
 
     n_rows = len(y_ge)
     n_test = probs_test.shape[1]
@@ -658,6 +983,9 @@ def evaluate_caruana_strategies_nested_cv(
     fold_w_logit: list[np.ndarray] = []
     fold_chosen_c: list[float] = []
     fold_chosen_c_ord: list[float] = []
+    fold_chosen_c0_vg: list[float] = []
+    fold_chosen_c_venue_vg: list[float] = []
+    fold_tri_weights: list[list[float]] = []
     fold_hyb_ord_choices: list[str] = []
     fold_hyb_ord_ll: list[dict[str, Any]] = []
 
@@ -667,17 +995,26 @@ def evaluate_caruana_strategies_nested_cv(
     test_ord_accum = np.zeros((n_test, 5), dtype=np.float64)
     l2_hyb_ord_stk_accum = np.zeros((n_rows, 5), dtype=np.float64)
     test_hyb_ord_stk_accum = np.zeros((n_test, 5), dtype=np.float64)
+    l2_vg_accum = np.zeros((n_rows, 5), dtype=np.float64)
+    test_vg_accum = np.zeros((n_test, 5), dtype=np.float64)
+    l2_tri_accum = np.zeros((n_rows, 5), dtype=np.float64)
+    test_tri_accum = np.zeros((n_test, 5), dtype=np.float64)
 
     x_l2_all = np.hstack([logits_l2[i] for i in range(len(admitted_results))])
     x_test_all = np.hstack([logits_test[i] for i in range(len(admitted_results))])
 
-    if need_ord:
+    if need_ord or need_vg:
         venues_ge = train_ge_df["venue"].fillna("unknown").astype(str).to_numpy()
         venues_test = (
             test_df["venue"].fillna("unknown").astype(str).to_numpy()
             if test_df is not None
             else np.full(n_test, "unknown", dtype=object)
         )
+    else:
+        venues_ge = np.empty(0, dtype=object)
+        venues_test = np.empty(0, dtype=object)
+
+    if need_ord:
         x_ord_ge = _build_ordinal_meta_features(
             logits_l1,
             probs_l1,
@@ -786,35 +1123,80 @@ def evaluate_caruana_strategies_nested_cv(
             test_ord_accum += test_ord_fold / float(n_meta_folds)
             fold_preds["ordinal_logit_meta_stacker"] = (tr_ord_temp, va_ord)
 
-            # F. hybrid_caruana_ordinal_logit_50_50
-            ll_stk_in = float(log_loss(y_ge[meta_tr], tr_stk_oof, labels=[1, 2, 3, 4, 5]))
-            ll_ord_in = float(log_loss(y_ge[meta_tr], tr_ord_oof, labels=[1, 2, 3, 4, 5]))
-            if ll_ord_in < ll_stk_in:
-                chosen_name = "ordinal_logit_meta_stacker"
-                chosen_tr_temp = tr_ord_temp
-                chosen_va = va_ord
-                chosen_l2_fold = l2_ord_fold
-                chosen_test_fold = test_ord_fold
-            else:
-                chosen_name = "l2_logit_stacker_probs_only"
-                chosen_tr_temp = tr_stk_temp
-                chosen_va = va_stk
-                chosen_l2_fold = l2_stk_fold
-                chosen_test_fold = test_stk_fold
-            fold_hyb_ord_choices.append(chosen_name)
-            fold_hyb_ord_ll.append(
-                {
-                    "fold": int(fold_idx),
-                    "chosen_stacker": chosen_name,
-                    "inner_oof_logloss_l2_logit": ll_stk_in,
-                    "inner_oof_logloss_ordinal_logit": ll_ord_in,
-                }
+            if "hybrid_caruana_ordinal_logit_50_50" in strategies_order:
+                # F. hybrid_caruana_ordinal_logit_50_50
+                ll_stk_in = float(log_loss(y_ge[meta_tr], tr_stk_oof, labels=[1, 2, 3, 4, 5]))
+                ll_ord_in = float(log_loss(y_ge[meta_tr], tr_ord_oof, labels=[1, 2, 3, 4, 5]))
+                if ll_ord_in < ll_stk_in:
+                    chosen_name = "ordinal_logit_meta_stacker"
+                    chosen_tr_temp = tr_ord_temp
+                    chosen_va = va_ord
+                    chosen_l2_fold = l2_ord_fold
+                    chosen_test_fold = test_ord_fold
+                else:
+                    chosen_name = "l2_logit_stacker_probs_only"
+                    chosen_tr_temp = tr_stk_temp
+                    chosen_va = va_stk
+                    chosen_l2_fold = l2_stk_fold
+                    chosen_test_fold = test_stk_fold
+                fold_hyb_ord_choices.append(chosen_name)
+                fold_hyb_ord_ll.append(
+                    {
+                        "fold": int(fold_idx),
+                        "chosen_stacker": chosen_name,
+                        "inner_oof_logloss_l2_logit": ll_stk_in,
+                        "inner_oof_logloss_ordinal_logit": ll_ord_in,
+                    }
+                )
+                l2_hyb_ord_stk_accum += chosen_l2_fold / float(n_meta_folds)
+                test_hyb_ord_stk_accum += chosen_test_fold / float(n_meta_folds)
+                tr_hyb_ord = _normalize_probs(0.50 * tr_cl + 0.50 * chosen_tr_temp)
+                va_hyb_ord = _normalize_probs(0.50 * va_cl + 0.50 * chosen_va)
+                fold_preds["hybrid_caruana_ordinal_logit_50_50"] = (tr_hyb_ord, va_hyb_ord)
+
+        if need_vg:
+            # G. venue_gated_logit_stacker
+            vg_bundle, best_c0_vg, best_cv_vg, tr_vg_oof = fit_venue_gated_logit_stacker(
+                logits_l1[:, meta_tr],
+                y_ge[meta_tr],
+                venues_ge[meta_tr],
+                model_names,
+                c0_grid=vg_c0_grid,
+                c_venue_grid=vg_c_venue_grid,
+                cross_encoder_models=ce_models,
+                bi_encoder_models=bi_models,
+                venue_list=vg_venues,
+                seed=int(seed) + fold_idx,
             )
-            l2_hyb_ord_stk_accum += chosen_l2_fold / float(n_meta_folds)
-            test_hyb_ord_stk_accum += chosen_test_fold / float(n_meta_folds)
-            tr_hyb_ord = _normalize_probs(0.50 * tr_cl + 0.50 * chosen_tr_temp)
-            va_hyb_ord = _normalize_probs(0.50 * va_cl + 0.50 * chosen_va)
-            fold_preds["hybrid_caruana_ordinal_logit_50_50"] = (tr_hyb_ord, va_hyb_ord)
+            fold_chosen_c0_vg.append(best_c0_vg)
+            fold_chosen_c_venue_vg.append(best_cv_vg)
+            tr_vg_in = _predict_venue_gated_logit_stacker(vg_bundle, logits_l1[:, meta_tr], venues_ge[meta_tr])
+            tr_vg_temp = tr_vg_oof if use_inner_oof_temp else tr_vg_in
+            va_vg = _predict_venue_gated_logit_stacker(vg_bundle, logits_l1[:, meta_va], venues_ge[meta_va])
+            l2_vg_fold = _predict_venue_gated_logit_stacker(vg_bundle, logits_l2, venues_ge)
+            test_vg_fold = _predict_venue_gated_logit_stacker(vg_bundle, logits_test, venues_test)
+            l2_vg_accum += l2_vg_fold / float(n_meta_folds)
+            test_vg_accum += test_vg_fold / float(n_meta_folds)
+            fold_preds["venue_gated_logit_stacker"] = (tr_vg_temp, va_vg)
+
+            # H. hybrid_caruana_venue_gated_50_50
+            tr_hyb_vg = _normalize_probs(0.50 * tr_cl + 0.50 * tr_vg_temp)
+            va_hyb_vg = _normalize_probs(0.50 * va_cl + 0.50 * va_vg)
+            fold_preds["hybrid_caruana_venue_gated_50_50"] = (tr_hyb_vg, va_hyb_vg)
+
+        if need_tri:
+            # I. tri_meta_calibrated_blend
+            w_tri = _fit_tri_meta_simplex_weights(tr_cl, tr_vg_temp, tr_ord_temp, y_ge[meta_tr])
+            fold_tri_weights.append([float(x) for x in w_tri])
+            tr_tri = _normalize_probs(w_tri[0] * tr_cl + w_tri[1] * tr_vg_temp + w_tri[2] * tr_ord_temp)
+            va_tri = _normalize_probs(w_tri[0] * va_cl + w_tri[1] * va_vg + w_tri[2] * va_ord)
+            l2_cl_fold = _softmax(np.tensordot(w_cl, logits_l2, axes=(0, 0)))
+            te_cl_fold = _softmax(np.tensordot(w_cl, logits_test, axes=(0, 0)))
+            l2_tri_fold = _normalize_probs(w_tri[0] * l2_cl_fold + w_tri[1] * l2_vg_fold + w_tri[2] * l2_ord_fold)
+            te_tri_fold = _normalize_probs(w_tri[0] * te_cl_fold + w_tri[1] * test_vg_fold + w_tri[2] * test_ord_fold)
+            l2_tri_accum += l2_tri_fold / float(n_meta_folds)
+            test_tri_accum += te_tri_fold / float(n_meta_folds)
+            fold_preds["tri_meta_calibrated_blend"] = (tr_tri, va_tri)
 
         for s_name in strategies_order:
             tr_p, va_p = fold_preds[s_name]
@@ -847,13 +1229,28 @@ def evaluate_caruana_strategies_nested_cv(
 
     if need_ord:
         l2_raw["ordinal_logit_meta_stacker"] = _normalize_probs(l2_ord_accum)
-        l2_raw["hybrid_caruana_ordinal_logit_50_50"] = _normalize_probs(
-            0.50 * l2_raw["caruana_logit_geom_blend"] + 0.50 * _normalize_probs(l2_hyb_ord_stk_accum)
-        )
         test_raw["ordinal_logit_meta_stacker"] = _normalize_probs(test_ord_accum)
-        test_raw["hybrid_caruana_ordinal_logit_50_50"] = _normalize_probs(
-            0.50 * test_raw["caruana_logit_geom_blend"] + 0.50 * _normalize_probs(test_hyb_ord_stk_accum)
+        if "hybrid_caruana_ordinal_logit_50_50" in strategies_order:
+            l2_raw["hybrid_caruana_ordinal_logit_50_50"] = _normalize_probs(
+                0.50 * l2_raw["caruana_logit_geom_blend"] + 0.50 * _normalize_probs(l2_hyb_ord_stk_accum)
+            )
+            test_raw["hybrid_caruana_ordinal_logit_50_50"] = _normalize_probs(
+                0.50 * test_raw["caruana_logit_geom_blend"] + 0.50 * _normalize_probs(test_hyb_ord_stk_accum)
+            )
+
+    if need_vg:
+        l2_raw["venue_gated_logit_stacker"] = _normalize_probs(l2_vg_accum)
+        l2_raw["hybrid_caruana_venue_gated_50_50"] = _normalize_probs(
+            0.50 * l2_raw["caruana_logit_geom_blend"] + 0.50 * l2_raw["venue_gated_logit_stacker"]
         )
+        test_raw["venue_gated_logit_stacker"] = _normalize_probs(test_vg_accum)
+        test_raw["hybrid_caruana_venue_gated_50_50"] = _normalize_probs(
+            0.50 * test_raw["caruana_logit_geom_blend"] + 0.50 * test_raw["venue_gated_logit_stacker"]
+        )
+
+    if need_tri:
+        l2_raw["tri_meta_calibrated_blend"] = _normalize_probs(l2_tri_accum)
+        test_raw["tri_meta_calibrated_blend"] = _normalize_probs(test_tri_accum)
 
     strategy_results: dict[str, dict[str, Any]] = {}
     for s_name in strategies_order:
@@ -896,6 +1293,11 @@ def evaluate_caruana_strategies_nested_cv(
         if s_name == "hybrid_caruana_ordinal_logit_50_50":
             rec["fold_chosen_stackers"] = list(fold_hyb_ord_choices)
             rec["fold_inner_oof_logloss"] = list(fold_hyb_ord_ll)
+        if s_name == "venue_gated_logit_stacker":
+            rec["fold_chosen_c0"] = list(fold_chosen_c0_vg)
+            rec["fold_chosen_c_venue"] = list(fold_chosen_c_venue_vg)
+        if s_name == "tri_meta_calibrated_blend":
+            rec["fold_tri_weights"] = [list(w) for w in fold_tri_weights]
         strategy_results[s_name] = rec
 
     winning_strategy = max(
@@ -905,6 +1307,7 @@ def evaluate_caruana_strategies_nested_cv(
     any_passed = any(bool(strategy_results[s]["passes_benchmark_gate"]) for s in strategies_order)
 
     w_uniform = np.full(len(admitted_results), 1.0 / len(admitted_results), dtype=np.float64)
+    tri_w_mean = np.mean(fold_tri_weights, axis=0) if fold_tri_weights else np.array([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0])
     strategy_weights = {
         "caruana_prob_blend": w_prob_mean,
         "caruana_logit_geom_blend": w_logit_mean,
@@ -912,6 +1315,9 @@ def evaluate_caruana_strategies_nested_cv(
         "l2_logit_stacker_probs_only": w_uniform,
         "ordinal_logit_meta_stacker": w_uniform,
         "hybrid_caruana_ordinal_logit_50_50": 0.5 * w_logit_mean + 0.5 * w_uniform,
+        "venue_gated_logit_stacker": w_uniform,
+        "hybrid_caruana_venue_gated_50_50": 0.5 * w_logit_mean + 0.5 * w_uniform,
+        "tri_meta_calibrated_blend": float(tri_w_mean[0]) * w_logit_mean + (1.0 - float(tri_w_mean[0])) * w_uniform,
     }
 
     return {
@@ -927,6 +1333,9 @@ def evaluate_caruana_strategies_nested_cv(
         "winning_weights_vec": strategy_weights[winning_strategy],
         "fold_chosen_c": fold_chosen_c,
         "fold_chosen_c_ord": fold_chosen_c_ord,
+        "fold_chosen_c0_vg": fold_chosen_c0_vg,
+        "fold_chosen_c_venue_vg": fold_chosen_c_venue_vg,
+        "fold_tri_weights": fold_tri_weights,
         "fold_hybrid_ord_choices": fold_hyb_ord_choices,
         "fold_hybrid_ord_ll": fold_hyb_ord_ll,
         "oof_raw": oof_raw,
@@ -1565,6 +1974,9 @@ def select_primary_and_hedge_across_pools(
     target_eval_n: int,
     n_trials: int,
     seed: int,
+    selection_score_weights: dict[str, float] | None = None,
+    cav_dnn_monitor_ids: Sequence[int] | None = None,
+    cav_dnn_max_rank: int | None = None,
 ) -> dict[str, Any]:
     """Select Primary (pool_mode, strategy, kappa) passing benchmark_gate and a diverse Hedge."""
     if bool(primary_policy_cfg.get("decoupled", False)) or bool(hedge_policy_cfg.get("decoupled", False)):
@@ -1575,6 +1987,28 @@ def select_primary_and_hedge_across_pools(
     min_l2_gate = float(benchmark_gate["min_l2_mean_298"])
     prim_kappas = [float(k) for k in primary_policy_cfg["kappa_grid"]]
     hedge_deltas = [float(d) for d in hedge_policy_cfg["kappa_delta_grid"]]
+    test_ids = test_df["id"].to_numpy(dtype=np.int64)
+    monitor_ids_list = [int(x) for x in cav_dnn_monitor_ids] if cav_dnn_monitor_ids else []
+    use_sel_weights = selection_score_weights is not None
+    if use_sel_weights:
+        w_l1 = float(selection_score_weights.get("w_l1", 1.0))
+        w_p10 = float(selection_score_weights.get("w_p10", 0.50))
+        w_l2 = float(selection_score_weights.get("w_l2", 0.50))
+        w_cal_ll = float(selection_score_weights.get("w_cal_ll", -0.30))
+    else:
+        w_l1 = w_p10 = w_l2 = w_cal_ll = 0.0
+
+    def _compute_cav_dnn_max_rank(prios: np.ndarray) -> int | None:
+        if not monitor_ids_list:
+            return None
+        ranks = (
+            pd.Series(np.asarray(prios, dtype=np.float64))
+            .rank(ascending=False, method="min")
+            .to_numpy(dtype=np.int64)
+        )
+        id_to_rank = {int(tid): int(rk) for tid, rk in zip(test_ids, ranks)}
+        found = [id_to_rank[mid] for mid in monitor_ids_list if mid in id_to_rank]
+        return max(found) if found else 999999
 
     # 1. Evaluate all (pool_mode, strategy, kappa) Primary candidates
     prim_cands: list[dict[str, Any]] = []
@@ -1611,10 +2045,23 @@ def select_primary_and_hedge_across_pools(
                 )
                 l1_m = ev["l1_metrics"]
                 l2_m = ev["l2_metrics"]
+                cav_max_rk = _compute_cav_dnn_max_rank(t_prios) if cav_dnn_max_rank is not None else None
+                passes_cav_dnn = (
+                    True if (cav_dnn_max_rank is None or cav_max_rk is None) else (cav_max_rk <= int(cav_dnn_max_rank))
+                )
                 passes_gate = (
                     float(l1_m["mean_298"]) >= min_l1_gate
                     and cal_ll <= max_ll_gate
                     and float(l2_m["mean_298"]) >= min_l2_gate
+                    and passes_cav_dnn
+                )
+                sel_score = (
+                    w_l1 * float(l1_m["mean_298"])
+                    + w_p10 * float(l1_m["p10_298"])
+                    + w_l2 * float(l2_m["mean_298"])
+                    + w_cal_ll * cal_ll
+                    if use_sel_weights
+                    else float(l1_m["mean_298"])
                 )
                 prim_cands.append(
                     {
@@ -1624,6 +2071,9 @@ def select_primary_and_hedge_across_pools(
                         "decoupled": False,
                         "passes_benchmark_gate": bool(passes_gate),
                         "meets_cal_ll": bool(cal_ll <= max_ll_gate),
+                        "passes_cav_dnn": bool(passes_cav_dnn),
+                        "cav_dnn_max_rank": cav_max_rk,
+                        "sel_score": float(sel_score),
                         "l1_metrics": l1_m,
                         "l2_metrics": l2_m,
                         "forensic": fst,
@@ -1695,7 +2145,9 @@ def select_primary_and_hedge_across_pools(
                     ev_h = hedge_ev_cache[cache_key]
                     is_diff_strat = h_strat != p_strat
                     is_diff_pool = h_pool != p_pool
-                    h_obj = 0.5 * float(ev_h["l2_metrics"]["mean_298"]) + 0.5 * float(ev_h["l1_metrics"]["p10_298"])
+                    h_base_obj = 0.5 * float(ev_h["l2_metrics"]["mean_298"]) + 0.5 * float(ev_h["l1_metrics"]["p10_298"])
+                    h_cal_ll = float(ev_h["l1_metrics"]["logloss_cal"])
+                    h_obj = (h_base_obj + w_cal_ll * h_cal_ll) if use_sel_weights else h_base_obj
                     h_entry = {
                         "pool_mode": h_pool,
                         "strategy": h_strat,
@@ -1716,7 +2168,7 @@ def select_primary_and_hedge_across_pools(
                     h_rank_score = (
                         1 if (is_diff_strat and is_diff_pool) else (1 if is_diff_strat else 0),
                         1 if is_diff_strat else 0,
-                        1 if rho_ph < 0.995 and h_obj >= 0.6095 else 0,
+                        1 if rho_ph < 0.995 and h_base_obj >= 0.6095 else 0,
                         h_obj,
                         float(ev_h["l2_metrics"]["mean_298"]),
                     )
@@ -1729,17 +2181,30 @@ def select_primary_and_hedge_across_pools(
     if not paired_cands:
         raise RuntimeError("No (Primary, Hedge) pair across pool_modes passed all forensic bounds.")
 
-    best_primary, best_hedge, rho_oof_mu = max(
-        paired_cands,
-        key=lambda pair: (
-            1 if pair[0]["passes_benchmark_gate"] else 0,
-            1 if pair[0]["meets_cal_ll"] else 0,
-            float(pair[0]["l1_metrics"]["mean_298"]),
-            float(pair[0]["l1_metrics"]["p10_298"]),
-            float(pair[0]["l2_metrics"]["mean_298"]),
-            pair[1]["obj"],
-        ),
-    )
+    if use_sel_weights:
+        best_primary, best_hedge, rho_oof_mu = max(
+            paired_cands,
+            key=lambda pair: (
+                1 if pair[0]["passes_benchmark_gate"] else 0,
+                1 if pair[0]["meets_cal_ll"] else 0,
+                1 if pair[0]["passes_cav_dnn"] else 0,
+                float(pair[0]["sel_score"]),
+                float(pair[0]["l1_metrics"]["mean_298"]),
+                pair[1]["obj"],
+            ),
+        )
+    else:
+        best_primary, best_hedge, rho_oof_mu = max(
+            paired_cands,
+            key=lambda pair: (
+                1 if pair[0]["passes_benchmark_gate"] else 0,
+                1 if pair[0]["meets_cal_ll"] else 0,
+                float(pair[0]["l1_metrics"]["mean_298"]),
+                float(pair[0]["l1_metrics"]["p10_298"]),
+                float(pair[0]["l2_metrics"]["mean_298"]),
+                pair[1]["obj"],
+            ),
+        )
 
     # Also compute Spearman correlation on test mu_gain between Primary and Hedge
     p_pa = pool_prior_align[best_primary["pool_mode"]][best_primary["strategy"]]
@@ -1770,6 +2235,8 @@ def compute_cav_dnn_rank_comparison(
     s8_hedge_path: Path,
     s9_primary_path: Path | None = None,
     s9_hedge_path: Path | None = None,
+    s10_primary_path: Path | None = None,
+    s10_hedge_path: Path | None = None,
     primary_label: str = "S9_Primary",
     hedge_label: str = "S9_Hedge",
 ) -> dict[str, Any]:
@@ -1797,6 +2264,8 @@ def compute_cav_dnn_rank_comparison(
         ("S8_Hedge_archived", s8_hedge_path),
         ("S9_Primary_archived", s9_primary_path),
         ("S9_Hedge_archived", s9_hedge_path),
+        ("S10_Primary_archived", s10_primary_path),
+        ("S10_Hedge_archived", s10_hedge_path),
     ]
     for label, path in archived_items:
         if path is not None and path.exists():
@@ -2521,11 +2990,11 @@ def _print_summary(summary: dict[str, Any]) -> None:
     print(f"Finalized submissions/: {summary['finalized_submissions']}")
 
 
-def _save_session10_artifacts(
+def _save_multi_pool_session_artifacts(
     *,
     cfg: ProjectConfig,
-    s10: dict[str, Any],
-    artifacts_s10_dir: Path,
+    settings: dict[str, Any],
+    artifacts_dir: Path,
     train_df: pd.DataFrame,
     test_df: pd.DataFrame,
     doi_train_df: pd.DataFrame | None,
@@ -2539,13 +3008,18 @@ def _save_session10_artifacts(
     cav_dnn_comp: dict[str, Any],
     allow_below_benchmark: bool,
     out_dir_override: Path | None,
+    session_tag: str = "session10",
+    opt_key: str = "optimization_s10",
+    leaderboard_filename: str = "leaderboard_session10.csv",
+    ensemble_prefix: str = "ENSEMBLE_S10",
+    ensemble_family: str = "ensemble_s10",
 ) -> dict[str, Any]:
-    artifacts_s10_dir.mkdir(parents=True, exist_ok=True)
-    opt_cfg = s10["optimization_s10"]
-    id_threshold = int(s10["id_threshold"])
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    opt_cfg = settings[opt_key]
+    id_threshold = int(settings["id_threshold"])
     target_eval_n = int(opt_cfg["target_eval_n"])
     n_trials = int(opt_cfg["n_sim_trials"])
-    seed = int(s10["seed"])
+    seed = int(settings["seed"])
 
     ge_mask = train_df["id"].to_numpy(dtype=np.int64) >= id_threshold
     ids_ge = train_df.loc[ge_mask, "id"].to_numpy(dtype=np.int64)
@@ -2618,7 +3092,7 @@ def _save_session10_artifacts(
         oof_prios=oof_prios_primary,
         test_prios=test_prios_primary,
     )
-    prior_shift_df.to_csv(artifacts_s10_dir / "prior_shift_audit.csv", index=False)
+    prior_shift_df.to_csv(artifacts_dir / "prior_shift_audit.csv", index=False)
 
     ablation_payload = {
         "primary": {
@@ -2651,7 +3125,7 @@ def _save_session10_artifacts(
             "alpha_ablation": hdg_pa["alpha_ablation"],
         },
     }
-    (artifacts_s10_dir / "per_venue_alpha_ablation.json").write_text(
+    (artifacts_dir / "per_venue_alpha_ablation.json").write_text(
         json.dumps(ablation_payload, indent=2, default=str), encoding="utf-8"
     )
 
@@ -2666,7 +3140,7 @@ def _save_session10_artifacts(
         target_eval_n=target_eval_n,
         decoupled=False,
     )
-    cal_curve.to_csv(artifacts_s10_dir / "calibration_curve.csv", index=False)
+    cal_curve.to_csv(artifacts_dir / "calibration_curve.csv", index=False)
 
     cutoff_curve = compute_cutoff_tradeoff_curve(
         ids=ids_ge,
@@ -2675,11 +3149,11 @@ def _save_session10_artifacts(
         force_zero_mask=fzm_ge,
         target_eval_n=target_eval_n,
     )
-    cutoff_curve.to_csv(artifacts_s10_dir / "cutoff_tradeoff.csv", index=False)
+    cutoff_curve.to_csv(artifacts_dir / "cutoff_tradeoff.csv", index=False)
 
     corrs = compute_prediction_correlation_matrix(admitted_results)
-    corrs["mu_pearson"].to_csv(artifacts_s10_dir / "correlation_matrix_mu.csv")
-    corrs["mu_spearman"].to_csv(artifacts_s10_dir / "correlation_matrix_mu_spearman.csv")
+    corrs["mu_pearson"].to_csv(artifacts_dir / "correlation_matrix_mu.csv")
+    corrs["mu_spearman"].to_csv(artifacts_dir / "correlation_matrix_mu_spearman.csv")
     mean_corr_all, mean_corr_inter = compute_inter_family_correlation_stats(
         admitted_results, corrs["mu_pearson"]
     )
@@ -2693,10 +3167,10 @@ def _save_session10_artifacts(
         p_worth_ge=p_oof_prim,
         mu_gain_ge=mu_oof_prim,
     )
-    err_df.to_csv(artifacts_s10_dir / "oof_error_analysis.csv", index=False)
+    err_df.to_csv(artifacts_dir / "oof_error_analysis.csv", index=False)
 
     np.savez_compressed(
-        artifacts_s10_dir / "oof_and_test_predictions.npz",
+        artifacts_dir / "oof_and_test_predictions.npz",
         ids_ge=ids_ge,
         y_ge=y_ge,
         force_zero_ge=fzm_ge,
@@ -2760,15 +3234,15 @@ def _save_session10_artifacts(
     sv_prim = _compute_canonical_subvenue_aucs(y_ge, p_oof_prim, sub_venues_ge, venues_ge)
     sv_hdg = _compute_canonical_subvenue_aucs(y_ge, p_oof_hdg, sub_venues_ge, venues_ge)
     for ens_name, ens_sel, ens_sv, ens_tag in (
-        ("ENSEMBLE_S10_PRIMARY", prim, sv_prim, f"{prim_pool}|{prim_strat}|prob_derived"),
-        ("ENSEMBLE_S10_HEDGE", hdg, sv_hdg, f"{hdg_pool}|{hdg_strat}|prob_derived"),
+        (f"{ensemble_prefix}_PRIMARY", prim, sv_prim, f"{prim_pool}|{prim_strat}|prob_derived"),
+        (f"{ensemble_prefix}_HEDGE", hdg, sv_hdg, f"{hdg_pool}|{hdg_strat}|prob_derived"),
     ):
         l1_e = ens_sel["l1_metrics"]
         l2_e = ens_sel["l2_metrics"]
         lb_rows.append(
             {
                 "name": ens_name,
-                "family": "ensemble_s10",
+                "family": ensemble_family,
                 "formulation": ens_tag,
                 "admitted": True,
                 "in_primary_pool": True,
@@ -2795,7 +3269,7 @@ def _save_session10_artifacts(
         )
 
     lb_df = pd.DataFrame(lb_rows).sort_values("l1_mean_298", ascending=False).reset_index(drop=True)
-    lb_df.to_csv(artifacts_s10_dir / "leaderboard_session10.csv", index=False)
+    lb_df.to_csv(artifacts_dir / leaderboard_filename, index=False)
 
     gate_passed = bool(prim["passes_benchmark_gate"])
     should_finalize_subs = bool(gate_passed or allow_below_benchmark or out_dir_override is not None)
@@ -2806,15 +3280,15 @@ def _save_session10_artifacts(
         if "id" in sub_sample.columns and len(sub_sample) == 596:
             expected_sub_ids = sub_sample["id"].to_numpy()
 
-    primary_sub_target = (artifacts_s10_dir / "submission.csv") if out_dir_override is not None else s10["primary_sub_path"]
-    hedge_sub_target = (artifacts_s10_dir / "submission_hedge.csv") if out_dir_override is not None else s10["hedge_sub_path"]
+    primary_sub_target = (artifacts_dir / "submission.csv") if out_dir_override is not None else settings["primary_sub_path"]
+    hedge_sub_target = (artifacts_dir / "submission_hedge.csv") if out_dir_override is not None else settings["hedge_sub_path"]
 
     if len(test_ids) == 596:
         write_submission_csv(
-            test_ids, test_prios_primary, artifacts_s10_dir / "candidate_submission.csv", expected_ids=expected_sub_ids
+            test_ids, test_prios_primary, artifacts_dir / "candidate_submission.csv", expected_ids=expected_sub_ids
         )
         write_submission_csv(
-            test_ids, test_prios_hedge, artifacts_s10_dir / "candidate_submission_hedge.csv", expected_ids=expected_sub_ids
+            test_ids, test_prios_hedge, artifacts_dir / "candidate_submission_hedge.csv", expected_ids=expected_sub_ids
         )
         if should_finalize_subs:
             write_submission_csv(test_ids, test_prios_primary, primary_sub_target, expected_ids=expected_sub_ids)
@@ -2868,13 +3342,18 @@ def _save_session10_artifacts(
             }
             if "fold_chosen_stackers" in st:
                 rec["fold_chosen_stackers"] = st["fold_chosen_stackers"]
+            if "fold_chosen_c_venue" in st:
+                rec["fold_chosen_c0"] = st["fold_chosen_c0"]
+                rec["fold_chosen_c_venue"] = st["fold_chosen_c_venue"]
+            if "fold_tri_weights" in st:
+                rec["fold_tri_weights"] = st["fold_tri_weights"]
             pool_strategy_comparison.append(rec)
             by_pool_dict[p_name][s_name] = rec
 
     gate_cfg = dict(opt_cfg["benchmark_gate"])
     inner_oof_temp_flag = bool(opt_cfg.get("use_inner_oof_temp", False))
     opt_log = {
-        "session": "session10",
+        "session": session_tag,
         "strict_nested_calibration": True,
         "use_inner_oof_temp": inner_oof_temp_flag,
         "calibration_source": "nested_oof_raw",
@@ -2895,6 +3374,9 @@ def _save_session10_artifacts(
             "strategy": prim_strat,
             "kappa": float(prim["kappa"]),
             "decoupled": False,
+            "sel_score": float(prim.get("sel_score", prim["l1_metrics"]["mean_298"])),
+            "cav_dnn_max_rank": prim.get("cav_dnn_max_rank"),
+            "passes_cav_dnn": bool(prim.get("passes_cav_dnn", True)),
             "forensic": prim["forensic"],
             "passes_benchmark_gate": gate_passed,
         },
@@ -2922,13 +3404,16 @@ def _save_session10_artifacts(
         },
         "fold_chosen_c_primary_pool": prim_cv["fold_chosen_c"],
         "fold_chosen_c_ord_primary_pool": prim_cv.get("fold_chosen_c_ord", []),
+        "fold_chosen_c0_vg_primary_pool": prim_cv.get("fold_chosen_c0_vg", []),
+        "fold_chosen_c_venue_vg_primary_pool": prim_cv.get("fold_chosen_c_venue_vg", []),
+        "fold_tri_weights_primary_pool": prim_cv.get("fold_tri_weights", []),
         "fold_hybrid_ord_choices_primary_pool": prim_cv.get("fold_hybrid_ord_choices", []),
         "fold_hybrid_ord_ll_primary_pool": prim_cv.get("fold_hybrid_ord_ll", []),
         "primary_candidates": policy_sel["primary_candidates"],
     }
 
     summary = {
-        "session": "session10",
+        "session": session_tag,
         "calibration_source": "nested_oof_raw",
         "strict_nested_calibration": True,
         "use_inner_oof_temp": inner_oof_temp_flag,
@@ -2969,6 +3454,11 @@ def _save_session10_artifacts(
         "hedge_pool_models": [r.name for r in pool_members_map[hdg_pool]],
         "weights_caruana_prob": opt_log["weights_caruana_prob_primary_pool"],
         "weights_caruana_logit": opt_log["weights_caruana_logit_primary_pool"],
+        "fold_chosen_c_primary_pool": prim_cv["fold_chosen_c"],
+        "fold_chosen_c_ord_primary_pool": prim_cv.get("fold_chosen_c_ord", []),
+        "fold_chosen_c0_vg_primary_pool": prim_cv.get("fold_chosen_c0_vg", []),
+        "fold_chosen_c_venue_vg_primary_pool": prim_cv.get("fold_chosen_c_venue_vg", []),
+        "fold_tri_weights_primary_pool": prim_cv.get("fold_tri_weights", []),
         "fold_hybrid_ord_choices_primary_pool": prim_cv.get("fold_hybrid_ord_choices", []),
         "fold_hybrid_ord_ll_primary_pool": prim_cv.get("fold_hybrid_ord_ll", []),
         "pool_strategy_comparison": pool_strategy_comparison,
@@ -2980,6 +3470,8 @@ def _save_session10_artifacts(
             "primary_l1_mean_298": float(prim["l1_metrics"]["mean_298"]),
             "primary_l1_cal_logloss": float(prim["l1_metrics"]["logloss_cal"]),
             "primary_l2_mean_298": float(prim["l2_metrics"]["mean_298"]),
+            "primary_cav_dnn_max_rank": prim.get("cav_dnn_max_rank"),
+            "primary_passes_cav_dnn": bool(prim.get("passes_cav_dnn", True)),
         },
         "gate_passed": gate_passed,
         "finalized_submissions": bool(should_finalize_subs),
@@ -3024,8 +3516,8 @@ def _save_session10_artifacts(
         "models": lb_rows,
         "submission_stats": {
             "finalized_to_submissions_dir": bool(should_finalize_subs),
-            "primary_path": str(primary_sub_target if should_finalize_subs else (artifacts_s10_dir / "candidate_submission.csv")),
-            "hedge_path": str(hedge_sub_target if should_finalize_subs else (artifacts_s10_dir / "candidate_submission_hedge.csv")),
+            "primary_path": str(primary_sub_target if should_finalize_subs else (artifacts_dir / "candidate_submission.csv")),
+            "hedge_path": str(hedge_sub_target if should_finalize_subs else (artifacts_dir / "candidate_submission_hedge.csv")),
             "primary_kept_count": int(np.sum(test_prios_primary > 0.0)),
             "primary_kept_pct": 100.0 * float(np.mean(test_prios_primary > 0.0)),
             "hedge_kept_count": int(np.sum(test_prios_hedge > 0.0)),
@@ -3038,13 +3530,57 @@ def _save_session10_artifacts(
         },
     }
 
-    (artifacts_s10_dir / "optimization_log.json").write_text(
+    (artifacts_dir / "optimization_log.json").write_text(
         json.dumps(opt_log, indent=2, default=str), encoding="utf-8"
     )
-    (artifacts_s10_dir / "ensemble_summary.json").write_text(
+    (artifacts_dir / "ensemble_summary.json").write_text(
         json.dumps(summary, indent=2, default=str), encoding="utf-8"
     )
     return summary
+
+
+def _save_session10_artifacts(
+    *,
+    cfg: ProjectConfig,
+    s10: dict[str, Any],
+    artifacts_s10_dir: Path,
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    doi_train_df: pd.DataFrame | None,
+    admitted_results: Sequence[ModelResult],
+    admitted_records: list[dict[str, Any]],
+    rejected_records: list[dict[str, Any]],
+    pool_members_map: dict[str, list[ModelResult]],
+    pool_cv_outputs: dict[str, dict[str, Any]],
+    pool_prior_align: dict[str, dict[str, dict[str, Any]]],
+    policy_sel: dict[str, Any],
+    cav_dnn_comp: dict[str, Any],
+    allow_below_benchmark: bool,
+    out_dir_override: Path | None,
+) -> dict[str, Any]:
+    return _save_multi_pool_session_artifacts(
+        cfg=cfg,
+        settings=s10,
+        artifacts_dir=artifacts_s10_dir,
+        train_df=train_df,
+        test_df=test_df,
+        doi_train_df=doi_train_df,
+        admitted_results=admitted_results,
+        admitted_records=admitted_records,
+        rejected_records=rejected_records,
+        pool_members_map=pool_members_map,
+        pool_cv_outputs=pool_cv_outputs,
+        pool_prior_align=pool_prior_align,
+        policy_sel=policy_sel,
+        cav_dnn_comp=cav_dnn_comp,
+        allow_below_benchmark=allow_below_benchmark,
+        out_dir_override=out_dir_override,
+        session_tag="session10",
+        opt_key="optimization_s10",
+        leaderboard_filename="leaderboard_session10.csv",
+        ensemble_prefix="ENSEMBLE_S10",
+        ensemble_family="ensemble_s10",
+    )
 
 
 def run_session10_caruana_pipeline(
@@ -3231,16 +3767,217 @@ def run_session10_caruana_pipeline(
     return summary
 
 
-def _print_session10_summary(summary: dict[str, Any]) -> None:
+def run_session11_caruana_pipeline(
+    cfg: ProjectConfig | None = None,
+    profile: RuntimeProfile | None = None,
+    config_path: str | Path = "configs/session11.yaml",
+    *,
+    eval_only: bool = False,
+    out_dir: str | Path | None = None,
+    allow_below_benchmark: bool = False,
+) -> dict[str, Any]:
+    """Execute Session 11 Quality Floor, 4-Pool x 6-Strategy Nested Meta-CV, Venue-Gated Stacker, CalLL-Aware Selection & Gate 11."""
+    t_start = time.perf_counter()
+    active_cfg = cfg if cfg is not None else load_config(config_path)
+    s11 = load_session11_settings(active_cfg, config_path=config_path)
+    seed = int(s11["seed"])
+    set_global_determinism(seed)
+    _ = profile if profile is not None else detect_hardware_profile(force_cpu=True)
+
+    opt_cfg = s11["optimization_s11"]
+    if not bool(opt_cfg.get("strict_nested_calibration", True)):
+        raise ValueError("Session 11 requires strict_nested_calibration=True.")
+    if not bool(opt_cfg.get("use_inner_oof_temp", False)):
+        raise ValueError("Session 11 requires use_inner_oof_temp=True.")
+
+    artifacts_s11_dir = Path(out_dir) if out_dir is not None else Path(s11["artifacts_s11_dir"])
+    out_dir_override = Path(out_dir) if out_dir is not None else None
+    if eval_only and out_dir is None:
+        log_p = artifacts_s11_dir / "optimization_log.json"
+        if not log_p.exists():
+            raise FileNotFoundError(f"eval_only=True requires existing {log_p}")
+
+    id_threshold = int(s11["id_threshold"])
+    s1_dir = Path(s11["artifacts_dir"])
+    p_tr = s1_dir / "train_clean.parquet"
+    p_te = s1_dir / "test_clean.parquet"
+    if p_tr.exists() and p_te.exists():
+        train_df = pd.read_parquet(p_tr)
+        test_df = pd.read_parquet(p_te)
+    else:
+        raw_tr, raw_te, _ = load_raw_datasets(active_cfg)
+        train_df = clean_dataframe(raw_tr, is_train=True, id_threshold=id_threshold)
+        test_df = clean_dataframe(raw_te, is_train=False, id_threshold=id_threshold)
+
+    doi_p = s1_dir / "doi_forensics_train.parquet"
+    doi_train_df = pd.read_parquet(doi_p) if doi_p.exists() else None
+
+    ge_mask = train_df["id"].to_numpy(dtype=np.int64) >= id_threshold
+    train_ge_df = train_df.loc[ge_mask].reset_index(drop=True)
+    ids_ge = train_ge_df["id"].to_numpy(dtype=np.int64)
+    y_ge = train_ge_df["Label"].to_numpy(dtype=np.int64)
+    fzm_ge = (
+        (train_ge_df["is_non_paper_header"].to_numpy() == 1)
+        if "is_non_paper_header" in train_ge_df.columns
+        else np.zeros(len(ids_ge), dtype=bool)
+    )
+    test_ids = test_df["id"].to_numpy(dtype=np.int64)
+    fzm_test = (
+        (test_df["is_non_paper_header"].to_numpy() == 1)
+        if "is_non_paper_header" in test_df.columns
+        else np.zeros(len(test_ids), dtype=bool)
+    )
+
+    s11_enc_names = list(
+        opt_cfg.get("s11_encoders", [])
+        or list((s11["finetuned_encoders_s11"].get("models", {}) or {}).keys())
+    )
+    opt_models = [str(m) for m in (opt_cfg.get("optional_models", []) or [])]
+    admitted_results, admitted_records, rejected_records = filter_models_by_quality_floor(
+        candidate_models=[str(m) for m in opt_cfg["candidate_models"]],
+        search_dirs=s11["model_search_dirs"],
+        quality_floor=dict(opt_cfg["quality_floor"]),
+        s9_encoder_names=s11_enc_names,
+        optional_models=opt_models,
+    )
+    admitted_map = {r.name: r for r in admitted_results}
+
+    raw_pool_modes = opt_cfg.get("pool_modes") or {"full_quality_v6": None}
+    pool_members_map: dict[str, list[ModelResult]] = {}
+    for p_name, m_names in raw_pool_modes.items():
+        if m_names is None:
+            pool_members_map[str(p_name)] = list(admitted_results)
+        else:
+            members = [admitted_map[str(m)] for m in m_names if str(m) in admitted_map]
+            if not members:
+                raise RuntimeError(f"Pool mode '{p_name}' has 0 quality-floor-admitted models.")
+            pool_members_map[str(p_name)] = members
+
+    target_eval_n = int(opt_cfg["target_eval_n"])
+    n_trials = int(opt_cfg["n_sim_trials"])
+    align_cfg = dict(opt_cfg["test_prior_alignment"])
+    if float(align_cfg.get("delta_oof", 0.0)) != 0.0:
+        raise ValueError("Session 11 requires test_prior_alignment.delta_oof == 0.0.")
+
+    shrink_alphas = [float(a) for a in align_cfg.get("per_venue_shrink_alphas", [0.0, 0.25, 0.35, 0.50])]
+    n_sim_oof_shift = int(align_cfg.get("n_sim_oof_shift", 200))
+    vg_venues = tuple(
+        str(v) for v in (opt_cfg.get("venue_gated_logit_stacker", {}) or {}).get("venues", ("cav", "kr", "lics", "lpnmr"))
+    )
+
+    pool_cv_outputs: dict[str, dict[str, Any]] = {}
+    pool_prior_align: dict[str, dict[str, dict[str, Any]]] = {}
+
+    with resource_monitor("session11_caruana_nested_cv", _LOGGER):
+        for p_name, members in pool_members_map.items():
+            cv_out = evaluate_caruana_strategies_nested_cv(
+                train_ge_df=train_ge_df,
+                admitted_results=members,
+                opt_cfg=opt_cfg,
+                seed=seed,
+                n_trials=n_trials,
+                target_eval_n=target_eval_n,
+                test_df=test_df,
+            )
+            pool_cv_outputs[p_name] = cv_out
+            pool_prior_align[p_name] = {}
+            for s_name in cv_out["strategies_order"]:
+                t_star = float(cv_out["strategy_results"][s_name]["temperature_nested_oof"])
+                te_cal = _apply_temperature(cv_out["test_raw"][s_name], t_star)
+                pool_prior_align[p_name][s_name] = solve_per_venue_shrunk_prior_alignment(
+                    train_ge_df=train_ge_df,
+                    test_df=test_df,
+                    oof_probs_cal=cv_out["oof_cal"][s_name],
+                    test_probs_cal=te_cal,
+                    venues=vg_venues,
+                    shrink_alphas=shrink_alphas,
+                    n_sim_oof_shift=n_sim_oof_shift,
+                    bisection_lo=float(align_cfg["bisection_lo"]),
+                    bisection_hi=float(align_cfg["bisection_hi"]),
+                    bisection_iters=int(align_cfg["bisection_iters"]),
+                    tolerance_pp=float(align_cfg["tolerance_pp"]),
+                    target_eval_n=target_eval_n,
+                    seed=seed,
+                    run_oof_ablation=True,
+                )
+
+    prim_policy = dict(opt_cfg["primary_policy"])
+    sel_weights = dict(opt_cfg.get("selection_score_weights", {}) or {}) or None
+    monitor_ids = [int(x) for x in opt_cfg["cav_dnn_monitor_ids"]]
+    cav_max_rank = int(prim_policy["cav_dnn_max_rank"]) if "cav_dnn_max_rank" in prim_policy else None
+
+    policy_sel = select_primary_and_hedge_across_pools(
+        ids_ge=ids_ge,
+        y_ge=y_ge,
+        fzm_ge=fzm_ge,
+        test_df=test_df,
+        fzm_test=fzm_test,
+        pool_cv_outputs=pool_cv_outputs,
+        pool_prior_align=pool_prior_align,
+        primary_policy_cfg=prim_policy,
+        hedge_policy_cfg=dict(opt_cfg["hedge_policy"]),
+        benchmark_gate=dict(opt_cfg["benchmark_gate"]),
+        target_eval_n=target_eval_n,
+        n_trials=n_trials,
+        seed=seed,
+        selection_score_weights=sel_weights,
+        cav_dnn_monitor_ids=monitor_ids,
+        cav_dnn_max_rank=cav_max_rank,
+    )
+
+    cav_dnn_comp = compute_cav_dnn_rank_comparison(
+        monitor_ids=monitor_ids,
+        test_ids=test_ids,
+        s9_primary_prios=policy_sel["primary"]["test_prios"],
+        s9_hedge_prios=policy_sel["hedge"]["test_prios"],
+        s6_hedge_path=s11["s6_hedge_archive_path"],
+        s8_primary_path=s11["s8_primary_archive_path"],
+        s8_hedge_path=s11["s8_hedge_archive_path"],
+        s9_primary_path=s11["s9_primary_archive_path"],
+        s9_hedge_path=s11["s9_hedge_archive_path"],
+        s10_primary_path=s11["s10_primary_archive_path"],
+        s10_hedge_path=s11["s10_hedge_archive_path"],
+        primary_label="S11_Primary",
+        hedge_label="S11_Hedge",
+    )
+
+    summary = _save_multi_pool_session_artifacts(
+        cfg=active_cfg,
+        settings=s11,
+        artifacts_dir=artifacts_s11_dir,
+        train_df=train_df,
+        test_df=test_df,
+        doi_train_df=doi_train_df,
+        admitted_results=admitted_results,
+        admitted_records=admitted_records,
+        rejected_records=rejected_records,
+        pool_members_map=pool_members_map,
+        pool_cv_outputs=pool_cv_outputs,
+        pool_prior_align=pool_prior_align,
+        policy_sel=policy_sel,
+        cav_dnn_comp=cav_dnn_comp,
+        allow_below_benchmark=allow_below_benchmark,
+        out_dir_override=out_dir_override,
+        session_tag="session11",
+        opt_key="optimization_s11",
+        leaderboard_filename="leaderboard_session11.csv",
+        ensemble_prefix="ENSEMBLE_S11",
+        ensemble_family="ensemble_s11",
+    )
+    summary["wall_seconds"] = round(time.perf_counter() - t_start, 2)
+    return summary
+
+
+def _print_multi_pool_summary(summary: dict[str, Any], *, session_label: str, gate_label: str) -> None:
     print(
-        f"\n=== Session 10 Quality Floor: admitted={len(summary['admitted_models'])}, "
+        f"\n=== {session_label} Quality Floor: admitted={len(summary['admitted_models'])}, "
         f"rejected={len(summary['rejected_models'])} ==="
     )
     for rej in summary["rejected_models"]:
         print(f"  REJECTED: {rej['name']} ({rej['reason']})")
 
     print(
-        "\n=== Session 10 Multi-Pool Strategy Comparison "
+        f"\n=== {session_label} Multi-Pool Strategy Comparison "
         f"(Nested 5-Fold Meta-CV, decoupled=False, delta_oof=0.0, inner_oof_temp={summary.get('use_inner_oof_temp')}) ==="
     )
     for rec in summary["pool_strategy_comparison"]:
@@ -3255,9 +3992,16 @@ def _print_session10_summary(summary: dict[str, Any]) -> None:
     bg = summary["benchmark_gate"]
     print(
         f"\nPrimary: ({summary['winning_pool_mode']}, {summary['winning_strategy']}, kappa={summary['q_weight_kappa']:.2f}) | "
-        f"Gate 10 Passed: {summary['gate_passed']} (Targets: L1>={bg['min_l1_mean_298']:.4f}, "
+        f"{gate_label} Passed: {summary['gate_passed']} (Targets: L1>={bg['min_l1_mean_298']:.4f}, "
         f"CalLL<={bg['max_cal_logloss']:.5f}, L2>={bg['min_l2_mean_298']:.4f})"
     )
+    if summary.get("fold_chosen_c_venue_vg_primary_pool"):
+        print(
+            f"  Primary Venue-Gated C0={summary.get('fold_chosen_c0_vg_primary_pool')}, "
+            f"C_venue={summary.get('fold_chosen_c_venue_vg_primary_pool')}"
+        )
+    if summary.get("fold_tri_weights_primary_pool"):
+        print(f"  Primary Tri-Meta Weights: {summary.get('fold_tri_weights_primary_pool')}")
     print(
         f"Hedge:   ({summary['hedge_pool_mode']}, {summary['hedge_strategy']}, kappa={summary['hedge_q_weight_kappa']:.2f}) | "
         f"Spearman(OOF mu)={summary['primary_hedge_spearman_oof_mu']:.5f}, "
@@ -3270,6 +4014,12 @@ def _print_session10_summary(summary: dict[str, Any]) -> None:
         f"expected_vy={pa['expected_test_worth_vy']:.5f} (res={pa['residual_pp']:+.4f}pp, "
         f"max_v_drift={pa['test_max_venue_drift_pp']:.3f}pp, mean_abs_v_drift={pa['test_mean_abs_venue_drift_pp']:.3f}pp)"
     )
+    for v_name, v_info in (pa.get("test_per_venue_comparison") or {}).items():
+        print(
+            f"  Venue {v_name:5s} (n={v_info['n_test']:3d}): unshifted={v_info['unshifted_pred_worth_pct']:.2f}% -> "
+            f"aligned={v_info['aligned_pred_worth_pct']:.2f}% vs exp_vy={v_info['expected_test_worth_vy_pct']:.2f}% "
+            f"(drift={v_info['drift_pp']:+.2f}pp, delta_v={v_info['delta_v_shrunk']:+.4f})"
+        )
     ab_p = summary["per_venue_alpha_ablation"]["primary"]
     u_ref = ab_p["unshifted_oof_shift_baseline"]
     print(
@@ -3303,9 +4053,17 @@ def _print_session10_summary(summary: dict[str, Any]) -> None:
     print(f"Finalized submissions/: {summary['finalized_submissions']}")
 
 
+def _print_session10_summary(summary: dict[str, Any]) -> None:
+    _print_multi_pool_summary(summary, session_label="Session 10", gate_label="Gate 10")
+
+
+def _print_session11_summary(summary: dict[str, Any]) -> None:
+    _print_multi_pool_summary(summary, session_label="Session 11", gate_label="Gate 11")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Session 9/10 Caruana Ensemble & Prior Alignment Pipeline")
-    parser.add_argument("--config", type=str, default="configs/session9.yaml", help="Path to session9.yaml or session10.yaml")
+    parser = argparse.ArgumentParser(description="Session 9/10/11 Caruana Ensemble & Prior Alignment Pipeline")
+    parser.add_argument("--config", type=str, default="configs/session9.yaml", help="Path to session9.yaml, session10.yaml, or session11.yaml")
     parser.add_argument("--eval-only", action="store_true", help="Deterministic re-evaluation mode")
     parser.add_argument("--out-dir", type=str, default=None, help="Optional artifact output directory override")
     parser.add_argument("--profile", type=str, default="auto", choices=["auto", "laptop", "desktop"])
@@ -3328,7 +4086,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     with _resolve_path(cfg.project_root, args.config).open("r", encoding="utf-8") as fh:
         raw_yaml = yaml.safe_load(fh) or {}
 
-    if "optimization_s10" in raw_yaml:
+    if "optimization_s11" in raw_yaml:
+        summary = run_session11_caruana_pipeline(
+            cfg=cfg,
+            profile=profile,
+            config_path=args.config,
+            eval_only=bool(args.eval_only),
+            out_dir=args.out_dir,
+            allow_below_benchmark=bool(args.allow_below_benchmark),
+        )
+        _print_session11_summary(summary)
+    elif "optimization_s10" in raw_yaml:
         summary = run_session10_caruana_pipeline(
             cfg=cfg,
             profile=profile,
