@@ -1,0 +1,584 @@
+seed: 42
+id_threshold: 713
+artifacts_dir: artifacts/session1
+artifacts_s2_dir: artifacts/session2
+artifacts_s3_dir: artifacts/session3
+artifacts_s4_dir: artifacts/session4
+artifacts_s5_dir: artifacts/session5
+artifacts_s6_dir: artifacts/session6
+artifacts_s7_dir: artifacts/session7
+artifacts_s8_dir: artifacts/session8
+artifacts_s9_dir: artifacts/session9
+artifacts_s10_dir: artifacts/session10
+artifacts_s11_dir: artifacts/session11
+artifacts_s12_dir: artifacts/session12_m5
+embeddings_dir: artifacts/session3/embeddings
+embeddings_s5_dir: artifacts/session5/embeddings
+models_dir: artifacts/session12_m5/models
+models_s4_dir: artifacts/session4/models
+models_s4_final_dir: artifacts/session4/models_final
+models_s5_dir: artifacts/session5/models
+models_s6_dir: artifacts/session6/models
+models_s7_dir: artifacts/session7/models
+models_s8_dir: artifacts/session8/models
+models_s9_dir: artifacts/session9/models
+models_s10_dir: artifacts/session10/models
+models_s11_dir: artifacts/session11/models
+models_s12_dir: artifacts/session12_m5/models
+external_llm_models_dir: ../llmmodels
+external_enrichment_path: data/external/scholarly_enrichment.parquet
+enrichment_audit_path: data/external/enrichment_audit.json
+enrichment_checkpoint_path: data/external/enrichment_checkpoint.jsonl
+deep_enrichment_v3_path: data/external/deep_scholarly_v3.parquet
+author_profiles_path: data/external/author_profiles.parquet
+deep_enrichment_v3_audit_path: data/external/deep_enrichment_v3_audit.json
+dual_view_clean_l1_path: artifacts/session7/dual_view_clean_l1.npz
+dual_view_clean_l2_path: artifacts/session7/dual_view_clean_l2.npz
+audit_xlsx_s9: reports/tables/session9_final_experiments_and_error_analysis.xlsx
+audit_xlsx_s10: reports/tables/session10_direction_b_ceiling_audit.xlsx
+audit_xlsx_s11: reports/tables/session11_cross_encoder_and_venue_meta_audit.xlsx
+audit_xlsx_s12: reports/tables/session12_m5_llm_qlora_audit.xlsx
+figures_dir: reports/figures
+report_md: reports/REPORT.md
+report_pdf: reports/REPORT.pdf
+primary_sub_path: submissions/submission.csv
+hedge_sub_path: submissions/submission_hedge.csv
+s2_primary_archive_path: submissions/archive/session2_primary_063234.csv
+s2_hedge_archive_path: submissions/archive/session2_hedge_063457.csv
+s4_primary_archive_path: submissions/archive/session4_primary_064299.csv
+s4_hedge_archive_path: submissions/archive/session4_hedge_064702.csv
+s6_primary_archive_path: submissions/archive/session6_primary_064975.csv
+s6_hedge_archive_path: submissions/archive/session6_hedge_065023.csv
+s8_primary_archive_path: submissions/archive/session8_primary_064504.csv
+s8_hedge_archive_path: submissions/archive/session8_hedge_065108.csv
+s9_primary_archive_path: submissions/archive/session9_primary_065492.csv
+s9_hedge_archive_path: submissions/archive/session9_hedge_065481.csv
+s10_primary_archive_path: submissions/archive/session10_primary_066370.csv
+s10_hedge_archive_path: submissions/archive/session10_hedge_066528.csv
+s11_primary_archive_path: submissions/archive/session11_primary_066420.csv
+s11_hedge_archive_path: submissions/archive/session11_hedge_066183.csv
+w_lt713: 0.75
+dup_weight: 0.5
+inner_val_frac: 0.15
+blending_reg_lambda: 0.012
+paths:
+  train_path: data/raw/train.csv
+  test_path: data/raw/Test.csv
+  test_fallback_path: data/raw/test.csv
+  sample_sub_path: data/raw/Submission.csv
+  baseline_sub_candidates:
+  - submissions/submission_064833_baseline.csv
+  - submission/submission_064833_baseline.csv
+  - submissions/submission.csv
+  - submission.csv
+  artifacts_dir: artifacts/session1
+  artifacts_s2_dir: artifacts/session2
+  artifacts_s3_dir: artifacts/session3
+  artifacts_s4_dir: artifacts/session4
+  artifacts_s5_dir: artifacts/session5
+  artifacts_s6_dir: artifacts/session6
+  artifacts_s7_dir: artifacts/session7
+  artifacts_s8_dir: artifacts/session8
+  artifacts_s9_dir: artifacts/session9
+  artifacts_s10_dir: artifacts/session10
+  artifacts_s11_dir: artifacts/session11
+  artifacts_s12_dir: artifacts/session12_m5
+  embeddings_dir: artifacts/session3/embeddings
+  embeddings_s5_dir: artifacts/session5/embeddings
+  models_dir: artifacts/session12_m5/models
+  models_s4_dir: artifacts/session4/models
+  models_s4_final_dir: artifacts/session4/models_final
+  models_s5_dir: artifacts/session5/models
+  models_s6_dir: artifacts/session6/models
+  models_s7_dir: artifacts/session7/models
+  models_s8_dir: artifacts/session8/models
+  models_s9_dir: artifacts/session9/models
+  models_s10_dir: artifacts/session10/models
+  models_s11_dir: artifacts/session11/models
+  models_s12_dir: artifacts/session12_m5/models
+  external_llm_models_dir: ../llmmodels
+  external_enrichment_path: data/external/scholarly_enrichment.parquet
+  enrichment_audit_path: data/external/enrichment_audit.json
+  enrichment_checkpoint_path: data/external/enrichment_checkpoint.jsonl
+  deep_enrichment_v3_path: data/external/deep_scholarly_v3.parquet
+  author_profiles_path: data/external/author_profiles.parquet
+  deep_enrichment_v3_audit_path: data/external/deep_enrichment_v3_audit.json
+  dual_view_clean_l1_path: artifacts/session7/dual_view_clean_l1.npz
+  dual_view_clean_l2_path: artifacts/session7/dual_view_clean_l2.npz
+  audit_xlsx_s9: reports/tables/session9_final_experiments_and_error_analysis.xlsx
+  audit_xlsx_s10: reports/tables/session10_direction_b_ceiling_audit.xlsx
+  audit_xlsx_s11: reports/tables/session11_cross_encoder_and_venue_meta_audit.xlsx
+  audit_xlsx_s12: reports/tables/session12_m5_llm_qlora_audit.xlsx
+  reports_tables_dir: reports/tables
+  figures_dir: reports/figures
+  report_md: reports/REPORT.md
+  report_pdf: reports/REPORT.pdf
+  submissions_dir: submissions
+  primary_sub_path: submissions/submission.csv
+  hedge_sub_path: submissions/submission_hedge.csv
+  s2_primary_archive_path: submissions/archive/session2_primary_063234.csv
+  s2_hedge_archive_path: submissions/archive/session2_hedge_063457.csv
+  s4_primary_archive_path: submissions/archive/session4_primary_064299.csv
+  s4_hedge_archive_path: submissions/archive/session4_hedge_064702.csv
+  s6_primary_archive_path: submissions/archive/session6_primary_064975.csv
+  s6_hedge_archive_path: submissions/archive/session6_hedge_065023.csv
+  s8_primary_archive_path: submissions/archive/session8_primary_064504.csv
+  s8_hedge_archive_path: submissions/archive/session8_hedge_065108.csv
+  s9_primary_archive_path: submissions/archive/session9_primary_065492.csv
+  s9_hedge_archive_path: submissions/archive/session9_hedge_065481.csv
+  s10_primary_archive_path: submissions/archive/session10_primary_066370.csv
+  s10_hedge_archive_path: submissions/archive/session10_hedge_066528.csv
+  s11_primary_archive_path: submissions/archive/session11_primary_066420.csv
+  s11_hedge_archive_path: submissions/archive/session11_hedge_066183.csv
+cv:
+  n_splits: 5
+  n_repeats: 5
+  w_lt713: 0.75
+  dup_weight: 0.5
+  inner_val_frac: 0.15
+  n_sim_trials: 1000
+  target_eval_n: 298
+llm_qlora_m5:
+  external_llm_models_dir: ../llmmodels
+  shared:
+    use_tf32: true
+    epochs: 4
+    eval_per_epoch: 2
+    patience_evals: 4
+    effective_batch_size: 16
+    l1_seeds:
+    - 42
+    l2_seeds:
+    - 42
+    lora_r: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+    lora_target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+    multi_sample_dropouts:
+    - 0.1
+    - 0.2
+    - 0.3
+    - 0.4
+    - 0.5
+    label_smoothing: 0.03
+    weight_decay: 0.01
+    warmup_ratio: 0.1
+    grad_clip: 1.0
+    loss_weights:
+      ce: 0.4
+      ord_bce: 0.35
+      gain_smooth_l1: 0.15
+      pairwise_rank: 0.1
+    pairwise_queue_size: 24
+    pairwise_margin: 0.15
+    pairwise_high_low_weight: 2.0
+    ce_ord_blend_alpha: 0.5
+    sel_nll_weight: 1.0
+    sel_auc_weight: 0.35
+    swa_top_k_checkpoints: 2
+    fold0_min_auc: 0.79
+    fold0_hard_abort_auc: 0.775
+    graceful_abort_on_guard: true
+    persona_top_l5: 20
+    persona_top_l1: 15
+    persona_max_features: 3000
+    persona_min_df: 2
+    pad_to_multiple_of: 8
+    num_workers: 0
+    max_authors_prompt: 6
+    max_topics_prompt: 5
+    max_venues_prompt: 4
+    gradient_checkpointing: true
+    vram_bf16_threshold_gb: 14.5
+    vram_hard_limit_gb: 15.2
+  models:
+    llm_nemotron_rerank_1b_v2:
+      repo_id: nvidia/llama-nemotron-rerank-1b-v2
+      local_subdir: llama-nemotron-rerank-1b-v2
+      license: OpenMDW-1.1
+      architecture_mode: seq_cls_bidirectional
+      prompt_template: nemotron_rerank_v4
+      trust_remote_code: true
+      max_length: 896
+      batch_size: 4
+      grad_accum_steps: 4
+      lr_lora: 0.00015
+      fallback_lr_lora: 7.5e-05
+      lr_head: 0.0003
+      preferred_mode: bf16_lora
+      gradient_checkpointing: true
+    llm_nemotron_rerank_1b_v2_venue_rag:
+      repo_id: nvidia/llama-nemotron-rerank-1b-v2
+      local_subdir: llama-nemotron-rerank-1b-v2
+      license: OpenMDW-1.1
+      architecture_mode: seq_cls_bidirectional
+      prompt_template: nemotron_venue_rag_v4
+      trust_remote_code: true
+      max_length: 896
+      batch_size: 4
+      grad_accum_steps: 4
+      epochs: 3
+      eval_per_epoch: 2
+      patience_evals: 3
+      lr_lora: 7.5e-05
+      fallback_lr_lora: 4.0e-05
+      lr_head: 0.00025
+      preferred_mode: bf16_lora
+      gradient_checkpointing: true
+      enabled: false
+    llm_qwen3_reranker_4b_qlora:
+      repo_id: Qwen/Qwen3-Reranker-4B
+      local_subdir: qwen3-reranker-4b
+      license: Apache-2.0
+      architecture_mode: causal_last_token
+      prompt_template: qwen3_reranker_v4
+      trust_remote_code: false
+      max_length: 768
+      batch_size: 4
+      grad_accum_steps: 4
+      epochs: 3
+      eval_per_epoch: 2
+      patience_evals: 3
+      lora_r: 8
+      lora_alpha: 16
+      lora_dropout: 0.1
+      lora_target_modules:
+      - q_proj
+      - k_proj
+      - v_proj
+      - o_proj
+      lr_lora: 4.0e-05
+      fallback_lr_lora: 2.0e-05
+      lr_head: 0.0002
+      weight_decay: 0.02
+      preferred_mode: bf16_lora
+      gradient_checkpointing: true
+    llm_gemma4_e4b_qlora:
+      repo_id: google/gemma-4-E4B-it
+      local_subdir: gemma-4-e4b-it
+      license: Apache-2.0
+      fallback_repo_id: Qwen/Qwen3-4B-Instruct-2507
+      fallback_local_subdir: qwen3-4b-instruct-2507
+      fallback_license: Apache-2.0
+      architecture_mode: causal_last_token
+      prompt_template: llm_structured_v4
+      trust_remote_code: false
+      max_length: 768
+      batch_size: 4
+      grad_accum_steps: 4
+      epochs: 3
+      eval_per_epoch: 2
+      patience_evals: 3
+      lora_r: 8
+      lora_alpha: 16
+      lora_dropout: 0.1
+      lora_target_modules:
+      - q_proj
+      - k_proj
+      - v_proj
+      - o_proj
+      lr_lora: 4.0e-05
+      fallback_lr_lora: 2.0e-05
+      lr_head: 0.0002
+      weight_decay: 0.02
+      preferred_mode: bf16_lora
+      gradient_checkpointing: true
+      force_use_fallback: true
+      enabled: false
+llm_frozen_probes_m5:
+  external_llm_models_dir: ../llmmodels
+  shared:
+    max_length: 768
+    embed_batch_size: 4
+    mid_layer_offset: 9
+    svd_components: 192
+    C_grid:
+    - 0.003
+    - 0.01
+    - 0.03
+    - 0.1
+    - 0.3
+    ce_ord_blend_alpha: 0.5
+    sel_nll_weight: 1.0
+    sel_auc_weight: 0.35
+    max_authors_prompt: 6
+    max_topics_prompt: 5
+    max_venues_prompt: 4
+    trust_remote_code: false
+  models:
+    llm_qwen3_reranker_4b_probe:
+      repo_id: Qwen/Qwen3-Reranker-4B
+      local_subdir: qwen3-reranker-4b
+      license: Apache-2.0
+      prompt_style: qwen3_reranker_probe_v4
+    llm_qwen3_4b_instruct_probe:
+      repo_id: Qwen/Qwen3-4B-Instruct-2507
+      local_subdir: qwen3-4b-instruct-2507
+      license: Apache-2.0
+      prompt_style: qwen3_instruct_probe_v4
+optimization_s12_m5:
+  strict_nested_calibration: true
+  use_inner_oof_temp: true
+  n_meta_folds: 5
+  n_sim_trials: 1000
+  target_eval_n: 298
+  quality_floor:
+    min_l1_auc: 0.785
+    min_l1_mean_298: 0.602
+    min_m5_llm_auc: 0.790
+  llm_models:
+  - llm_nemotron_rerank_1b_v2
+  - llm_nemotron_rerank_1b_v2_venue_rag
+  - llm_qwen3_reranker_4b_probe
+  - llm_qwen3_4b_instruct_probe
+  - lgbm_v7_llm4b_fusion
+  - llm_qwen3_reranker_4b_qlora
+  - llm_gemma4_e4b_qlora
+  optional_models:
+  - llm_nemotron_rerank_1b_v2
+  - llm_nemotron_rerank_1b_v2_venue_rag
+  - llm_qwen3_reranker_4b_probe
+  - llm_qwen3_4b_instruct_probe
+  - lgbm_v7_llm4b_fusion
+  - llm_qwen3_reranker_4b_qlora
+  - llm_gemma4_e4b_qlora
+  - ft_ce_pair_persona_bgem3_v6_3seed
+  - lgbm_v6_residual_bc_clean
+  pool_modes:
+    m5_llm_only:
+    - llm_nemotron_rerank_1b_v2
+    - llm_nemotron_rerank_1b_v2_venue_rag
+    - llm_qwen3_reranker_4b_probe
+    - llm_qwen3_4b_instruct_probe
+    - llm_qwen3_reranker_4b_qlora
+    - llm_gemma4_e4b_qlora
+    m5_llm_plus_pure_tab_v5:
+    - llm_nemotron_rerank_1b_v2
+    - llm_nemotron_rerank_1b_v2_venue_rag
+    - lgbm_v7_llm4b_fusion
+    - llm_qwen3_reranker_4b_probe
+    - llm_qwen3_4b_instruct_probe
+    - llm_qwen3_reranker_4b_qlora
+    - llm_gemma4_e4b_qlora
+    - dense_v5_ord_compact_deepv3
+    - catboost_v5_ordinal_deepv3
+    - lgbm_v5_ordinal_deepv3
+    - lgbm_v5_hurdle_deepv3
+    - xgb_v5_ordinal_deepv3
+    m5_llm_plus_s10_elite:
+    - llm_nemotron_rerank_1b_v2
+    - llm_nemotron_rerank_1b_v2_venue_rag
+    - lgbm_v7_llm4b_fusion
+    - llm_qwen3_reranker_4b_probe
+    - llm_qwen3_4b_instruct_probe
+    - llm_qwen3_reranker_4b_qlora
+    - llm_gemma4_e4b_qlora
+    - ft_ce_pair_persona_bgem3_v6_3seed
+    - ft_bge_large_v5_compact_swa
+    - ft_bge_m3_long1024_v5_2seed
+    - ft_cross_encoder_persona_bge_v5
+    - ft_bge_large_v3
+    - ft_rag_contrastive_bge_v3
+    - ft_bge_large_full
+    - dense_v5_ord_compact_deepv3
+    - catboost_v5_ordinal_deepv3
+    - lgbm_v5_ordinal_deepv3
+    - lgbm_v5_hurdle_deepv3
+    - xgb_v5_ordinal_deepv3
+    - lgbm_v4_residual_bc
+    - dense_v2_ord_compact
+    - catboost_v2_ordinal
+    - lgbm_v2_hurdle
+    - xgb_v2_ordinal
+    - lgbm_v3_residual_boost
+    m5_llm_full_clean:
+    - llm_nemotron_rerank_1b_v2
+    - llm_nemotron_rerank_1b_v2_venue_rag
+    - lgbm_v7_llm4b_fusion
+    - llm_qwen3_reranker_4b_probe
+    - llm_qwen3_4b_instruct_probe
+    - llm_qwen3_reranker_4b_qlora
+    - llm_gemma4_e4b_qlora
+    - ft_ce_pair_persona_bgem3_v6_3seed
+    - ft_bge_large_v5_compact_swa
+    - ft_bge_m3_long1024_v5_2seed
+    - ft_cross_encoder_persona_bge_v5
+    - ft_bge_large_v3
+    - ft_rag_contrastive_bge_v3
+    - ft_bge_large_full
+    - dense_v5_ord_compact_deepv3
+    - catboost_v5_ordinal_deepv3
+    - lgbm_v5_ordinal_deepv3
+    - lgbm_v5_hurdle_deepv3
+    - xgb_v5_ordinal_deepv3
+    - lgbm_v6_residual_bc_clean
+    - lgbm_v4_residual_bc
+    - dense_v2_ord_compact
+    - catboost_v2_ordinal
+    - lgbm_v2_hurdle
+    - xgb_v2_ordinal
+    - lgbm_v3_residual_boost
+  candidate_models:
+  - llm_nemotron_rerank_1b_v2
+  - llm_nemotron_rerank_1b_v2_venue_rag
+  - lgbm_v7_llm4b_fusion
+  - llm_qwen3_reranker_4b_probe
+  - llm_qwen3_4b_instruct_probe
+  - llm_qwen3_reranker_4b_qlora
+  - llm_gemma4_e4b_qlora
+  - ft_ce_pair_persona_bgem3_v6_3seed
+  - lgbm_v6_residual_bc_clean
+  - ft_bge_large_v5_compact_swa
+  - ft_bge_m3_long1024_v5_2seed
+  - ft_cross_encoder_persona_bge_v5
+  - ft_bge_large_v3
+  - ft_rag_contrastive_bge_v3
+  - ft_bge_large_full
+  - dense_v5_ord_compact_deepv3
+  - catboost_v5_ordinal_deepv3
+  - lgbm_v5_ordinal_deepv3
+  - lgbm_v5_hurdle_deepv3
+  - xgb_v5_ordinal_deepv3
+  - lgbm_v4_residual_bc
+  - dense_v2_ord_compact
+  - catboost_v2_ordinal
+  - lgbm_v2_hurdle
+  - xgb_v2_ordinal
+  - lgbm_v3_residual_boost
+  caruana:
+    n_steps: 40
+    init_top_k_cross_family: 3
+    do_backward_prune: true
+    loss_weights:
+      nll: 0.55
+      bce: 0.3
+      spearman: 0.15
+  logit_stacker_probs_only:
+    C_grid:
+    - 0.0005
+    - 0.001
+    - 0.003
+    - 0.01
+    - 0.03
+  ordinal_logit_meta_stacker:
+    C_grid:
+    - 0.0005
+    - 0.001
+    - 0.003
+    - 0.01
+    - 0.03
+    venues:
+    - cav
+    - kr
+    - lics
+    - lpnmr
+    use_disagreement_features: true
+  venue_gated_logit_stacker:
+    C0_grid:
+    - 0.0005
+    - 0.001
+    - 0.003
+    - 0.01
+    - 0.03
+    C_venue_grid:
+    - 0.0
+    - 0.0002
+    - 0.0005
+    - 0.001
+    - 0.002
+    venues:
+    - cav
+    - kr
+    - lics
+    - lpnmr
+  strategies:
+  - caruana_logit_geom_blend
+  - l2_logit_stacker_probs_only
+  - ordinal_logit_meta_stacker
+  - venue_gated_logit_stacker
+  - tri_meta_calibrated_blend
+  - hybrid_caruana_l2_logit_50_50
+  selection_score_weights:
+    w_l1: 1.0
+    w_p10: 0.5
+    w_l2: 0.5
+    w_cal_ll: -0.35
+  benchmark_gate:
+    min_l1_mean_298: 0.6315
+    max_cal_logloss: 1.1265
+    min_l2_mean_298: 0.6275
+    aspirational_min_l1_mean_298: 0.633
+    aspirational_max_cal_logloss: 1.118
+    aspirational_min_l2_mean_298: 0.629
+  test_prior_alignment:
+    delta_oof: 0.0
+    per_venue_shrink_alphas:
+    - 0.0
+    - 0.25
+    - 0.35
+    n_sim_oof_shift: 200
+    bisection_lo: -1.5
+    bisection_hi: 0.5
+    bisection_iters: 60
+    tolerance_pp: 0.15
+  primary_policy:
+    channel_mode: prob_derived
+    decoupled: false
+    kappa_grid:
+    - 1.0
+    - 1.02
+    - 1.04
+    - 1.06
+    - 1.08
+    kept_min_pct: 55.0
+    kept_max_pct: 57.8
+    max_lpnmr_pct: 97.5
+    max_mean_prio: 2.8
+    cav_dnn_max_rank: 65
+  hedge_policy:
+    channel_mode: prob_derived
+    decoupled: false
+    kappa_delta_grid:
+    - 0.02
+    - 0.04
+    - 0.06
+    - 0.08
+    - 0.1
+    kept_min_pct: 53.5
+    kept_max_pct: 56.5
+    delta_below_primary_min_pp: 1.2
+    delta_below_primary_max_pp: 2.2
+    max_lpnmr_pct: 97.5
+    max_mean_prio: 2.8
+  cav_dnn_monitor_ids:
+  - 1747
+  - 1925
+  - 1627
+  - 1837
+  - 1710
+  - 1648
+  - 751
+blending:
+  reg_lambda: 0.012
+  n_meta_folds: 5
+  mu_loss: huber_rank
+  strict_nested_calibration: true
+  optimize_risk_aversion: true
+  require_both_mean_and_p10: true
+  try_logit_stacking: true
+  logit_stacker_Cs:
+  - 0.0005
+  - 0.001
+  - 0.003
+  - 0.01
+  logit_stacker_ridge_alphas:
+  - 100.0
+  - 300.0
+  - 1000.0

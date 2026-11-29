@@ -29,3 +29,8 @@ data/external/v3_cache/
 *.safetensors
 *.pt
 *.pth
+
+# Local secrets & external LLM weights
+.env
+.env.*
+llmmodels/

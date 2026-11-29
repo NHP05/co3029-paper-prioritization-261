@@ -496,22 +496,106 @@ Phiên bản **Session 11** đẩy tối đa trần **Direction B Pure Non-LLM**
 | **S9 Primary (`anti_dc_11`)** | Gate 9 PASS (`LB 0.65492`) | `0.62605` | `0.60113` | `0.8241` | `0.6581` | `1.1378` | `0.62335` | `58.39%` (`348`) |
 | **S10 Primary (`anti_dc_v5_plus_v2_anchors`)** | Gate 10 PASS (`LB 0.66370`) | `0.63114` | `0.60604` | `0.8303` | `0.6679` | `1.1324` | `0.62578` | `57.72%` (`344`) |
 | **S10 Hedge (`l2_logit_stacker`)** | `LB 0.66528` (`066528` Archive) | `0.62928` | `0.60397` | `0.8291` | `0.6667` | `1.1296` | `0.62470` | `55.87%` (`333`) |
-| **S11 Primary (`tri_meta_calibrated_blend`)** | **Gate 11 PASS (`anti_dc_v6_elite_tight`)** | **`0.62970`** | **`0.60471`** | **`0.8304`** | **`0.6695`** | **`1.1280`** | **`0.62692`** | **`58.22%`** (`347`) |
-| **S11 Hedge (`venue_gated_logit_stacker`)** | **Backup (`anti_dc_v6_plus_clean_s2`)** | `0.62637` | `0.60136` | `0.8278` | `0.6658` | `1.1329` | `0.62542` | **`56.88%`** (`339`) |
+| **S11 Primary (`tri_meta_calibrated_blend`)** | **Gate 11 PASS (`LB 0.66420` Archive)** | `0.62970` | `0.60471` | `0.8304` | `0.6695` | `1.1280` | `0.62692` | `58.22%` (`347`) |
+| **S11 Hedge (`venue_gated_logit_stacker`)** | **Backup (`LB 0.66183` Archive)** | `0.62637` | `0.60136` | `0.8278` | `0.6658` | `1.1329` | `0.62542` | `56.88%` (`339`) |
+| **M5-S12 Primary (`venue_gated_logit_stacker`)** | **Gate M5-12 PASS (`m5_llm_full_clean`)** | **`0.63192`** | **`0.60708`** | **`0.8328`** | **`0.6720`** | **`1.1262`** | **`0.62767`** | **`57.72%`** (`344`) |
+| **M5-S12 Hedge (`caruana_logit_geom_blend`)** | **Backup (`m5_llm_plus_s10_elite`)** | `0.62833` | `0.60300` | `0.8323` | `0.6714` | `1.1307` | `0.62333` | **`55.87%`** (`333`) |
+
+---
+
+## 7D. Mở khóa Hướng A (Method-5 / Session 12): Open-Weight Local LLMs — Bidirectional Llama-Nemotron-1B-v2 LoRA, Qwen3-4B Multi-Layer Probing & Phá Trần Pareto 3 Trục
+
+Ở Method-5 (`Session 12`), hệ thống giữ nguyên **100% bất biến** toàn bộ di sản Phi-LLM của Method-4 (`artifacts/session{1..11}/` và `submissions/archive/session{2..11}_*.csv`) và mở khóa **Hướng A (Open-Weight Local LLMs)** cục bộ trên `NVIDIA GeForce RTX 5070 Ti 16GB` thông qua thư mục trọng số ngoài repo `../llmmodels` (không lưu token `hf_` hay trọng số LLM vào Git).
+
+### 7D.1 Kho Open-Weight Local LLMs, Thử nghiệm Chế ngự Causal LoRA & Chiến lược Mở khóa 4B
+
+| Mô hình / Thành phần M5-S12 | Nguồn Open-Weight & Giấy phép | Chế độ Huấn luyện / Suy luận (RTX 5070 Ti) | Peak VRAM / Wall | L1 Mean 298 | L1 AUC | Cal LL | L2 Mean 298 | Trạng thái WP2–WP3 |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| **`llm_nemotron_rerank_1b_v2`** | `nvidia/llama-nemotron-rerank-1b-v2` (`OpenMDW-1.1`, `2.31 GB`) | **Bidirectional Llama-3.2 1B `bf16` LoRA** (`r=16`, persona global ngắn gọn) | `4,675.57 MB` / `10,346.05s` | **`0.61232`** | **`0.80458`** | **`1.19719`** | **`0.61543`** | **ADMITTED (`20.11%` logit weight, đồng hạng #1)** |
+| **`lgbm_v7_llm4b_fusion`** | `Qwen3-Reranker-4B` + `Qwen3-4B-Instruct-2507` + Anti-DC 165-d | Anti-DC Tabular 165-d + Dual 4B SVD-24 & Proto-6 LightGBM | `0.0 MB` (CPU) / `45.00s` | `0.59363` | `0.75407` | `1.27474` | `0.59298` | Completed (`WP2 Benchmark`, Anti-DC fusion) |
+| **`llm_qwen3_reranker_4b_probe`** | `Qwen/Qwen3-Reranker-4B` (`Apache-2.0`, `7.51 GB`) | Multi-layer Frozen `bf16` Probing (layer `-9`, SVD-192 + Proto) | `8,772.74 MB` / `394.10s` | `0.58271` | `0.73050` | `1.32688` | `0.58339` | Completed (`WP2 Benchmark`, đa dạng rank `0.6368..0.7423`) |
+| **`llm_qwen3_4b_instruct_probe`** | `Qwen/Qwen3-4B-Instruct-2507` (`Apache-2.0`, fallback sau `gemma-4-E4B-it` OOM 16GB) | Multi-layer Frozen `bf16` Probing (layer `-9`, SVD-192 + Proto) | `8,775.42 MB` / `397.17s` | `0.57783` | `0.72644` | `1.33964` | `0.57577` | Completed (`WP2 Benchmark`) |
+| `llm_nemotron_rerank_1b_v2_venue_rag` | `nvidia/llama-nemotron-rerank-1b-v2` | 3 epochs + tiền tố Venue-RAG dài | Fold-0 Guard | — | `0.72646` (Fold-0) | — | — | `ABORTED_FOLD0_GUARD` (`< 0.775`) |
+| `llm_qwen3_reranker_4b_qlora` | `Qwen/Qwen3-Reranker-4B` | 36-layer Causal Decoder QLoRA (`yes/no` residual) | Fold-0 Guard | — | `0.71450` (Fold-0) | — | — | `ABORTED_FOLD0_GUARD` (`< 0.775`, chuyển sang Probing) |
+
+- **Phát hiện kiến trúc quan trọng (Causal vs. Bidirectional Reranker LLM trên dữ liệu 1,898 mẫu):**
+  1. **Causal 36-layer QLoRA quá khớp mạnh trên tập nhỏ:** Thử nghiệm trung thực trên `Qwen/Qwen3-Reranker-4B` và fallback VRAM cho `google/gemma-4-E4B-it` cho thấy fine-tune LoRA qua 36 tầng causal decoder chỉ đạt `Fold-0 AUC = 0.71450` (`< ngưỡng an toàn 0.775`), nên hệ thống chủ động kích hoạt Fold-0 guard thay vì đốt hàng giờ GPU vô ích, đồng thời mở khóa cả 2 mô hình 4B (`Qwen3-Reranker-4B` & `Qwen3-4B-Instruct-2507`) bằng trích xuất đa tầng `bf16` đóng băng (`~8.77 GB VRAM`, `~395s/model`) kết hợp kết hợp Anti-DC `lgbm_v7_llm4b_fusion` (`AUC 0.75407`).
+  2. **Bidirectional Llama-Nemotron-1B-v2 bứt phá & bổ sung đa dạng thật cho Method-4:** Kiến trúc **hai chiều (bidirectional attention)** trên nền Llama-3.2 1B fine-tune `bf16` LoRA chỉ tiêu tốn `4.68 GB VRAM` nhưng đạt **`L1 AUC = 0.80458`** (`lics=0.7360`, `cav=0.7811`, `kr=0.8502`, `lpnmr=0.8842`), **`L2 = 0.61543`** (cao hơn L1, chứng minh khái quát hóa tốt theo nhóm tác giả chưa từng gặp), và tương quan hạng Spearman chỉ `0.7896–0.8440` so với các trụ cột Method-4 — cung cấp tín hiệu **khác họ kiến trúc (cross-paradigm diversity)** thực sự cho tầng tổng hợp WP3.
+
+![So sánh Local LLM Method-5 & Sub-Venue AUC](figures/fig1_session12_m5_llm_and_subvenue_comparison.png)
+
+### 7D.2 Ma trận 24 Ô Nested Meta-CV (`4 Pools x 6 Strategies`), Thống trị Pareto 3 Trục & Giám sát CAV DNN (`M5-S12`)
+
+- **Kết quả tối ưu WP3 (`20 admitted`, `6 rejected`, `strict_nested_calibration=True`, `inner_oof_temp_used=True`, `Gate M5-12 = PASS`):**
+  - **Primary (`m5_llm_full_clean / venue_gated_logit_stacker`, `kappa=1.04`, `alpha*=0.35`, `delta_global=-0.08327`):** `llm_nemotron_rerank_1b_v2` được bộ chọn Caruana trọng số logit trao **tỷ trọng cao nhất đồng hạng #1 là `20.11%`** (ngang `ft_cross_encoder_persona_bge_v5 = 20.11%`, cùng `ft_bge_large_v3 = 17.61%`, `ft_bge_large_v5_compact_swa = 15.39%`, `dense_v2_ord_compact = 15.39%`, `catboost_v5_ordinal_deepv3 = 8.06%`, `catboost_v2_ordinal = 3.33%`).
+  - **Thống trị tuyệt đối Method-4 trên cả 3 trục (`L1 Mean 298`, `CalLL`, `L2 Author-GroupKFold`):**
+    - So với **Method-4 S11 Primary (`LB 0.66420`):** **`L1 = 0.63192`** vs `0.62970` (**`+0.00222`**, raw pool `0.63228`), **`CalLL = 1.12618`** vs `1.12799` (**`-0.00181`**), **`L2 = 0.62767`** vs `0.62692` (**`+0.00075`**, raw pool `0.62876`), **`AUC = 0.83275`** vs `0.83040` (**`+0.00235`**), **`Spearman = 0.67202`** vs `0.66953`.
+    - So với **Method-4 S10 Primary (`LB 0.66370`):** vượt cả 3 trục (`+0.00078 L1`, `-0.00626 CalLL`, `+0.00189 L2`).
+    - So với **Method-4 S10 Hedge (`LB 0.66528`):** vượt cả 3 trục (`+0.00264 L1`, `-0.00343 CalLL`, `+0.00297 L2`).
+  - **Cấu hình Test-Only Prior Alignment & Chính sách Giữ bài (`alpha* = 0.35`):** Khớp kỳ vọng test `59.9845%` vs lý thuyết `59.9834%` (`residual = 0.0011pp`, `max_venue_drift = 1.01pp`): Primary giữ **`57.72%` (`344/596`)** (`cav 47.06%`, `kr 81.46%`, `lics 43.85%`, `lpnmr 94.59%`, `non_paper_header = 0/16`).
+  - **Hedge (`m5_llm_plus_s10_elite / caruana_logit_geom_blend`, `kappa=1.10`, `alpha*=0.00`):** Đạt `L1 = 0.62833`, `AUC = 0.83229`, `CalLL = 1.13067`, `L2 = 0.62333`, giữ **`55.87%` (`333/596`)** (`-1.85pp` dưới Primary) với độ đồng thuận xếp hạng rất cao với Primary (`Spearman(OOF mu) = 0.99296`, `Spearman(Test mu) = 0.99563`, `Spearman(Test prio) = 0.98889`).
+
+- **Giám sát 7 bài CAV DNN Verification (`S8 -> S9 -> S10 -> S11 -> M5-S12`):** Toàn bộ 7 ID trọng điểm nằm gọn trong `#11..#62` ở `M5-S12 Primary` (`cav_dnn_max_rank = #62 <= ngưỡng #65`), vượt tiêu chuẩn bảo toàn rank trên tập test chưa gán nhãn:
+
+| Paper ID | Hội nghị | S8 Primary (`064504`) | S9 Primary (`065492`) | S10 Primary (`066370`) | S11 Primary (`066420`) | **M5-S12 Primary (`submission.csv`)** | **M5-S12 Hedge (`submission_hedge.csv`)** |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| `1648` | `cav_main` | `#24` (`8.243`) | `#10` (`9.200`) | `#12` (`9.117`) | `#10` (`9.199`) | **`#11`** (`9.104`) | `#13` (`8.906`) |
+| `1837` | `cav_main` | `#26` (`8.100`) | `#17` (`8.836`) | `#37` (`7.893`) | `#21` (`8.543`) | **`#15`** (`8.918`) | `#26` (`8.089`) |
+| `1710` | `cav_main` | `#29` (`7.983`) | `#16` (`8.924`) | `#19` (`8.453`) | `#18` (`8.724`) | **`#17`** (`8.845`) | `#25` (`8.104`) |
+| `1627` | `cav_main` | `#37` (`7.564`) | `#13` (`9.056`) | `#15` (`8.836`) | `#15` (`8.923`) | **`#19`** (`8.820`) | **`#14`** (`8.646`) |
+| `1747` | `cav_main` | `#39` (`7.526`) | `#20` (`8.636`) | `#36` (`7.915`) | `#27` (`8.385`) | **`#23`** (`8.668`) | `#30` (`8.017`) |
+| `1925` | `cav_main` | `#63` (`6.032`) | `#46` (`7.476`) | `#54` (`6.888`) | `#48` (`7.451`) | **`#53`** (`7.387`) | `#57` (`6.562`) |
+| `751` | `kr_main` | `#80` (`5.477`) | `#62` (`6.457`) | `#64` (`6.148`) | `#63` (`6.444`) | **`#62`** (`6.561`) | `#69` (`5.721`) |
+
+![Tiến trình 12 phiên S1-M5-S12, Biên Pareto 24 Ô & Quỹ đạo 7 Bài CAV DNN](figures/fig2_session12_m5_pool_pareto_and_trajectory.png)
+
+---
+
+## 7E. Nâng cấp Hậu Xử lý Session 12.5 trên `method-5`: Hiệu chuẩn Vector (`vector_temp_bias`) + Tuyển chọn Định lý 2 (`prob_derived`, 0 Giờ GPU)
+
+Ở **Session 12.5** (`configs/session12_5_m5.yaml`), hệ thống giữ **nguyên trạng 100% toàn bộ LLM/GBDT/Encoder cache của S12** (`0 giờ GPU`, `0` lần tải `../llmmodels/`) và giải quyết hai nút thắt thuần hậu xử lý trên `method-5`:
+1. **Hiệu chuẩn đồng thời 6 tham số (`fit_vector_calibration`: `T` + 5 bias $\sum b_k = 0$ bằng `L-BFGS-B`)** tinh chỉnh nội bộ inner-OOF 5-fold (`bias_l2* = 0.02`, `T = 0.97211`, `bias = [-0.01793, +0.00224, +0.00861, +0.00290, +0.00418]`) để triệt tiêu độ lệch phân lớp `id < 713`, rút sai số kỳ vọng–thực tế `|expected_Q - actual_Q|` tại `kept = 100%` (tính đồng nhất bằng trọng số DCG chuẩn $1/\log_2(\text{rank}+1)$) từ **`0.00342`** (`M5-S12 Raw`) xuống **`0.00185`** (**giảm 46%**, đạt chặt `< 0.0025`).
+2. **Tách `use_theorem2_selection` khỏi `decoupled` (`decoupled = False`, 100% `prob_derived`):** Cho phép Định lý 2 ($\gamma$-grid + Coordinate Ascent 1-flip, khởi tạo từ nghiệm `mu`-prefix $\gamma=0$) vận hành trực tiếp trên xác suất hiệu chuẩn chuẩn xác của **Primary**, đồng thời giữ `mu`-prefix trên **Hedge** như đối trọng an toàn Private LB có `CalLL` tối thiểu.
+
+### 7E.1 Bảng 2×2 Ablation Đầy đủ trên `m5_llm_full_clean` (`5-Fold Nested Meta-CV`, `1,000` lần `298-split`)
+
+| Chiến lược (Pool `m5_llm_full_clean`) | Nhánh Ablation (`Calibration + Selection`) | L1 Mean 298 | L1 P10 | L1 AUC | Cal LL | `\|ExpQ - ActQ\|` (100%) | L2 Author-Group 298 | SelScore |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `caruana_logit_geom_blend` | `scalar_temp + mu_prefix` | `0.62936` | `0.60415` | `0.83240` | `1.12986` | `0.01453` | `0.62595` | `0.84896` |
+| `caruana_logit_geom_blend` | `vector_temp_bias + theorem2_prob_derived` | `0.62947` | `0.60488` | `0.83250` | `1.12832` | `0.00361` | `0.62770` | `0.85084` |
+| `l2_logit_stacker_probs_only` | `scalar_temp + mu_prefix` | `0.63228` | `0.60743` | `0.83275` | `1.12618` | `0.00342` | `0.62876` | `0.85621` |
+| `l2_logit_stacker_probs_only` | `scalar_temp + theorem2_prob_derived` | `0.63367` | `0.60928` | `0.83275` | `1.12618` | `0.00342` | `0.62750` | `0.85790` |
+| `l2_logit_stacker_probs_only` | `vector_temp_bias + mu_prefix` | `0.63230` | `0.60757` | `0.83283` | `1.12579` | **`0.00185`** | **`0.62879`** | `0.85646` |
+| **`l2_logit_stacker_probs_only`** | **`vector_temp_bias + theorem2_prob_derived`** | **`0.63364`** | **`0.60905`** | **`0.83283`** | **`1.12579`** | **`0.00185`** | `0.62771` | **`0.85800`** |
+| `ordinal_logit_meta_stacker` | `vector_temp_bias + theorem2_prob_derived` | `0.63218` | `0.60660` | `0.83330` | `1.12934` | `0.00229` | `0.62731` | `0.85387` |
+| `hybrid_caruana_l2_logit_50_50` | `vector_temp_bias + mu_prefix` | `0.63073` | `0.60575` | **`0.83360`** | **`1.12302`** | `0.00397` | `0.62688` | `0.85399` |
+
+### 7E.2 Đối chiếu Toàn cục Cuối cùng (`S10 Hedge -> S11.5 -> M5-S12 Raw -> M5-S12.5 Primary & Hedge`)
+
+| Phiên bản / Mốc | Cấu hình Chính & Hậu xử lý | L1 Mean 298 | P10 | AUC | Cal LL | `\|ExpQ - ActQ\|` | L2 Author-Group 298 | Test Kept % | CAV DNN 7 IDs Max Rank |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **S10 Hedge (M4 LB Record)** | `l2_logit_stacker` (`LB 0.66528`) | `0.62928` | `0.60397` | `0.8291` | `1.12961` | — | `0.62470` | `55.87%` (`333`) | `<= #62` |
+| **S11 Primary (M4 End)** | `tri_meta_calibrated_blend` (`LB 0.66420`) | `0.62970` | `0.60471` | `0.83040` | `1.12799` | — | `0.62692` | `58.22%` (`347`) | `#10..#63` |
+| **S11.5 (`method-4.5`)** | *Không tồn tại nhánh riêng trong repo* | `N/A` | `N/A` | `N/A` | `N/A` | `N/A` | `N/A` | `N/A` | `N/A` |
+| **M5-S12 Raw Primary (Archived)** | `venue_gated_logit_stacker` (`scalar_temp + mu_prefix`, `k=1.04, a*=0.35`) | `0.63192` | `0.60708` | `0.83275` | `1.12618` | `0.00342` | **`0.62767`** | `57.72%` (`344`) | `#62` (`#11..#62`) |
+| **M5-S12.5 Primary (Live)** | `l2_logit_stacker_probs_only` (**`vector_temp_bias + Theorem-2`**, `k=1.055, a*=0.00`) | **`0.63271`** | **`0.60755`** | `0.83283` | `1.12579` | **`0.00185`** | `0.62724` | **`57.38%`** (`342`) | **`#63`** (`#11,#15,#17,#19,#23,#53,#63`) |
+| **M5-S12.5 Hedge (Live)** | `hybrid_caruana_l2_logit_50_50` (**`vector_temp_bias + mu_prefix`**, `k=1.095, a*=0.25`) | `0.62960` | `0.60442` | **`0.83360`** | **`1.12302`** | `0.00397` | `0.62490` | **`55.70%`** (`332`, `-1.68pp`) | **`#65`** (`#12,#16,#20,#22,#25,#55,#65`) |
+
+- **Quy tắc Thống trị (`SelScore` & `|ExpQ - ActQ|`):** `M5-S12.5 Primary` vượt `M5-S12 Raw` đồng thời trên **`SelScore`** (`0.85608` vs `0.85513`, `+0.00095`), **`L1 Mean 298`** (`+0.00079`), **`P10`** (`+0.00047`), **`AUC`** (`+0.00008`), **`CalLL`** (`-0.00039`), và giảm mạnh **`|ExpQ - ActQ|`** từ `0.00342` xuống `0.00185` (`-46%`), nên đã kích hoạt nâng cấp sạch hai tệp nộp chính thức (`upgraded_submissions = True`, `Gate M5-12.5 = PASS`).
 
 ---
 
 ## 8. Khả năng Tái lập Hai Phần cứng & Phụ lục Kiểm toán Tệp Kết quả
 
 - **Tái lập Xác định Hai Phần cứng (`PC CUDA` & `Laptop CPU Offline`):**
-  - **PC (`--profile auto` / `pc`):** Windows 11, 20 cores, 31.72 GB RAM, NVIDIA GeForce RTX 5070 Ti (15.89 GB VRAM).
-  - **Laptop (`--profile laptop` + `HF_HUB_OFFLINE=1`):** Tự động chuyển CPU (`force_cpu=True`), nạp toàn bộ cache `artifacts/session{4..11}/` cục bộ với **0 lời gọi mạng HuggingFace**, tái tạo **trùng khớp 100% từng byte (SHA-256)** cả `submissions/submission.csv` lẫn `submissions/submission_hedge.csv`.
+  - **PC (`--profile auto` / `pc`):** Windows 11, 20 cores, 31.72 GB RAM, NVIDIA GeForce RTX 5070 Ti (15.89 GB VRAM). Trọng số Open-Weight LLMs nằm độc lập ngoài repo tại `H:\DM\llmmodels` (không commit vào Git).
+  - **Laptop (`--profile laptop` + `HF_HUB_OFFLINE=1`):** Tự động chuyển CPU (`force_cpu=True`), nạp toàn bộ cache `artifacts/session{1..12_5_m5}/` cục bộ với **0 lời gọi mạng HuggingFace** (thậm chí không cần thư mục `../llmmodels/`), tái tạo **trùng khớp 100% từng byte (SHA-256)** cả `submissions/submission.csv` lẫn `submissions/submission_hedge.csv` (cũng như toàn bộ mốc lưu trữ Session 11 & S12 Raw).
 
 | Thành phần | Đường dẫn Tương đối | Trạng thái / Kiểm chứng |
 |---|---|---|
-| **Submission Chính (S11 Primary)** | `submissions/submission.csv` | `596` dòng, `347` kept (`58.22%`), `lpnmr=94.59%`, `lics=41.71%`, `non_paper_header=0/16`, SHA-256 `118501db598ff881...` |
-| **Submission Dự phòng (S11 Hedge)** | `submissions/submission_hedge.csv` | `596` dòng, `339` kept (`56.88%`, `-1.34pp`), `lpnmr=94.59%`, `non_paper_header=0/16`, SHA-256 `9bc19054724ee145...` |
-| **Lưu trữ Bất biến S2, S4, S6, S8, S9 & S10** | `submissions/archive/session{2,4,6,8,9,10}_*.csv` | Nguyên vẹn, bất biến (`0.63234..0.66528`, gồm `session10_primary_066370.csv` & `session10_hedge_066528.csv`) |
-| **Bảng Audit Excel S11 (5 Tabs)** | `reports/tables/session11_cross_encoder_and_venue_meta_audit.xlsx` | Font Arial, `589` công thức Excel-2007, LibreOffice recalc `0` lỗi / `0` `None` |
-| **2 Biểu đồ 300 DPI S11** | `reports/figures/fig{1,2}_session11_*.png` | Đã nhúng đầy đủ trong `reports/REPORT.md` và `reports/REPORT.pdf` |
-| **Lệnh Tái lập Chính thức (S11)** | `main.py` | `--mode full\|train\|evaluate\|report --config configs/session11.yaml --profile auto\|laptop\|pc --seed 42` |
+| **Submission Chính (M5-S12.5 Primary)** | `submissions/submission.csv` | `596` dòng, `342` kept (`57.38%`), `lpnmr=94.59%`, `lics=42.78%`, `non_paper_header=0/16`, SHA-256 `fe0dd80feb77931b...` |
+| **Submission Dự phòng (M5-S12.5 Hedge)** | `submissions/submission_hedge.csv` | `596` dòng, `332` kept (`55.70%`, `-1.68pp`), `lpnmr=94.59%`, `non_paper_header=0/16`, SHA-256 `d2f66d65a860bdec...` |
+| **Lưu trữ Bất biến S12 Raw & M4 (S2..S11)** | `submissions/archive/session{2..12_m5_raw}_*.csv` | Nguyên vẹn, bất biến (gồm `session12_m5_raw_primary.csv` `aa6a12116b14d349...` & `session12_m5_raw_hedge.csv` `206554db3175bf3b...`) |
+| **Bảng Audit Excel M5-S12/12.5 (5 Tabs)** | `reports/tables/session12_m5_llm_qlora_audit.xlsx` | Font Arial, `326` công thức Excel-2007, LibreOffice recalc `0` lỗi / `0` `None` |
+| **2 Biểu đồ 300 DPI M5-S12** | `reports/figures/fig{1,2}_session12_m5_*.png` | Đã nhúng đầy đủ trong `reports/REPORT.md` và `reports/REPORT.pdf` |
+| **Lệnh Tái lập Chính thức (M5-S12.5)** | `main.py` | `--mode full\|train\|evaluate\|report --config configs/session12_5_m5.yaml --profile auto\|laptop\|pc --seed 42` |

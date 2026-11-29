@@ -15,15 +15,15 @@ uv run python main.py
 <!-- AUTO:HARDWARE:START -->
 | Property | Value |
 |---|---|
-| Profile | `desktop_gpu` |
+| Profile | `workstation_cpu` |
 | OS | `Windows 11` |
 | CPU Cores (phys / log) | `20` / `20` |
-| RAM (avail / total) | `22.31` / `31.72` GB |
+| RAM (avail / total) | `20.38` / `31.72` GB |
 | GPU | `NVIDIA GeForce RTX 5070 Ti (15.89 GB)` |
-| Device / `n_jobs` | `cuda` / `16` |
-| CatBoost / XGBoost | `GPU` / `cuda` |
-| Memory Budget | `15.62 GB` (`float32`) |
-| Embedding Runtime | `batch=64`, `dtype=bfloat16`, `offline_cache_first=False` |
+| Device / `n_jobs` | `cpu` / `16` |
+| CatBoost / XGBoost | `CPU` / `cpu` |
+| Memory Budget | `14.27 GB` (`float32`) |
+| Embedding Runtime | `batch=16`, `dtype=float32`, `offline_cache_first=True` |
 <!-- AUTO:HARDWARE:END -->
 
 ## Latest Pipeline Summary
@@ -609,8 +609,8 @@ uv run python main.py --mode report --config configs/session8.yaml --profile aut
 
 | Deliverable | Relative Location | Status / Checksum |
 |---|---|---|
-| Primary Submission (S9) | `submissions/submission.csv` | `ready` (`sha256:118501db598ff881...`) |
-| Hedge Submission (S9) | `submissions/submission_hedge.csv` | `ready` (`sha256:9bc19054724ee145...`) |
+| Primary Submission (S9) | `submissions/submission.csv` | `ready` (`sha256:fe0dd80feb77931b...`) |
+| Hedge Submission (S9) | `submissions/submission_hedge.csv` | `ready` (`sha256:d2f66d65a860bdec...`) |
 | Archived S8 Submissions | `submissions/archive/session8_{primary_064504,hedge_065108}.csv` | `ready` |
 | Session 9 Audit Workbook (5 Tabs) | `reports/tables/session9_final_experiments_and_error_analysis.xlsx` | `ready` |
 | Session 9 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session9_*.png` | `ready` |
@@ -711,8 +711,8 @@ uv run python main.py --mode report --config configs/session9.yaml --profile aut
 
 | Deliverable | Relative Location | Status / Checksum |
 |---|---|---|
-| Primary Submission (S10) | `submissions/submission.csv` | `ready` (`sha256:118501db598ff881...`) |
-| Hedge Submission (S10) | `submissions/submission_hedge.csv` | `ready` (`sha256:9bc19054724ee145...`) |
+| Primary Submission (S10) | `submissions/submission.csv` | `ready` (`sha256:fe0dd80feb77931b...`) |
+| Hedge Submission (S10) | `submissions/submission_hedge.csv` | `ready` (`sha256:d2f66d65a860bdec...`) |
 | Archived S2, S4, S6, S8 & S9 Submissions | `submissions/archive/session{2,4,6,8,9}_*.csv` | `ready` |
 | Session 10 Audit Workbook (5 Tabs) | `reports/tables/session10_direction_b_ceiling_audit.xlsx` | `ready` |
 | Session 10 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session10_*.png` | `ready` |
@@ -839,8 +839,8 @@ uv run python main.py --mode report --config configs/session10.yaml --profile au
 
 | Deliverable | Relative Location | Status / Checksum |
 |---|---|---|
-| Primary Submission (S11 Live) | `submissions/submission.csv` | `ready` (`sha256:118501db598ff88100b559b088f137fc2fdb35c4ea9dd7cc072138ee95a7c3f0`) |
-| Hedge Submission (S11 Live) | `submissions/submission_hedge.csv` | `ready` (`sha256:9bc19054724ee145543abb69f5b5a228588da73ec1e2c7820c2249329bba6bde`) |
+| Primary Submission (S11 Live) | `submissions/submission.csv` | `ready` (`sha256:fe0dd80feb77931b83b03634022f40911d931aaa4e55ceba66843e141f33d502`) |
+| Hedge Submission (S11 Live) | `submissions/submission_hedge.csv` | `ready` (`sha256:d2f66d65a860bdeca12876fd1b1b0646f7e70853c6f01a3f8f1dbd574f7fb043`) |
 | Archived S2..S10 Submissions | `submissions/archive/session{2,4,6,8,9,10}_*.csv` | `ready` |
 | Session 11 Audit Workbook (5 Tabs) | `reports/tables/session11_cross_encoder_and_venue_meta_audit.xlsx` | `ready` |
 | Session 11 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session11_*.png` | `ready` |
@@ -852,6 +852,61 @@ uv run python main.py --mode evaluate --config configs/session11.yaml --profile 
 
 # Regenerate Session 11 figures, 5-tab Excel workbook, PDF report, and docs
 uv run python main.py --mode report --config configs/session11.yaml --profile auto --seed 42
+```
+
+### Method-5 / Session 12: Open-Weight Local LLM QLoRA, Frozen 4B Probing & 3-Axis Pareto Breakthrough
+
+- **Branch & Hygiene (`method-5`)**: Preserves 100% of Method-4 (`artifacts/session{1..11}/`, `submissions/archive/session{2..11}_*.csv`), stores open-weight LLMs externally at `../llmmodels` (outside Git), and keeps zero `hf_` tokens in version control.
+
+#### Session 12 Open-Weight LLM Models & Diagnostic Guards (WP1–WP2)
+
+| Model | Repo / Source | Status | Wall (s) | Peak VRAM (MB) | L1 Mean 298 | L1 AUC | Cal LL | L2 Mean 298 |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| `llm_nemotron_rerank_1b_v2` | `nvidia/llama-nemotron-rerank-1b-v2` | `COMPLETED` | `10346.05` | `4675.57` | `0.61232` | `0.80458` | `1.19719` | `0.61543` |
+| `llm_nemotron_rerank_1b_v2_venue_rag` | `nvidia/llama-nemotron-rerank-1b-v2` | `ABORTED_FOLD0_GUARD` | `—` | `—` | `—` | `0.72646` | `—` | `—` |
+| `llm_qwen3_reranker_4b_qlora` | `Qwen/Qwen3-Reranker-4B` | `ABORTED_FOLD0_GUARD` | `—` | `—` | `—` | `0.71450` | `—` | `—` |
+| `llm_gemma4_e4b_qlora` | `-` | `NOT_RUN` | `—` | `—` | `—` | `—` | `—` | `—` |
+| `llm_qwen3_reranker_4b_probe` | `Qwen/Qwen3-Reranker-4B` | `COMPLETED` | `394.10` | `8772.74` | `0.58271` | `0.73050` | `1.32688` | `0.58339` |
+| `llm_qwen3_4b_instruct_probe` | `Qwen/Qwen3-4B-Instruct-2507` | `COMPLETED` | `397.17` | `8775.42` | `0.57783` | `0.72644` | `1.33964` | `0.57577` |
+| `lgbm_v7_llm4b_fusion` | `Qwen/Qwen3-Reranker-4B + Qwen/Qwen3-4B-Instruct-2507` | `COMPLETED` | `45.00` | `0.00` | `0.59363` | `0.75407` | `1.27474` | `0.59298` |
+
+#### Session 12 24-Cell Nested Meta-CV, Strict 3-Axis Dominance & Live Policy
+
+- **Gate M5-12 (`PASS`=True)**: Admitted `20` models (`rejected=6`), `strict_nested_calibration=True`, `inner_oof_temp_used=True`, `delta_oof=0.0`, `alpha*=0.35` (`delta_global=-0.08327`, `max_venue_drift=1.01pp`).
+- **M5-S12 Primary (`m5_llm_full_clean` / `venue_gated_logit_stacker`, `kappa=1.04`)**: `L1 Mean 298=0.63192`, `P10=0.60708`, `AUC=0.83275` (`lics=0.7604, cav=0.7913, kr=0.8503, lpnmr=0.9116`), `Spearman=0.67202`, `CalLL=1.12618`, `L2=0.62767`, `TestKept=57.72% (344/596)` (`non_paper_header=0/16`). Strictly dominates Method-4 S11 Primary (`0.62970 / 1.12799 / 0.62692`) & S10 Primary/Hedge on all 3 axes (`L1`, `CalLL`, `L2`).
+- **M5-S12 Hedge (`m5_llm_plus_s10_elite` / `caruana_logit_geom_blend`, `kappa=1.10`, `alpha*=0.00`)**: `L1 Mean 298=0.62833`, `AUC=0.83229`, `CalLL=1.13067`, `L2=0.62333`, `TestKept=55.87% (333/596)` (`-1.85pp` below Primary), `Primary-Hedge Spearman(Test mu)=0.99563`.
+- **CAV DNN 7 Monitor Max Rank**: `#62` (`<= 65`, passed=`True`).
+
+#### Method-5 / Session 12 Deliverables & Reproducibility Commands
+
+| Deliverable | Relative Location | Status / Checksum |
+|---|---|---|
+| Primary Submission (M5-S12 Live) | `submissions/submission.csv` | `ready` (`sha256:fe0dd80feb77931b83b03634022f40911d931aaa4e55ceba66843e141f33d502`) |
+| Hedge Submission (M5-S12 Live) | `submissions/submission_hedge.csv` | `ready` (`sha256:d2f66d65a860bdeca12876fd1b1b0646f7e70853c6f01a3f8f1dbd574f7fb043`) |
+| Archived Method-4 (S2..S11) | `submissions/archive/session{2,4,6,8,9,10,11}_*.csv` | `ready` |
+| M5-S12 Audit Workbook (5 Tabs) | `reports/tables/session12_m5_llm_qlora_audit.xlsx` | `ready` |
+| M5-S12 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session12_m5_*.png` | `ready` |
+| Final Technical Report (MD + PDF) | `reports/REPORT.md`, `reports/REPORT.pdf` | `ready` |
+
+```powershell
+# Offline evaluation / verification from cached M5-S12 artifacts (Laptop CPU or PC)
+uv run python main.py --mode evaluate --config configs/session12_m5.yaml --profile laptop --seed 42
+
+# Regenerate M5-S12 figures, 5-tab Excel workbook, PDF report, and docs
+uv run python main.py --mode report --config configs/session12_m5.yaml --profile auto --seed 42
+```
+
+### Method-5 / Session 12.5: Vector Calibration (`vector_temp_bias`) + Prob-Derived Theorem-2 Upgrade (0 GPU Hours)
+
+- **Calibration & Selection (`decoupled=False`, `use_theorem2_selection=True`)**: `calibration_mode=vector_temp_bias`, `T=0.97211`, `bias_l2=0.02`, `|ExpQ - ActQ|` at `kept=100%` reduced from `0.00342` (S12 Raw) to **`0.00185`** (`< 0.0025`).
+- **Gate M5-12.5 (`PASS`=True, `upgraded_submissions=True`)**: `SelScore=0.85608` vs S12 Raw `0.85513` (`+0.00095`).
+- **M5-S12.5 Primary (`m5_llm_full_clean` / `l2_logit_stacker_probs_only`, `k=1.055`, `a*=0.00`)**: `L1=0.63271`, `P10=0.60755`, `AUC=0.83283`, `CalLL=1.12579`, `L2=0.62724`, `TestKept=57.38% (342/596)`, `CAV DNN max rank=#63` (`<= 65`).
+- **M5-S12.5 Hedge (`m5_llm_full_clean` / `hybrid_caruana_l2_logit_50_50`, `mu_prefix`, `k=1.095`, `a*=0.25`)**: `L1=0.62960`, `P10=0.60442`, `AUC=0.83360`, `CalLL=1.12302`, `L2=0.62490`, `TestKept=55.70% (332/596)` (`-1.68pp`).
+- **M5-S12.5 Live Checksums**: `submissions/submission.csv` (`sha256:fe0dd80feb77931b83b03634022f40911d931aaa4e55ceba66843e141f33d502`), `submissions/submission_hedge.csv` (`sha256:d2f66d65a860bdeca12876fd1b1b0646f7e70853c6f01a3f8f1dbd574f7fb043`); immutable S12 Raw archives preserved at `submissions/archive/session12_m5_raw_{primary,hedge}.csv`.
+
+```powershell
+# Offline CPU evaluation / SHA-256 verification for Method-5 / Session 12.5 (no ../llmmodels/ required)
+uv run python main.py --mode evaluate --config configs/session12_5_m5.yaml --profile laptop --seed 42
 ```
 
 ### Session 1 Artifact Inventory
@@ -867,6 +922,6 @@ uv run python main.py --mode report --config configs/session11.yaml --profile au
 | Session 1 Summary & Metadata | `artifacts/session1/session1_summary.json`, `metadata.json` | `ready` |
 | Session 1 Audit Workbook | `reports/tables/session1_eda_and_feature_audit.xlsx` | `ready` |
 
-- **Pipeline Status**: Session 11 submissions & final report ready.
+- **Pipeline Status**: Method-5 / Session 12.5 submissions & final report ready.
 - **Pipeline Wall Time / Peak RSS**: `103.68s` / `926.7 MB`
 <!-- AUTO:RESULTS:END -->

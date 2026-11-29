@@ -83,7 +83,53 @@ def _resolve_config(
     return cfg, cfg_file, raw_yaml
 
 
+def _is_session12_5_m5_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if cfg_file is not None:
+        p = Path(cfg_file)
+        if "session12_5" in p.name.lower():
+            return True
+        if raw_yaml is None and p.exists():
+            loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            raw_yaml = loaded if isinstance(loaded, dict) else {}
+    ry = raw_yaml or {}
+    return bool("artifacts_s12_5_dir" in ry or "optimization_s12_5_m5" in ry)
+
+
+def _is_session12_m5_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if _is_session12_5_m5_mode(cfg_file, raw_yaml):
+        return False
+    if cfg_file is not None:
+        p = Path(cfg_file)
+        if p.name in {
+            "session1.yaml",
+            "session2.yaml",
+            "session3.yaml",
+            "session4.yaml",
+            "session5.yaml",
+            "session6.yaml",
+            "session7.yaml",
+            "session8.yaml",
+            "session9.yaml",
+            "session10.yaml",
+            "session11.yaml",
+        }:
+            return False
+        if "session12" in p.name.lower() or "m5" in p.name.lower():
+            return True
+        if raw_yaml is None and p.exists():
+            loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            raw_yaml = loaded if isinstance(loaded, dict) else {}
+    ry = raw_yaml or {}
+    return bool(
+        "artifacts_s12_dir" in ry
+        or "optimization_s12_m5" in ry
+        or "llm_qlora_m5" in ry
+    )
+
+
 def _is_session11_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if _is_session12_5_m5_mode(cfg_file, raw_yaml) or _is_session12_m5_mode(cfg_file, raw_yaml):
+        return False
     if cfg_file is not None:
         p = Path(cfg_file)
         if p.name in {
@@ -1342,6 +1388,270 @@ def _run_session11_mode(
     return 0
 
 
+def _run_session12_m5_report_generation(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    skip_docs: bool = False,
+    compile_pdf: bool = True,
+) -> dict[str, Any]:
+    from scripts.generate_session12_m5_audit_xlsx import generate_session12_m5_audit_workbook
+    from scripts.generate_session12_m5_figures import generate_all_session12_m5_figures
+    from src.optimization.caruana_ensemble import load_session12_m5_settings
+
+    s12_settings = load_session12_m5_settings(cfg, config_path=config_path)
+    s12_dir = Path(s12_settings["artifacts_s12_dir"])
+    ens_path = s12_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session12_m5_llm_qlora"}
+    if ens_path.exists():
+        summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    with resource_monitor("generate_session12_m5_figures", logger=logger):
+        fig_paths = generate_all_session12_m5_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Method-5 / Session 12 figures.", len(fig_paths))
+
+    with resource_monitor("generate_session12_m5_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session12_m5_audit_workbook(
+            cfg=cfg, config_path=config_path, recalculate=True
+        )
+        logger.info(
+            "Generated %s (formulas=%s, errors=%s, none=%s)",
+            xlsx_path,
+            xlsx_info.get("formula_count"),
+            xlsx_info.get("error_count"),
+            xlsx_info.get("none_cached_count"),
+        )
+
+    pdf_info: dict[str, Any] = {}
+    if compile_pdf:
+        report_md = cfg.project_root / "reports" / "REPORT.md"
+        if report_md.exists():
+            with resource_monitor("build_report_pdf", logger=logger):
+                pdf_info = build_report_pdf(
+                    md_path=report_md, pdf_path=cfg.project_root / "reports" / "REPORT.pdf"
+                )
+                logger.info(
+                    "Built REPORT.pdf (%s pages, %s chars)",
+                    pdf_info.get("num_pages"),
+                    pdf_info.get("total_chars"),
+                )
+        else:
+            logger.warning("Skipping REPORT.pdf build because %s does not exist.", report_md)
+
+    if not skip_docs:
+        sync_profile = profile if isinstance(profile, RuntimeProfile) else detect_hardware_profile()
+        sync_all_docs(cfg=cfg, summary=summary_payload, profile=sync_profile)
+
+    return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
+
+
+def _run_session12_m5_mode(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    mode: str,
+    logger: logging.Logger,
+    skip_docs: bool,
+    config_path: str | Path,
+    force_rebuild: bool = False,
+) -> int:
+    from src.optimization.caruana_ensemble import (
+        load_session12_m5_settings,
+        run_session12_m5_caruana_pipeline,
+    )
+
+    s12_settings = load_session12_m5_settings(cfg, config_path=config_path)
+    s12_dir = Path(s12_settings["artifacts_s12_dir"])
+
+    if mode == "evaluate":
+        with resource_monitor("session12_m5_caruana_evaluate_only", logger=logger):
+            summary = run_session12_m5_caruana_pipeline(
+                cfg=cfg, profile=profile, config_path=config_path, eval_only=True
+            )
+        print(
+            f"Method-5 / Session 12 Evaluate complete | "
+            f"calibration_source={summary['calibration_source']} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+            f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        return 0
+
+    if mode == "report":
+        eval_only_flag = (s12_dir / "optimization_log.json").exists()
+        with resource_monitor("session12_m5_caruana_pipeline", logger=logger):
+            summary = run_session12_m5_caruana_pipeline(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                eval_only=eval_only_flag,
+            )
+        print(
+            f"Method-5 / Session 12 Report pipeline complete | "
+            f"calibration_source={summary['calibration_source']} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        _run_session12_m5_report_generation(
+            cfg=cfg,
+            profile=profile,
+            logger=logger,
+            config_path=config_path,
+            skip_docs=skip_docs,
+            compile_pdf=True,
+        )
+        return 0
+
+    # --mode train / full
+    _ensure_session1_cache(cfg, profile, logger, force_rebuild=force_rebuild)
+    if profile.use_gpu:
+        from src.models.llm_qlora_ranker import train_or_load_session12_all_llms
+
+        with resource_monitor("session12_m5_wp2_llm_qlora", logger=logger):
+            train_or_load_session12_all_llms(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                force_retrain=bool(force_rebuild),
+            )
+    else:
+        logger.info("CPU/Laptop profile: using cached M5 LLM .npz/.json artifacts without loading LLM weights.")
+
+    with resource_monitor("session12_m5_wp3_caruana_train", logger=logger):
+        summary = run_session12_m5_caruana_pipeline(
+            cfg=cfg, profile=profile, config_path=config_path, eval_only=False
+        )
+    print(
+        f"Method-5 / Session 12 {mode.capitalize()} complete | "
+        f"calibration_source={summary['calibration_source']} | "
+        f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+        f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+        f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+        f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+        f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+        f"alpha*={summary['selected_alpha']:.2f} | "
+        f"gate_passed={summary['gate_passed']}"
+    )
+    _run_session12_m5_report_generation(
+        cfg=cfg,
+        profile=profile,
+        logger=logger,
+        config_path=config_path,
+        skip_docs=skip_docs,
+        compile_pdf=(mode == "full"),
+    )
+    return 0
+
+
+def _run_session12_5_m5_mode(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    mode: str,
+    logger: logging.Logger,
+    skip_docs: bool,
+    config_path: str | Path,
+) -> int:
+    from src.optimization.caruana_ensemble import (
+        load_session12_5_m5_settings,
+        run_session12_5_m5_caruana_pipeline,
+    )
+
+    s12_5 = load_session12_5_m5_settings(cfg, config_path=config_path)
+    s12_5_dir = Path(s12_5["artifacts_s12_5_dir"])
+
+    if mode == "evaluate":
+        with resource_monitor("session12_5_m5_caruana_evaluate_only", logger=logger):
+            summary = run_session12_5_m5_caruana_pipeline(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                eval_only=True,
+            )
+        print(
+            f"Method-5 / Session 12.5 Evaluate complete | "
+            f"calibration_source={summary['calibration_source']} | "
+            f"calibration_mode={summary.get('calibration_mode')} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"q_gap_100={summary.get('exp_actual_q_gap_at_100pct', 0.0):.5f} | "
+            f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+            f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        return 0
+
+    if mode == "report":
+        eval_only_flag = (s12_5_dir / "optimization_log.json").exists()
+        with resource_monitor("session12_5_m5_caruana_pipeline", logger=logger):
+            summary = run_session12_5_m5_caruana_pipeline(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                eval_only=eval_only_flag,
+            )
+        print(
+            f"Method-5 / Session 12.5 Report pipeline complete | "
+            f"calibration_mode={summary.get('calibration_mode')} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"q_gap_100={summary.get('exp_actual_q_gap_at_100pct', 0.0):.5f} | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        s12_base_cfg = cfg.project_root / "configs" / "session12_m5.yaml"
+        _run_session12_m5_report_generation(
+            cfg=load_config(s12_base_cfg) if s12_base_cfg.exists() else cfg,
+            profile=profile,
+            logger=logger,
+            config_path=s12_base_cfg if s12_base_cfg.exists() else config_path,
+            skip_docs=skip_docs,
+            compile_pdf=True,
+        )
+        return 0
+
+    # --mode train / full (CPU-only from cached S12 LLM artifacts, 0 GPU retraining)
+    with resource_monitor("session12_5_m5_caruana_train", logger=logger):
+        summary = run_session12_5_m5_caruana_pipeline(
+            cfg=cfg, profile=profile, config_path=config_path, eval_only=False
+        )
+    print(
+        f"Method-5 / Session 12.5 {mode.capitalize()} complete | "
+        f"calibration_mode={summary.get('calibration_mode')} | "
+        f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+        f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+        f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+        f"q_gap_100={summary.get('exp_actual_q_gap_at_100pct', 0.0):.5f} | "
+        f"alpha*={summary['selected_alpha']:.2f} | "
+        f"gate_passed={summary['gate_passed']}"
+    )
+    s12_base_cfg = cfg.project_root / "configs" / "session12_m5.yaml"
+    _run_session12_m5_report_generation(
+        cfg=load_config(s12_base_cfg) if s12_base_cfg.exists() else cfg,
+        profile=profile,
+        logger=logger,
+        config_path=s12_base_cfg if s12_base_cfg.exists() else config_path,
+        skip_docs=skip_docs,
+        compile_pdf=(mode == "full"),
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="CO3029 Paper Ranking End-to-End Pipeline.")
     parser.add_argument(
@@ -1377,6 +1687,29 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.mode == "session1":
         return _run_session1_mode(cfg=cfg, profile=profile, logger=logger, skip_docs=args.skip_docs)
+
+    if _is_session12_5_m5_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session12_5_m5.yaml"
+        return _run_session12_5_m5_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+        )
+
+    if _is_session12_m5_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session12_m5.yaml"
+        return _run_session12_m5_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+            force_rebuild=args.force_rebuild,
+        )
 
     if _is_session11_mode(cfg_file, raw_yaml):
         cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session11.yaml"

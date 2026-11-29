@@ -480,12 +480,12 @@ def test_session11_offline_laptop_parity_matches_live_submissions(
     def _sha256(p: Path) -> str:
         return hashlib.sha256(p.read_bytes()).hexdigest()
 
-    live_prim = Path(s11["primary_sub_path"])
-    live_hedge = Path(s11["hedge_sub_path"])
+    arch_prim = cfg.submissions_dir / "archive" / "session11_primary_066420.csv"
+    arch_hedge = cfg.submissions_dir / "archive" / "session11_hedge_066183.csv"
     tmp_prim = tmp_path / "submission.csv"
     tmp_hedge = tmp_path / "submission_hedge.csv"
 
-    assert live_prim.exists() and live_hedge.exists()
+    assert arch_prim.exists() and arch_hedge.exists()
     assert tmp_prim.exists() and tmp_hedge.exists()
-    assert _sha256(tmp_prim) == _sha256(live_prim)
-    assert _sha256(tmp_hedge) == _sha256(live_hedge)
+    assert _sha256(tmp_prim) == _sha256(arch_prim)
+    assert _sha256(tmp_hedge) == _sha256(arch_hedge)
