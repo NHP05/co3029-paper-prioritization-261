@@ -83,7 +83,35 @@ def _resolve_config(
     return cfg, cfg_file, raw_yaml
 
 
+def _is_session11_5_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if cfg_file is not None:
+        p = Path(cfg_file)
+        if p.name in {
+            "session1.yaml",
+            "session2.yaml",
+            "session3.yaml",
+            "session4.yaml",
+            "session5.yaml",
+            "session6.yaml",
+            "session7.yaml",
+            "session8.yaml",
+            "session9.yaml",
+            "session10.yaml",
+            "session11.yaml",
+        }:
+            return False
+        if "session11_5" in p.name.lower():
+            return True
+        if raw_yaml is None and p.exists():
+            loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            raw_yaml = loaded if isinstance(loaded, dict) else {}
+    ry = raw_yaml or {}
+    return bool("artifacts_s11_5_dir" in ry or "optimization_s11_5" in ry)
+
+
 def _is_session11_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if _is_session11_5_mode(cfg_file, raw_yaml):
+        return False
     if cfg_file is not None:
         p = Path(cfg_file)
         if p.name in {
@@ -1173,22 +1201,36 @@ def _run_session11_report_generation(
     skip_docs: bool = False,
     compile_pdf: bool = True,
 ) -> dict[str, Any]:
-    from src.optimization.caruana_ensemble import load_session11_settings
+    from src.optimization.caruana_ensemble import load_session11_5_settings, load_session11_settings
 
-    s11_settings = load_session11_settings(cfg, config_path=config_path)
+    is_s11_5 = _is_session11_5_mode(config_path)
+    s11_cfg_cand = cfg.project_root / "configs" / "session11.yaml"
+    fig_xlsx_cfg_path: str | Path = s11_cfg_cand if (is_s11_5 and s11_cfg_cand.exists()) else config_path
+    s11_settings = load_session11_settings(cfg, config_path=fig_xlsx_cfg_path)
     s11_dir = Path(s11_settings["artifacts_s11_dir"])
     ens_path = s11_dir / "ensemble_summary.json"
-    summary_payload: dict[str, Any] = {"session": "session11_cross_encoder_and_venue_meta"}
+    summary_payload: dict[str, Any] = {
+        "session": (
+            "session11_5_vector_cal_theorem2"
+            if is_s11_5
+            else "session11_cross_encoder_and_venue_meta"
+        )
+    }
     if ens_path.exists():
         summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+    if is_s11_5:
+        s11_5_settings = load_session11_5_settings(cfg, config_path=config_path)
+        s11_5_ens = Path(s11_5_settings["artifacts_s11_5_dir"]) / "ensemble_summary.json"
+        if s11_5_ens.exists():
+            summary_payload["session_11_5"] = json.loads(s11_5_ens.read_text(encoding="utf-8"))
 
     with resource_monitor("generate_session11_figures", logger=logger):
-        fig_paths = generate_all_session11_figures(cfg=cfg, config_path=config_path)
+        fig_paths = generate_all_session11_figures(cfg=cfg, config_path=fig_xlsx_cfg_path)
         logger.info("Generated %d Session 11 figures.", len(fig_paths))
 
     with resource_monitor("generate_session11_audit_xlsx", logger=logger):
         xlsx_path, xlsx_info = generate_session11_audit_workbook(
-            cfg=cfg, config_path=config_path, recalculate=True
+            cfg=cfg, config_path=fig_xlsx_cfg_path, recalculate=True
         )
         logger.info(
             "Generated %s (formulas=%s, errors=%s, none=%s)",
@@ -1342,6 +1384,75 @@ def _run_session11_mode(
     return 0
 
 
+def _run_session11_5_mode(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    mode: str,
+    logger: logging.Logger,
+    skip_docs: bool,
+    config_path: str | Path,
+) -> int:
+    from src.optimization.caruana_ensemble import (
+        load_session11_5_settings,
+        run_session11_5_caruana_pipeline,
+    )
+
+    s11_5_settings = load_session11_5_settings(cfg, config_path=config_path)
+    s11_5_dir = Path(s11_5_settings["artifacts_s11_5_dir"])
+
+    if mode == "evaluate":
+        with resource_monitor("session11_5_caruana_evaluate_only", logger=logger):
+            summary = run_session11_5_caruana_pipeline(
+                cfg=cfg, profile=profile, config_path=config_path, eval_only=True
+            )
+        print(
+            f"Session 11.5 Evaluate complete | "
+            f"calibration_mode={summary.get('calibration_mode')} | "
+            f"theorem2={summary.get('use_theorem2_selection')} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+            f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        return 0
+
+    eval_only_flag = mode == "report" and (s11_5_dir / "optimization_log.json").exists()
+    with resource_monitor("session11_5_caruana_pipeline", logger=logger):
+        summary = run_session11_5_caruana_pipeline(
+            cfg=cfg,
+            profile=profile,
+            config_path=config_path,
+            eval_only=eval_only_flag,
+        )
+    print(
+        f"Session 11.5 {mode.capitalize()} complete | "
+        f"calibration_mode={summary.get('calibration_mode')} | "
+        f"theorem2={summary.get('use_theorem2_selection')} | "
+        f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+        f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+        f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+        f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+        f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+        f"alpha*={summary['selected_alpha']:.2f} | "
+        f"gate_passed={summary['gate_passed']}"
+    )
+    if mode in ("full", "report"):
+        _run_session11_report_generation(
+            cfg=cfg,
+            profile=profile,
+            logger=logger,
+            config_path=config_path,
+            skip_docs=skip_docs,
+            compile_pdf=True,
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="CO3029 Paper Ranking End-to-End Pipeline.")
     parser.add_argument(
@@ -1377,6 +1488,17 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.mode == "session1":
         return _run_session1_mode(cfg=cfg, profile=profile, logger=logger, skip_docs=args.skip_docs)
+
+    if _is_session11_5_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session11_5.yaml"
+        return _run_session11_5_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+        )
 
     if _is_session11_mode(cfg_file, raw_yaml):
         cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session11.yaml"

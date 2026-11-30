@@ -4,7 +4,7 @@ Managed with `uv` (`pyproject.toml` + `uv.lock`).
 
 <!-- AUTO:REQUIREMENTS:START -->
 - **Python**: `3.12.15` (constraint: `>=3.12,<3.13`)
-- **CUDA / Torch Index**: `https://download.pytorch.org/whl/cu128` (`use_gpu=True`, `device=cuda`)
+- **CUDA / Torch Index**: `https://download.pytorch.org/whl/cu128` (`use_gpu=False`, `device=cpu`)
 
 | Package | Pinned Version |
 |---|---|

@@ -501,6 +501,45 @@ Phiên bản **Session 11** đẩy tối đa trần **Direction B Pure Non-LLM**
 
 ---
 
+## 7D. Session 11.5: Hiệu chuẩn Vector 5 Lớp & Tách biệt Chọn lọc Theorem-2 trên `Method-4` (`0` GPU)
+
+Session 11.5 là bản nâng cấp phẫu thuật **chỉ dùng CPU** trên đúng kho 22 mô hình phi-LLM `Method-4` đã cache (`artifacts/session{4..11}/`, **0 giờ GPU**, **0 LLM**, `delta_oof=0.0`, `decoupled=False`), nhằm xử lý triệt để hai vấn đề hậu xử lý được phát hiện sau Session 11:
+1. **Tách biệt `use_theorem2_selection` khỏi `decoupled` (`src/optimization/postprocess.py`):** cho phép kênh `prob_derived` tinh khiết dùng tối ưu Theorem-2 + Coordinate Ascent (Primary) hoặc Pure $\mu$-prefix (Hedge) mà **vẫn bỏ qua hoàn toàn mọi mảng override**, khởi tạo từ đỉnh $\gamma=0.0$ để bảo toàn cận dưới toán học so với $\mu$-prefix.
+2. **Hiệu chuẩn Vector 5 lớp Nested Out-of-Fold (`fit_vector_calibration`):** tối ưu đồng thời `(log T, b)` với ràng buộc tổng bằng không ($\sum_{k=1}^5 b_k = 0$) và chọn $L_2 \in \{0.001, 0.005, 0.02\}$ bằng inner 5-fold CV bên trong `meta_tr` (không rò rỉ dữ liệu). Trên nhánh thắng cuộc `anti_dc_v6_pure_s10_plus_3seed | hybrid_caruana_l2_logit_50_50`, vector bias học được là `b = [-0.0599, -0.0206, +0.0157, +0.0613, +0.0035]` (`bias_l2 = 0.02`).
+
+### 7D.1 Thí nghiệm Nhân tố `2 × 2` (`48` ô = `3 pools × 4 strategies × 4 arms`)
+
+| Nhánh `2×2` (`Calibration × Selection`) | Mean L1 298 (12 ô) | Mean P10 (12 ô) | Mean Cal LL (12 ô) | Mean L2 298 (12 ô) | Mean `|Expected_Q - Q|` @100% | Ô thắng cuộc L1 / CalLL / `Q`-gap |
+|---|---:|---:|---:|---:|---:|---|
+| `scalar_temp × legacy_mu_prefix` | `0.62986` | `0.60475` | `1.13097` | `0.62656` | `0.00661` | `0.63023` / `1.12735` / `0.00900` |
+| `scalar_temp × theorem2_prob_derived` | `0.62955` | `0.60463` | `1.13097` | `0.62589` | `0.00661` | `0.62984` / `1.12735` / `0.00900` |
+| `vector_temp_bias × legacy_mu_prefix` | `0.62998` | `0.60502` | `1.13040` | `0.62660` | **`0.00255`** (`-61.5%`) | `0.62999` / `1.12667` / `0.00344` |
+| **`vector_temp_bias × theorem2_prob_derived`** | `0.62974` | `0.60482` | **`1.13040`** | `0.62629` | **`0.00255`** (`-61.5%`) | **`0.62994`** / **`1.12667`** / **`0.00344`** |
+
+### 7D.2 Kiểm toán `Expected Q vs Actual Q` (Định lý 3, `target_kept_frac = 1.00`)
+
+- **S11 Primary (`tri_meta_calibrated_blend`, scalar T):** `Q = 0.37536`, `expected_Q = 0.36695` $\rightarrow$ **`|gap| = 0.00841`**.
+- **S11.5 Winning Cell (`scalar_temp` baseline):** `Q = 0.37532`, `expected_Q = 0.36632` $\rightarrow$ **`|gap| = 0.00900`**.
+- **S11.5 Primary (`vector_temp_bias` + Theorem-2):** `Q = 0.37532`, `expected_Q = 0.37189` $\rightarrow$ **`|gap| = 0.00344`** (**giảm `-61.8%` sai số kỳ vọng** so với hiệu chuẩn vô hướng và **`-59.2%`** so với S11 Primary!).
+
+### 7D.3 So sánh Chính thức `S10 Hedge` vs `S11 Primary` vs `S11.5 Primary` & `S11.5 Hedge`
+
+| Phiên bản | Pool & Chiến lược | `κ` / Rule | L1 Mean 298 | L1 P10 | L1 AUC | Cal LL | L2 Mean 298 | Test Kept % | Trạng thái |
+|---|---|---|---:|---:|---:|---:|---:|---:|---|
+| **S10 Hedge** (`066528`) | `anti_dc_v5_plus_v2_anchors \| l2_logit` | `κ=1.08` / `mu` | `0.62928` | `0.60397` | `0.8291` | `1.12960` | `0.62470` | `55.87%` (`333`) | Archived `0.66528` LB |
+| **S11 Primary** (`066420`) | `anti_dc_v6_elite_tight \| tri_meta` | `κ=1.04` / `mu` | `0.62970` | `0.60471` | `0.83037` | `1.12799` | **`0.62692`** | `58.22%` (`347`) | Archived `0.66420` LB |
+| **S11.5 Primary** (**Live**) | `anti_dc_v6_pure_s10_plus_3seed \| hybrid_50_50` | `κ=1.04` / `Thm2+Vec` | **`0.62992`** | `0.60463` | **`0.83054`** | **`1.12667`** | `0.62569` | **`57.55%`** (`343`) | **Gate 11.5 PASS (`0665+` target)** |
+| **S11.5 Hedge** (**Live**) | `anti_dc_v6_pure_s10_plus_3seed \| l2_logit` | `κ=1.08` / `mu+Vec` | `0.62967` | **`0.60488`** | `0.82927` | `1.13003` | `0.62516` | **`56.04%`** (`334`, `-1.51pp`) | **Backup `prob_derived` PASS** |
+
+### 7D.4 Hạng 7 Bài CAV DNN Verification (`cav_dnn_max_rank = 63 <= 65`)
+
+| Test ID | `1747` | `1925` | `1627` | `1837` | `1710` | `1648` | `751` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **S11.5 Primary Rank (Prio)** | `#30` (`8.368`) | `#54` (`7.276`) | `#15` (`8.893`) | `#24` (`8.489`) | `#17` (`8.740`) | `#12` (`9.162`) | **`#63`** (`6.522`) |
+| **S11.5 Hedge Rank (Prio)** | `#24` (`8.607`) | `#54` (`7.319`) | `#18` (`8.796`) | `#16` (`8.913`) | `#17` (`8.902`) | `#12` (`9.111`) | **`#62`** (`6.635`) |
+
+---
+
 ## 8. Khả năng Tái lập Hai Phần cứng & Phụ lục Kiểm toán Tệp Kết quả
 
 - **Tái lập Xác định Hai Phần cứng (`PC CUDA` & `Laptop CPU Offline`):**
@@ -509,9 +548,9 @@ Phiên bản **Session 11** đẩy tối đa trần **Direction B Pure Non-LLM**
 
 | Thành phần | Đường dẫn Tương đối | Trạng thái / Kiểm chứng |
 |---|---|---|
-| **Submission Chính (S11 Primary)** | `submissions/submission.csv` | `596` dòng, `347` kept (`58.22%`), `lpnmr=94.59%`, `lics=41.71%`, `non_paper_header=0/16`, SHA-256 `118501db598ff881...` |
-| **Submission Dự phòng (S11 Hedge)** | `submissions/submission_hedge.csv` | `596` dòng, `339` kept (`56.88%`, `-1.34pp`), `lpnmr=94.59%`, `non_paper_header=0/16`, SHA-256 `9bc19054724ee145...` |
-| **Lưu trữ Bất biến S2, S4, S6, S8, S9 & S10** | `submissions/archive/session{2,4,6,8,9,10}_*.csv` | Nguyên vẹn, bất biến (`0.63234..0.66528`, gồm `session10_primary_066370.csv` & `session10_hedge_066528.csv`) |
-| **Bảng Audit Excel S11 (5 Tabs)** | `reports/tables/session11_cross_encoder_and_venue_meta_audit.xlsx` | Font Arial, `589` công thức Excel-2007, LibreOffice recalc `0` lỗi / `0` `None` |
+| **Submission Chính (S11.5 Live Primary)** | `submissions/submission.csv` | `596` dòng, `343` kept (`57.55%`), `lpnmr=94.59%`, `lics=41.18%`, `non_paper_header=0/16`, SHA-256 `bd7fc8ecfe8a83c2...` |
+| **Submission Dự phòng (S11.5 Live Hedge)** | `submissions/submission_hedge.csv` | `596` dòng, `334` kept (`56.04%`, `-1.51pp`), `lpnmr=94.59%`, `non_paper_header=0/16`, SHA-256 `c3ea624f4f405507...` |
+| **Lưu trữ Bất biến S2, S4, S6, S8, S9, S10 & S11** | `submissions/archive/session{2,4,6,8,9,10,11}_*.csv` | Nguyên vẹn, bất biến (`0.63234..0.66528`, gồm `session10_hedge_066528.csv`, `session11_primary_066420.csv`, `session11_hedge_066183.csv`) |
+| **Bảng Audit Excel S11 + Phụ lục S11.5 (5 Tabs)** | `reports/tables/session11_cross_encoder_and_venue_meta_audit.xlsx` | Font Arial, công thức Excel-2007 (gồm bảng 2×2 S11.5), LibreOffice recalc `0` lỗi / `0` `None` |
 | **2 Biểu đồ 300 DPI S11** | `reports/figures/fig{1,2}_session11_*.png` | Đã nhúng đầy đủ trong `reports/REPORT.md` và `reports/REPORT.pdf` |
-| **Lệnh Tái lập Chính thức (S11)** | `main.py` | `--mode full\|train\|evaluate\|report --config configs/session11.yaml --profile auto\|laptop\|pc --seed 42` |
+| **Lệnh Tái lập Chính thức (S11.5)** | `main.py` | `--mode full\|train\|evaluate\|report --config configs/session11_5.yaml --profile auto\|laptop\|pc --seed 42` |

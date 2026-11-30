@@ -409,6 +409,43 @@ def _build_executive_summary_tab(wb: openpyxl.Workbook, cfg: ProjectConfig, s11:
             _style_data_cell(ws.cell(r, c_i), idx, fmt, align="center" if c_i == 5 else ("left" if c_i in (1, 3) and f_bnd is None else "right"), highlight=(idx <= 4))
 
     _apply_status_cf(ws, f"E{r_g}:E{r_g + len(gate_rows) - 1}")
+
+    s11_5_dir = cfg.project_root / "artifacts" / "session11_5"
+    s11_5_es_path = s11_5_dir / "ensemble_summary.json"
+    if s11_5_es_path.exists():
+        s11_5_es = _load_json(s11_5_es_path)
+        ab_2x2 = dict(s11_5_es.get("ablation_2x2", {}) or {})
+        arms = dict(ab_2x2.get("arms", {}) or {})
+        eq_100 = dict(s11_5_es.get("expected_vs_actual_q_at_100pct", {}) or {})
+        r_1d_sec = r_g + len(gate_rows) + 1
+        ws.cell(r_1d_sec, 1, "1D. Session 11.5 CPU-Only Surgical Upgrade (2x2 Ablation: Calibration Mode x Selection Rule)").font = _SECTION_FONT
+        r_1d_hdr = r_1d_sec + 1
+        _style_header_row(ws, r_1d_hdr, ["Arm / Metric (12-Cell Mean or Winning Cell)", "Observed Value", "Reference / Scalar Baseline", "Delta vs Reference", "Status"])
+        arm_sc = dict(arms.get("scalar_temp_legacy_mu", {}) or {})
+        arm_sc_t2 = dict(arms.get("scalar_temp_theorem2", {}) or {})
+        arm_v_mu = dict(arms.get("vector_temp_bias_legacy_mu", {}) or {})
+        arm_v_t2 = dict(arms.get("vector_temp_bias_theorem2", {}) or {})
+        s11_5_rows = [
+            ("12-Cell Mean L1 (vector_temp_bias + Theorem-2)", float(arm_v_t2.get("mean_l1_298", 0.0)), float(arm_sc_t2.get("mean_l1_298", 0.0)), f"=B{r_1d_hdr+1}-C{r_1d_hdr+1}", f'=IF(B{r_1d_hdr+1}>=C{r_1d_hdr+1},"PASS","FAIL")', _FMT_DEC5, _FMT_DELTA),
+            ("12-Cell Mean Cal LogLoss (vector_temp_bias)", float(arm_v_t2.get("mean_cal_logloss", 0.0)), float(arm_sc.get("mean_cal_logloss", 0.0)), f"=B{r_1d_hdr+2}-C{r_1d_hdr+2}", f'=IF(B{r_1d_hdr+2}<=C{r_1d_hdr+2},"PASS","FAIL")', _FMT_DEC5, _FMT_DELTA),
+            ("12-Cell Mean |Expected_Q - Q| @100% (vector_temp_bias)", float(arm_v_t2.get("mean_abs_q_gap_at_100", 0.0)), float(arm_sc.get("mean_abs_q_gap_at_100", 0.0)), f"=B{r_1d_hdr+3}-C{r_1d_hdr+3}", f'=IF(B{r_1d_hdr+3}<0.5*C{r_1d_hdr+3},"PASS","FAIL")', _FMT_DEC5, _FMT_DELTA),
+            ("12-Cell Mean L1 (vector_temp_bias + legacy mu)", float(arm_v_mu.get("mean_l1_298", 0.0)), float(arm_sc.get("mean_l1_298", 0.0)), f"=B{r_1d_hdr+4}-C{r_1d_hdr+4}", f'=IF(B{r_1d_hdr+4}>=C{r_1d_hdr+4},"PASS","FAIL")', _FMT_DEC5, _FMT_DELTA),
+            ("S11.5 Winning Primary L1 Mean 298", float(s11_5_es["nested_primary"]["mean_298"]), float(s11_es["nested_primary"]["mean_298"]), f"=B{r_1d_hdr+5}-C{r_1d_hdr+5}", f'=IF(B{r_1d_hdr+5}>=C{r_1d_hdr+5},"PASS","FAIL")', _FMT_DEC5, _FMT_DELTA),
+            ("S11.5 Winning Primary Cal LogLoss", float(s11_5_es["nested_primary"]["logloss_cal"]), float(s11_es["nested_primary"]["logloss_cal"]), f"=B{r_1d_hdr+6}-C{r_1d_hdr+6}", f'=IF(B{r_1d_hdr+6}<=C{r_1d_hdr+6},"PASS","FAIL")', _FMT_DEC5, _FMT_DELTA),
+            ("S11.5 Winning |Expected_Q - Q| @100%", float(eq_100.get("abs_gap", 0.0)), 0.0040, f"=B{r_1d_hdr+7}-C{r_1d_hdr+7}", f'=IF(B{r_1d_hdr+7}<C{r_1d_hdr+7},"PASS","FAIL")', _FMT_DEC5, _FMT_DELTA),
+            ("S11.5 CAV DNN Max Rank (Primary)", int(s11_5_es["benchmark_gate"]["primary_cav_dnn_max_rank"]), 65, f"=B{r_1d_hdr+8}-C{r_1d_hdr+8}", f'=IF(B{r_1d_hdr+8}<=C{r_1d_hdr+8},"PASS","FAIL")', _FMT_INT, _FMT_INT),
+        ]
+        for idx2, (fld, obs, bnd, dlt, st, f_obs, f_dlt) in enumerate(s11_5_rows):
+            rr = r_1d_hdr + 1 + idx2
+            ws.cell(rr, 1, fld)
+            ws.cell(rr, 2, obs)
+            ws.cell(rr, 3, bnd)
+            ws.cell(rr, 4, dlt)
+            ws.cell(rr, 5, st)
+            for c_i, fmt in enumerate((None, f_obs, f_obs, f_dlt, None), start=1):
+                _style_data_cell(ws.cell(rr, c_i), idx2, fmt, align="center" if c_i == 5 else ("left" if c_i == 1 else "right"), highlight=(idx2 >= 4))
+        _apply_status_cf(ws, f"E{r_1d_hdr + 1}:E{r_1d_hdr + len(s11_5_rows)}")
+
     _autofit_columns(ws)
 
 
@@ -1285,17 +1322,20 @@ def _build_cav_dnn_and_repro_tab(wb: openpyxl.Workbook, cfg: ProjectConfig, s11:
             _style_data_cell(ws.cell(rr, c_i), 0, fmt, align="left" if c_i in (2, 3) else "right", is_total=True)
 
     # 5B: Live Submissions & Archive SHA-256 Checksums
+    has_s11_5 = (cfg.project_root / "artifacts" / "session11_5" / "ensemble_summary.json").exists()
     r_5b_sec = r_end + 5
-    ws.cell(r_5b_sec, 1, "5B. Live Session 11 Submissions & Immutable submissions/archive/* SHA-256 Integrity").font = _SECTION_FONT
+    ws.cell(r_5b_sec, 1, "5B. Live Session 11.5 Submissions & Immutable submissions/archive/* SHA-256 Integrity" if has_s11_5 else "5B. Live Session 11 Submissions & Immutable submissions/archive/* SHA-256 Integrity").font = _SECTION_FONT
     r_5b_hdr = r_5b_sec + 1
     _style_header_row(
         ws,
         r_5b_hdr,
         ["Role", "Relative Path", "Rows", "Kept (>0)", "Kept %", "File Bytes", "SHA-256 Checksum", "Integrity Status"],
     )
+    live_p_lbl = "LIVE_S11_5_PRIMARY" if has_s11_5 else "LIVE_S11_PRIMARY"
+    live_h_lbl = "LIVE_S11_5_HEDGE" if has_s11_5 else "LIVE_S11_HEDGE"
     sub_files: list[tuple[str, Path]] = [
-        ("LIVE_S11_PRIMARY", _resolve_path(cfg, raw, "primary_sub_path", "submissions/submission.csv")),
-        ("LIVE_S11_HEDGE", _resolve_path(cfg, raw, "hedge_sub_path", "submissions/submission_hedge.csv")),
+        (live_p_lbl, _resolve_path(cfg, raw, "primary_sub_path", "submissions/submission.csv")),
+        (live_h_lbl, _resolve_path(cfg, raw, "hedge_sub_path", "submissions/submission_hedge.csv")),
     ]
     arch_dir = cfg.submissions_dir / "archive"
     if arch_dir.exists():
@@ -1347,9 +1387,9 @@ def _build_cav_dnn_and_repro_tab(wb: openpyxl.Workbook, cfg: ProjectConfig, s11:
     ws.cell(r_5c_sec, 1, "5C. Reproducibility CLI Commands (PC GPU & Offline Laptop CPU)").font = _SECTION_FONT
     cmds = [
         ("Full Pipeline (PC CUDA)", "uv run python main.py --mode full --config configs/session11.yaml --profile auto --seed 42"),
-        ("Offline Evaluate (Laptop CPU)", "$env:HF_HUB_OFFLINE='1'; uv run python main.py --mode evaluate --config configs/session11.yaml --profile laptop --seed 42"),
-        ("Regenerate Report & Audit", "uv run python main.py --mode report --config configs/session11.yaml --profile auto --seed 42"),
-        ("Run Session 11 + E2E Tests", "uv run pytest tests/test_session11_cross_encoder_and_venue_meta.py tests/test_session10_direction_b_ceiling.py tests/test_e2e_submission.py -v"),
+        ("Offline Evaluate (S11.5 Laptop CPU)", "$env:HF_HUB_OFFLINE='1'; uv run python main.py --mode evaluate --config configs/session11_5.yaml --profile laptop --seed 42"),
+        ("Regenerate Report & Audit (S11.5)", "uv run python main.py --mode report --config configs/session11_5.yaml --profile laptop --seed 42"),
+        ("Run Session 11 + 11.5 + E2E Tests", "uv run pytest tests/test_session11_5_postprocess_vector_cal.py tests/test_session11_cross_encoder_and_venue_meta.py tests/test_e2e_submission.py -v"),
     ]
     for idx, (lbl, cmd) in enumerate(cmds):
         rr = r_5c_sec + 1 + idx

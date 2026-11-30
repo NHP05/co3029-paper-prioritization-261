@@ -2061,6 +2061,75 @@ def _format_session11_section(s11_summary: dict[str, Any] | None, cfg: ProjectCo
     return lines
 
 
+def _format_session11_5_section(cfg: ProjectConfig) -> list[str]:
+    import hashlib
+
+    root = cfg.project_root
+    s11_5_dir = root / "artifacts" / "session11_5"
+    ens_path = s11_5_dir / "ensemble_summary.json"
+    if not ens_path.exists():
+        return []
+
+    es = json.loads(ens_path.read_text(encoding="utf-8"))
+    np_p = dict(es.get("nested_primary", {}) or {})
+    np_h = dict(es.get("nested_hedge", {}) or {})
+    l2_p = dict(es.get("layer2_ensemble", {}) or {})
+    l2_h = dict(es.get("layer2_hedge", {}) or {})
+    fp = dict(es.get("forensic_primary", {}) or {})
+    fh = dict(es.get("forensic_hedge", {}) or {})
+    eq = dict(es.get("expected_vs_actual_q_at_100pct", {}) or {})
+    arms = dict((es.get("ablation_2x2", {}) or {}).get("arms", {}) or {})
+
+    prim_sub = cfg.submissions_dir / "submission.csv"
+    hedge_sub = cfg.submissions_dir / "submission_hedge.csv"
+    prim_sha = hashlib.sha256(prim_sub.read_bytes()).hexdigest()[:16] if prim_sub.exists() else "missing"
+    hedge_sha = hashlib.sha256(hedge_sub.read_bytes()).hexdigest()[:16] if hedge_sub.exists() else "missing"
+
+    lines: list[str] = [
+        "### Session 11.5: CPU-Only Surgical Upgrade (`vector_temp_bias` + Decoupled `prob_derived` Theorem-2 on `Method-4`)",
+        "",
+        f"- **Winning Primary**: `{es.get('winning_pool_mode')}` | `{es.get('winning_strategy')}` (`kappa={es.get('q_weight_kappa')}`, `use_theorem2_selection={es.get('use_theorem2_selection')}`, `Gate 11.5={es.get('gate_passed')}`)",
+        f"- **Vector Calibration**: `calibration_mode={es.get('calibration_mode')}`, `bias_l2={es.get('bias_l2')}`, `class_bias={[round(float(x), 4) for x in es.get('class_bias', [])]}`, `delta_oof={es.get('delta_oof')}`, `decoupled={es.get('decoupled')}`",
+        f"- **Theorem-3 `Expected_Q vs Actual_Q` (@100% kept)**: `Q={_fmt_float(eq.get('Q'), 5)}`, `expected_Q={_fmt_float(eq.get('expected_Q'), 5)}`, `|gap|={_fmt_float(eq.get('abs_gap'), 5)}` (vs `0.00841` S11 scalar)",
+        "",
+        "| Variant | L1 Mean 298 | L1 P10 | L1 AUC | Cal LL | L2 Mean 298 | Test Kept % | Live SHA-256 prefix |",
+        "|---|---:|---:|---:|---:|---:|---:|---|",
+        f"| **S11.5 Primary** | `{_fmt_float(np_p.get('mean_298'), 5)}` | `{_fmt_float(np_p.get('p10_298'), 5)}` | `{_fmt_float(np_p.get('binary_auc'), 5)}` | `{_fmt_float(np_p.get('logloss_cal'), 5)}` | `{_fmt_float(l2_p.get('mean_298'), 5)}` | `{_fmt_float(fp.get('test_kept_pct'), 2)}%` (`{fp.get('test_kept_count')}/596`) | `sha256:{prim_sha}` |",
+        f"| **S11.5 Hedge** | `{_fmt_float(np_h.get('mean_298'), 5)}` | `{_fmt_float(np_h.get('p10_298'), 5)}` | `{_fmt_float(np_h.get('binary_auc'), 5)}` | `{_fmt_float(np_h.get('logloss_cal'), 5)}` | `{_fmt_float(l2_h.get('mean_298'), 5)}` | `{_fmt_float(fh.get('test_kept_pct'), 2)}%` (`{fh.get('test_kept_count')}/596`) | `sha256:{hedge_sha}` |",
+        "",
+    ]
+    if arms:
+        lines.extend(
+            [
+                "| 2x2 Ablation Arm (Mean across 12 pool x strategy cells) | Mean L1 298 | Mean P10 | Mean Cal LL | Mean L2 298 | Mean `|Exp_Q - Q|` @100% |",
+                "|---|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for ak in (
+            "scalar_temp_legacy_mu",
+            "scalar_temp_theorem2",
+            "vector_temp_bias_legacy_mu",
+            "vector_temp_bias_theorem2",
+        ):
+            ad = arms.get(ak)
+            if isinstance(ad, dict):
+                lines.append(
+                    f"| `{ak}` | `{_fmt_float(ad.get('mean_l1_298'), 5)}` | `{_fmt_float(ad.get('mean_p10_298'), 5)}` | "
+                    f"`{_fmt_float(ad.get('mean_cal_logloss'), 5)}` | `{_fmt_float(ad.get('mean_l2_298'), 5)}` | `{_fmt_float(ad.get('mean_abs_q_gap_at_100'), 5)}` |"
+                )
+        lines.append("")
+    lines.extend(
+        [
+            "```powershell",
+            "$env:HF_HUB_OFFLINE='1'; uv run python main.py --mode evaluate --config configs/session11_5.yaml --profile laptop --seed 42",
+            "uv run python main.py --mode report --config configs/session11_5.yaml --profile laptop --seed 42",
+            "```",
+            "",
+        ]
+    )
+    return lines
+
+
 def _format_artifacts_and_readiness(
     cfg: ProjectConfig, summary: dict[str, Any]
 ) -> list[str]:
@@ -2090,6 +2159,7 @@ def _format_artifacts_and_readiness(
 
     wall_s = res.get("total_wall_seconds") if isinstance(res, dict) else None
     peak_mb = res.get("peak_rss_mb") if isinstance(res, dict) else None
+    s11_5_ready = (cfg.project_root / "artifacts" / "session11_5" / "ensemble_summary.json").exists()
     s11_ready = (cfg.project_root / "artifacts" / "session11" / "ensemble_summary.json").exists()
     s10_ready = (cfg.project_root / "artifacts" / "session10" / "ensemble_summary.json").exists()
     s9_ready = (cfg.project_root / "artifacts" / "session9" / "ensemble_summary.json").exists()
@@ -2097,36 +2167,40 @@ def _format_artifacts_and_readiness(
     s6_ready = (cfg.project_root / "artifacts" / "session6" / "ensemble_summary.json").exists()
     s4_ready = (cfg.project_root / "artifacts" / "session4" / "ensemble_summary.json").exists()
     readiness = (
-        "Session 11 submissions & final report ready."
-        if s11_ready and (cfg.submissions_dir / "submission.csv").exists()
+        "Session 11.5 submissions & final report ready."
+        if s11_5_ready and (cfg.submissions_dir / "submission.csv").exists()
         else (
-            "Session 10 submissions & final report ready."
-            if s10_ready and (cfg.submissions_dir / "submission.csv").exists()
+            "Session 11 submissions & final report ready."
+            if s11_ready and (cfg.submissions_dir / "submission.csv").exists()
             else (
-            "Session 9 submissions & final report ready."
-            if s9_ready and (cfg.submissions_dir / "submission.csv").exists()
-            else (
-                "Session 8 submissions & final report ready."
-                if s8_ready and (cfg.submissions_dir / "submission.csv").exists()
+                "Session 10 submissions & final report ready."
+                if s10_ready and (cfg.submissions_dir / "submission.csv").exists()
                 else (
-                    "Session 6 submissions & final report ready."
-                    if s6_ready and (cfg.submissions_dir / "submission.csv").exists()
+                "Session 9 submissions & final report ready."
+                if s9_ready and (cfg.submissions_dir / "submission.csv").exists()
+                else (
+                    "Session 8 submissions & final report ready."
+                    if s8_ready and (cfg.submissions_dir / "submission.csv").exists()
                     else (
-                        "Session 4 submissions & final report ready."
-                        if s4_ready and (cfg.submissions_dir / "submission.csv").exists()
+                        "Session 6 submissions & final report ready."
+                        if s6_ready and (cfg.submissions_dir / "submission.csv").exists()
                         else (
-                            "Session 2 submissions & report ready."
-                            if (cfg.submissions_dir / "submission.csv").exists()
+                            "Session 4 submissions & final report ready."
+                            if s4_ready and (cfg.submissions_dir / "submission.csv").exists()
                             else (
-                                "Ready for Session 2 (GBDT / Neural / Stacking models consuming cached `X_*_dense.parquet` and `X_*_sparse.npz`)."
-                                if (art_dir / "X_train_dense.parquet").exists()
-                                else "Pending Session 1 pipeline execution (`uv run python main.py --mode session1`)."
+                                "Session 2 submissions & report ready."
+                                if (cfg.submissions_dir / "submission.csv").exists()
+                                else (
+                                    "Ready for Session 2 (GBDT / Neural / Stacking models consuming cached `X_*_dense.parquet` and `X_*_sparse.npz`)."
+                                    if (art_dir / "X_train_dense.parquet").exists()
+                                    else "Pending Session 1 pipeline execution (`uv run python main.py --mode session1`)."
+                                )
                             )
                         )
                     )
                 )
             )
-        )
+            )
         )
     )
     lines.extend(
@@ -2180,6 +2254,7 @@ def _format_summary_block(cfg: ProjectConfig, summary: dict[str, Any]) -> str:
     parts.extend(_format_session9_section(cfg))
     parts.extend(_format_session10_section(summary.get("ensemble") if isinstance(summary.get("ensemble"), dict) else summary, cfg))
     parts.extend(_format_session11_section(summary.get("ensemble") if isinstance(summary.get("ensemble"), dict) else summary, cfg))
+    parts.extend(_format_session11_5_section(cfg))
     parts.extend(_format_artifacts_and_readiness(cfg, summary if "resources" in summary else s1_summary))
     return "\n".join(parts).strip()
 

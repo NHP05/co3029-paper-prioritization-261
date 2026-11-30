@@ -28,6 +28,82 @@ def _apply_temperature(probs: np.ndarray, temperature: float) -> np.ndarray:
     return exp_l / np.sum(exp_l, axis=1, keepdims=True)
 
 
+def _apply_temperature_and_bias(
+    probs: np.ndarray,
+    temperature: float = 1.0,
+    class_bias: np.ndarray | Sequence[float] | None = None,
+) -> np.ndarray:
+    """Apply temperature scaling plus optional zero-sum class bias in logit space."""
+    p_clip = np.clip(np.asarray(probs, dtype=np.float64), 1e-12, 1.0)
+    if class_bias is None:
+        return _apply_temperature(p_clip, float(temperature))
+    b = np.asarray(list(class_bias), dtype=np.float64)
+    if b.shape != (5,):
+        raise ValueError(f"Expected class_bias shape (5,), got {b.shape}.")
+    b_c = b - float(np.mean(b))
+    logits = (np.log(p_clip) / float(temperature)) + b_c[None, :]
+    logits -= np.max(logits, axis=1, keepdims=True)
+    exp_l = np.exp(logits)
+    return exp_l / np.sum(exp_l, axis=1, keepdims=True)
+
+
+def fit_vector_calibration(
+    oof_probs_ge713: np.ndarray,
+    y_true_ge713: np.ndarray,
+    bias_l2: float = 0.005,
+) -> tuple[float, np.ndarray]:
+    """Fit joint temperature T and zero-sum 5-class bias b minimizing regularized NLL."""
+    probs = np.clip(np.asarray(oof_probs_ge713, dtype=np.float64), 1e-12, 1.0)
+    probs /= np.sum(probs, axis=1, keepdims=True)
+    y_idx = np.asarray(y_true_ge713, dtype=np.int64) - 1
+    if probs.ndim != 2 or probs.shape[1] != 5:
+        raise ValueError(f"Expected probs shape (N, 5), got {probs.shape}.")
+    if len(y_idx) != probs.shape[0] or len(y_idx) == 0:
+        raise ValueError("oof_probs_ge713 and y_true_ge713 must be non-empty and aligned.")
+    if np.any((y_idx < 0) | (y_idx > 4)):
+        raise ValueError("y_true_ge713 labels must be in {1, 2, 3, 4, 5}.")
+    l2_reg = float(bias_l2)
+    if l2_reg < 0.0:
+        raise ValueError(f"bias_l2 must be >= 0, got {l2_reg}.")
+
+    log_p = np.log(probs)
+    n_rows = float(len(y_idx))
+    y_onehot = np.zeros_like(probs, dtype=np.float64)
+    y_onehot[np.arange(len(y_idx)), y_idx] = 1.0
+
+    def _obj(params: np.ndarray) -> tuple[float, np.ndarray]:
+        log_t = float(params[0])
+        inv_t = float(np.exp(-log_t))
+        b = np.asarray(params[1:6], dtype=np.float64)
+        b_c = b - float(np.mean(b))
+        logits = inv_t * log_p + b_c[None, :]
+        logits -= np.max(logits, axis=1, keepdims=True)
+        exp_l = np.exp(logits)
+        p_hat = exp_l / np.sum(exp_l, axis=1, keepdims=True)
+
+        chosen = np.clip(p_hat[np.arange(len(y_idx)), y_idx], 1e-12, 1.0)
+        nll = float(-np.mean(np.log(chosen)))
+        reg = l2_reg * float(np.sum(b_c ** 2)) + 1e-4 * (log_t ** 2)
+
+        diff = p_hat - y_onehot
+        grad_inv_t = float(np.sum(diff * log_p) / n_rows)
+        grad_log_t = grad_inv_t * (-inv_t) + 2e-4 * log_t
+        grad_b = (np.sum(diff, axis=0) / n_rows) + (2.0 * l2_reg * b_c)
+        grad_b = grad_b - float(np.mean(grad_b))
+        grad = np.empty(6, dtype=np.float64)
+        grad[0] = grad_log_t
+        grad[1:6] = grad_b
+        return nll + reg, grad
+
+    x0 = np.zeros(6, dtype=np.float64)
+    bounds = [(float(np.log(0.25)), float(np.log(4.0)))] + [(-1.5, 1.5)] * 5
+    res = minimize(_obj, x0=x0, jac=True, method="L-BFGS-B", bounds=bounds)
+    t_opt = float(np.clip(np.exp(float(res.x[0])), 0.25, 4.0))
+    b_opt = np.asarray(res.x[1:6], dtype=np.float64)
+    b_opt = b_opt - float(np.mean(b_opt))
+    return t_opt, b_opt
+
+
 class OptimalPriorityPostProcessor:
     """Metric-optimal selector and ranker for the reading-priority harmonic mean.
 
@@ -46,9 +122,15 @@ class OptimalPriorityPostProcessor:
         decoupled: bool = True,
         q_weight_kappa: float = 1.0,
         gamma_scale: float = 1.0,
+        use_theorem2_selection: bool | None = None,
+        calibration_bias_l2: float = 1e-3,
     ) -> None:
         self.target_eval_n = int(target_eval_n)
         self.decoupled = bool(decoupled)
+        self.use_theorem2_selection: bool = (
+            bool(decoupled) if use_theorem2_selection is None else bool(use_theorem2_selection)
+        )
+        self.calibration_bias_l2 = float(calibration_bias_l2)
         self.q_weight_kappa = float(q_weight_kappa)
         self.gamma_scale = float(gamma_scale)
         if self.q_weight_kappa <= 0.0:
@@ -57,6 +139,8 @@ class OptimalPriorityPostProcessor:
             raise ValueError(f"gamma_scale must be > 0, got {self.gamma_scale}.")
         self.temperature_: float = 1.0
         self.temperature_probs_: float = 1.0
+        self.class_bias_: np.ndarray = np.zeros(5, dtype=np.float64)
+        self.has_vector_calibration_: bool = False
         self.platt_a_p_: float = 1.0
         self.platt_b_p_: float = 0.0
         self.affine_a_mu_: float = 1.0
@@ -110,7 +194,29 @@ class OptimalPriorityPostProcessor:
         res = minimize_scalar(_nll, bounds=(0.25, 4.0), method="bounded")
         self.temperature_ = float(res.x)
         self.temperature_probs_ = self.temperature_
+        self.class_bias_ = np.zeros(5, dtype=np.float64)
+        self.has_vector_calibration_ = False
         return self
+
+    def fit_vector_calibration(
+        self,
+        oof_probs_ge713: np.ndarray,
+        y_true_ge713: np.ndarray,
+        bias_l2: float | None = None,
+    ) -> "OptimalPriorityPostProcessor":
+        """Fit joint temperature T and zero-sum 5-class logit bias on OOF probabilities."""
+        l2 = self.calibration_bias_l2 if bias_l2 is None else float(bias_l2)
+        t_opt, b_opt = fit_vector_calibration(oof_probs_ge713, y_true_ge713, bias_l2=l2)
+        self.temperature_ = float(t_opt)
+        self.temperature_probs_ = float(t_opt)
+        self.class_bias_ = np.asarray(b_opt, dtype=np.float64)
+        self.has_vector_calibration_ = True
+        return self
+
+    def calibrate_probs(self, probs: np.ndarray) -> np.ndarray:
+        """Apply fitted temperature and optional zero-sum class bias."""
+        bias = self.class_bias_ if self.has_vector_calibration_ else None
+        return _apply_temperature_and_bias(probs, float(self.temperature_), bias)
 
     def fit_calibration(
         self,
@@ -328,7 +434,7 @@ class OptimalPriorityPostProcessor:
         if n_items == 0:
             return np.zeros(0, dtype=np.float64)
 
-        probs_cal = _apply_temperature(probs_arr, self.temperature_)
+        probs_cal = self.calibrate_probs(probs_arr)
         mu = probs_cal @ _GAINS
         p = np.clip(1.0 - probs_cal[:, 0], 0.0, 1.0)
 
@@ -363,11 +469,17 @@ class OptimalPriorityPostProcessor:
         w_all = 1.0 / np.log2(eff_ranks + 1.0)
         w_cumsum = np.cumsum(w_all)
 
-        if self.decoupled:
-            # Theorem 2: Grid search over gamma with prefix thresholds in U = mu + gamma * p
-            best_score = -1.0
-            best_sel = np.ones(m_elig, dtype=bool)
+        if self.use_theorem2_selection:
+            # Initialize from exact mu-prefix optimum (gamma = 0.0) so Theorem 2 >= mu-prefix
+            q_k0 = np.cumsum(w_all[:m_elig] * mu_s) / np.maximum(w_cumsum[:m_elig], 1e-15)
+            r_k0 = np.cumsum(p_s) / total_p
+            score_k0 = self._score_from_qr(q_k0, r_k0)
+            best_k0 = int(np.argmax(score_k0))
+            best_score = float(score_k0[best_k0])
+            best_sel = np.zeros(m_elig, dtype=bool)
+            best_sel[: best_k0 + 1] = True
 
+            # Theorem 2: Grid search over gamma with prefix thresholds in U = mu + gamma * p
             n_cutoffs = min(m_elig, 80)
             cutoff_counts = np.unique(
                 np.round(np.linspace(1, m_elig, num=n_cutoffs)).astype(np.int64)
@@ -376,13 +488,19 @@ class OptimalPriorityPostProcessor:
             for gamma in _GAMMA_GRID:
                 u_vals = mu_s + (gamma * self.gamma_scale) * p_s
                 u_order = np.argsort(-u_vals, kind="mergesort")
-                for k in cutoff_counts:
-                    sel = np.zeros(m_elig, dtype=bool)
-                    sel[u_order[:k]] = True
-                    sc = self._expected_score(sel, mu_s, p_s, w_all, w_cumsum, total_p)
-                    if sc > best_score:
-                        best_score = sc
-                        best_sel = sel
+                rank_in_u = np.empty(m_elig, dtype=np.int64)
+                rank_in_u[u_order] = np.arange(m_elig, dtype=np.int64)
+                sel_mat = rank_in_u[None, :] < cutoff_counts[:, None]
+                pos_mat = np.cumsum(sel_mat, axis=1, dtype=np.int64) - 1
+                w_mat = np.where(sel_mat, w_all[np.maximum(pos_mat, 0)], 0.0)
+                q_vec = (w_mat @ mu_s) / np.maximum(w_cumsum[cutoff_counts - 1], 1e-15)
+                r_vec = (sel_mat @ p_s) / total_p
+                sc_vec = self._score_from_qr(q_vec, r_vec)
+                top_j = int(np.argmax(sc_vec))
+                top_sc = float(sc_vec[top_j])
+                if top_sc > best_score:
+                    best_score = top_sc
+                    best_sel = sel_mat[top_j].copy()
 
             # Exact 1-flip Coordinate Ascent refinement
             best_sel = self._coordinate_ascent_refine(
@@ -679,6 +797,8 @@ def compute_cutoff_tradeoff_curve(
     eff_ranks = 1.0 + np.arange(m_elig + 1, dtype=np.float64) * scale
     w_all = 1.0 / np.log2(eff_ranks + 1.0)
     w_cumsum = np.cumsum(w_all)
+    w_exact = 1.0 / np.log2(np.arange(1, m_elig + 1, dtype=np.float64) + 1.0)
+    w_exact_cumsum = np.cumsum(w_exact)
 
     rows: list[dict[str, float | int]] = []
     for frac in kept_fracs:
@@ -723,6 +843,14 @@ def compute_cutoff_tradeoff_curve(
         score, q_val, r_val, m_kept = exact_competition_metric(
             ids_arr, y_arr, priorities, return_details=True
         )
+        m_sel = int(np.sum(best_sel))
+        exact_exp_q = (
+            float(np.dot(w_exact[:m_sel], mu_s[best_sel]) / w_exact_cumsum[m_sel - 1])
+            if m_sel > 0
+            else 0.0
+        )
+        denom_ex = exact_exp_q + best_exp_r
+        exact_exp_sc = float((2.0 * exact_exp_q * best_exp_r) / denom_ex) if denom_ex > 0.0 else 0.0
         rows.append(
             {
                 "target_kept_frac": frac_f,
@@ -731,9 +859,9 @@ def compute_cutoff_tradeoff_curve(
                 "Q": float(q_val),
                 "R": float(r_val),
                 "Score": float(score),
-                "expected_Q": float(best_exp_q),
+                "expected_Q": float(exact_exp_q),
                 "expected_R": float(best_exp_r),
-                "expected_Score": float(best_exp_score),
+                "expected_Score": float(exact_exp_sc),
                 "gamma": float(best_gamma),
             }
         )

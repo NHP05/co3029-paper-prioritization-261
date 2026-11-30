@@ -292,6 +292,7 @@ def test_session6_artifacts_and_reproducibility() -> None:
             hedge_path.write_bytes(orig_hedge_bytes)
 
 
+
 def test_session8_artifacts_antidrift_and_reproducibility() -> None:
     """Verify Session 8 WP4 deliverables, 0-error XLSX, 5 PNGs, PDF, Anti-Drift & offline laptop reproducibility."""
     import hashlib
@@ -463,6 +464,7 @@ def test_session8_artifacts_antidrift_and_reproducibility() -> None:
             prim_path.write_bytes(orig_prim_bytes)
         if orig_hedge_bytes is not None:
             hedge_path.write_bytes(orig_hedge_bytes)
+
 
 
 def test_session9_artifacts_antidrift_and_reproducibility() -> None:
@@ -663,6 +665,7 @@ def test_session9_artifacts_antidrift_and_reproducibility() -> None:
             prim_path.write_bytes(orig_prim_bytes)
         if orig_hedge_bytes is not None:
             hedge_path.write_bytes(orig_hedge_bytes)
+
 
 
 def test_session10_artifacts_antidrift_and_reproducibility() -> None:
@@ -868,6 +871,7 @@ def test_session10_artifacts_antidrift_and_reproducibility() -> None:
             hedge_path.write_bytes(orig_hedge_bytes)
 
 
+
 def test_session11_artifacts_antidrift_and_reproducibility() -> None:
     """Verify Session 11 WP4 deliverables, 0-error 5-tab XLSX, 2 PNGs, PDF, Gate 11 & offline laptop parity."""
     import hashlib
@@ -972,7 +976,7 @@ def test_session11_artifacts_antidrift_and_reproducibility() -> None:
     assert len(pdf_text) > 5000
     assert "Session 11" in pdf_text
 
-    # Verify archived S2..S10 integrity
+    # Verify archived S2..S11 integrity
     for arch in (
         "session2_primary_063234.csv",
         "session2_hedge_063457.csv",
@@ -986,20 +990,24 @@ def test_session11_artifacts_antidrift_and_reproducibility() -> None:
         "session9_hedge_065481.csv",
         "session10_primary_066370.csv",
         "session10_hedge_066528.csv",
+        "session11_primary_066420.csv",
+        "session11_hedge_066183.csv",
     ):
         ap = cfg.submissions_dir / "archive" / arch
         assert ap.exists() and len(pd.read_csv(ap)) == 596
 
-    # Live Session 11 submissions verification & policy bounds from configs/session11.yaml
+    # Archived Session 11 submissions verification & policy bounds from configs/session11.yaml
     opt_cfg = s11["optimization_s11"]
     prim_cfg = opt_cfg["primary_policy"]
     hdg_cfg = opt_cfg["hedge_policy"]
 
     _, test_clean, sample_sub = _load_test_forensics()
+    arch_prim = cfg.submissions_dir / "archive" / "session11_primary_066420.csv"
+    arch_hedge = cfg.submissions_dir / "archive" / "session11_hedge_066183.csv"
     prim_path = cfg.submissions_dir / "submission.csv"
     hedge_path = cfg.submissions_dir / "submission_hedge.csv"
-    prim_df = pd.read_csv(prim_path)
-    hedge_df = pd.read_csv(hedge_path)
+    prim_df = pd.read_csv(arch_prim)
+    hedge_df = pd.read_csv(arch_hedge)
 
     for label, sub_df, pol_cfg in (("primary", prim_df, prim_cfg), ("hedge", hedge_df, hdg_cfg)):
         assert list(sub_df.columns) == ["id", "priority"]
@@ -1041,37 +1049,146 @@ def test_session11_artifacts_antidrift_and_reproducibility() -> None:
     for pid in opt_cfg["cav_dnn_monitor_ids"]:
         assert r_s11_p[int(pid)] <= cav_max_rank
 
-    # Verify offline laptop evaluation reproduces byte-identical SHA-256 checksums with HF_HUB_OFFLINE=1
+    # Verify offline laptop evaluation reproduces byte-identical SHA-256 checksums of archived S11 files
+    # without overwriting active submissions on disk.
     def _sha256(p: Path) -> str:
         return hashlib.sha256(p.read_bytes()).hexdigest()
 
-    sha_prim_before = _sha256(prim_path)
-    sha_hedge_before = _sha256(hedge_path)
+    orig_prim_bytes = prim_path.read_bytes() if prim_path.exists() else None
+    orig_hedge_bytes = hedge_path.read_bytes() if hedge_path.exists() else None
 
     env = dict(os.environ)
     env["HF_HUB_OFFLINE"] = "1"
-    proc = subprocess.run(
-        [
-            sys.executable,
-            str(root / "main.py"),
-            "--mode",
-            "evaluate",
-            "--config",
-            "configs/session11.yaml",
-            "--profile",
-            "laptop",
-            "--seed",
-            "42",
-        ],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=True,
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(root / "main.py"),
+                "--mode",
+                "evaluate",
+                "--config",
+                "configs/session11.yaml",
+                "--profile",
+                "laptop",
+                "--seed",
+                "42",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=True,
+        )
+        assert "nested_oof_raw" in proc.stdout
+        assert "gate_passed=True" in proc.stdout
+        assert _sha256(prim_path) == _sha256(arch_prim)
+        assert _sha256(hedge_path) == _sha256(arch_hedge)
+    finally:
+        if orig_prim_bytes is not None:
+            prim_path.write_bytes(orig_prim_bytes)
+        if orig_hedge_bytes is not None:
+            hedge_path.write_bytes(orig_hedge_bytes)
+
+
+def test_session11_5_artifacts_antidrift_and_reproducibility() -> None:
+    """Verify Session 11.5 vector-cal + Theorem-2 artifacts, policy bounds, CAV DNN <= #65, and live parity."""
+    import json
+
+    import openpyxl
+    from pypdf import PdfReader
+
+    from src.optimization.caruana_ensemble import load_session11_5_settings
+
+    cfg = load_config("configs/session11_5.yaml")
+    s11_5 = load_session11_5_settings(cfg, config_path="configs/session11_5.yaml")
+    root = cfg.project_root
+    art_dir = Path(s11_5["artifacts_s11_5_dir"])
+
+    for fname in (
+        "ensemble_summary.json",
+        "optimization_log.json",
+        "leaderboard_session11_5.csv",
+        "ablation_2x2.csv",
+        "ablation_2x2.json",
+        "cutoff_tradeoff.csv",
+        "prior_shift_audit.csv",
+        "oof_and_test_predictions.npz",
+        "candidate_submission.csv",
+        "candidate_submission_hedge.csv",
+    ):
+        assert (art_dir / fname).exists(), f"Missing Session 11.5 artifact: {art_dir / fname}"
+
+    es = json.loads((art_dir / "ensemble_summary.json").read_text(encoding="utf-8"))
+    assert es["session"] == "session11_5"
+    assert es["gate_passed"] is True
+    assert es["finalized_submissions"] is True
+    assert es["calibration_mode"] == "vector_temp_bias"
+    assert es["use_theorem2_selection"] is True
+    assert es["decoupled"] is False
+    assert es["delta_oof"] == 0.0
+    assert int(es["benchmark_gate"]["primary_cav_dnn_max_rank"]) <= 65
+
+    ab_df = pd.read_csv(art_dir / "ablation_2x2.csv")
+    assert len(ab_df) == 48
+
+    opt_cfg = s11_5["optimization_s11_5"]
+    prim_cfg = opt_cfg["primary_policy"]
+    hdg_cfg = opt_cfg["hedge_policy"]
+    _, test_clean, sample_sub = _load_test_forensics()
+
+    prim_path = Path(s11_5["primary_sub_path"])
+    hedge_path = Path(s11_5["hedge_sub_path"])
+    assert prim_path.read_bytes() == (art_dir / "candidate_submission.csv").read_bytes()
+    assert hedge_path.read_bytes() == (art_dir / "candidate_submission_hedge.csv").read_bytes()
+
+    prim_df = pd.read_csv(prim_path)
+    hedge_df = pd.read_csv(hedge_path)
+    for label, sub_df, pol_cfg in (("primary", prim_df, prim_cfg), ("hedge", hedge_df, hdg_cfg)):
+        assert list(sub_df.columns) == ["id", "priority"]
+        assert len(sub_df) == 596
+        assert sub_df["id"].astype(int).tolist() == sample_sub["id"].astype(int).tolist()
+        m = test_clean[["id", "venue", "is_author_missing", "is_non_paper_header"]].merge(
+            sub_df, on="id", how="left"
+        )
+        prios = m["priority"].to_numpy(dtype=np.float64)
+        assert np.all(np.isfinite(prios)) and np.all((prios >= 0.0) & (prios <= 10.0))
+        assert np.all(prios[m["is_non_paper_header"].to_numpy() == 1] == 0.0)
+        assert float(m.loc[m["id"] == 1372, "priority"].iloc[0]) > 0.0
+        assert float(m.loc[m["id"] == 1626, "priority"].iloc[0]) > 0.0
+        kept_pct = 100.0 * float(np.mean(prios > 0.0))
+        assert float(pol_cfg["kept_min_pct"]) <= kept_pct <= float(pol_cfg["kept_max_pct"]), (
+            f"S11.5 {label} kept_pct={kept_pct:.2f}% out of bounds"
+        )
+
+    delta_pp = 100.0 * float((prim_df["priority"] > 0.0).mean() - (hedge_df["priority"] > 0.0).mean())
+    assert (
+        float(hdg_cfg["delta_below_primary_min_pp"]) - 1e-6
+        <= delta_pp
+        <= float(hdg_cfg["delta_below_primary_max_pp"]) + 1e-6
     )
-    assert "nested_oof_raw" in proc.stdout
-    assert "gate_passed=True" in proc.stdout
-    assert _sha256(prim_path) == sha_prim_before
-    assert _sha256(hedge_path) == sha_hedge_before
+
+    def _ranks_map(df: pd.DataFrame) -> dict[int, int]:
+        ordered = df.assign(id_str=df["id"].astype(str)).sort_values(
+            ["priority", "id_str"], ascending=[False, True]
+        )
+        return {int(pid): idx + 1 for idx, pid in enumerate(ordered["id"].tolist())}
+
+    r_p = _ranks_map(prim_df)
+    for pid in opt_cfg["cav_dnn_monitor_ids"]:
+        assert r_p[int(pid)] <= int(prim_cfg["cav_dnn_max_rank"])
+
+    # Verify updated 5-tab audit XLSX and REPORT.pdf include Session 11.5
+    xlsx_path = root / "reports" / "tables" / "session11_cross_encoder_and_venue_meta_audit.xlsx"
+    assert xlsx_path.exists()
+    wb_v = openpyxl.load_workbook(xlsx_path, data_only=True)
+    assert "Executive_Summary" in wb_v.sheetnames
+
+    md_text = (root / "reports" / "REPORT.md").read_text(encoding="utf-8")
+    assert "Session 11.5" in md_text
+    pdf_path = root / "reports" / "REPORT.pdf"
+    assert pdf_path.exists() and pdf_path.stat().st_size > 100_000
+    pdf_text = "\n".join((p.extract_text() or "").strip() for p in PdfReader(str(pdf_path)).pages)
+    assert "Session 11.5" in pdf_text
+
 
 
 

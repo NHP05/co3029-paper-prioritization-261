@@ -583,8 +583,8 @@ uv run python main.py --mode report --config configs/session8.yaml --profile aut
 
 | Deliverable | Relative Location | Status / Checksum |
 |---|---|---|
-| Primary Submission (S9) | `submissions/submission.csv` | `ready` (`sha256:118501db598ff881...`) |
-| Hedge Submission (S9) | `submissions/submission_hedge.csv` | `ready` (`sha256:9bc19054724ee145...`) |
+| Primary Submission (S9) | `submissions/submission.csv` | `ready` (`sha256:bd7fc8ecfe8a83c2...`) |
+| Hedge Submission (S9) | `submissions/submission_hedge.csv` | `ready` (`sha256:c3ea624f4f405507...`) |
 | Archived S8 Submissions | `submissions/archive/session8_{primary_064504,hedge_065108}.csv` | `ready` |
 | Session 9 Audit Workbook (5 Tabs) | `reports/tables/session9_final_experiments_and_error_analysis.xlsx` | `ready` |
 | Session 9 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session9_*.png` | `ready` |
@@ -685,8 +685,8 @@ uv run python main.py --mode report --config configs/session9.yaml --profile aut
 
 | Deliverable | Relative Location | Status / Checksum |
 |---|---|---|
-| Primary Submission (S10) | `submissions/submission.csv` | `ready` (`sha256:118501db598ff881...`) |
-| Hedge Submission (S10) | `submissions/submission_hedge.csv` | `ready` (`sha256:9bc19054724ee145...`) |
+| Primary Submission (S10) | `submissions/submission.csv` | `ready` (`sha256:bd7fc8ecfe8a83c2...`) |
+| Hedge Submission (S10) | `submissions/submission_hedge.csv` | `ready` (`sha256:c3ea624f4f405507...`) |
 | Archived S2, S4, S6, S8 & S9 Submissions | `submissions/archive/session{2,4,6,8,9}_*.csv` | `ready` |
 | Session 10 Audit Workbook (5 Tabs) | `reports/tables/session10_direction_b_ceiling_audit.xlsx` | `ready` |
 | Session 10 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session10_*.png` | `ready` |
@@ -813,8 +813,8 @@ uv run python main.py --mode report --config configs/session10.yaml --profile au
 
 | Deliverable | Relative Location | Status / Checksum |
 |---|---|---|
-| Primary Submission (S11 Live) | `submissions/submission.csv` | `ready` (`sha256:118501db598ff88100b559b088f137fc2fdb35c4ea9dd7cc072138ee95a7c3f0`) |
-| Hedge Submission (S11 Live) | `submissions/submission_hedge.csv` | `ready` (`sha256:9bc19054724ee145543abb69f5b5a228588da73ec1e2c7820c2249329bba6bde`) |
+| Primary Submission (S11 Live) | `submissions/submission.csv` | `ready` (`sha256:bd7fc8ecfe8a83c203f83f7b1700a72fb137230c0e8db7a62ddad35e4781d650`) |
+| Hedge Submission (S11 Live) | `submissions/submission_hedge.csv` | `ready` (`sha256:c3ea624f4f40550741c6e47471a294a7bcc4fa387cbd71c1f35db0bc9087d169`) |
 | Archived S2..S10 Submissions | `submissions/archive/session{2,4,6,8,9,10}_*.csv` | `ready` |
 | Session 11 Audit Workbook (5 Tabs) | `reports/tables/session11_cross_encoder_and_venue_meta_audit.xlsx` | `ready` |
 | Session 11 Figures (2x 300-DPI PNG) | `reports/figures/fig{1,2}_session11_*.png` | `ready` |
@@ -826,6 +826,29 @@ uv run python main.py --mode evaluate --config configs/session11.yaml --profile 
 
 # Regenerate Session 11 figures, 5-tab Excel workbook, PDF report, and docs
 uv run python main.py --mode report --config configs/session11.yaml --profile auto --seed 42
+```
+
+### Session 11.5: CPU-Only Surgical Upgrade (`vector_temp_bias` + Decoupled `prob_derived` Theorem-2 on `Method-4`)
+
+- **Winning Primary**: `anti_dc_v6_pure_s10_plus_3seed` | `hybrid_caruana_l2_logit_50_50` (`kappa=1.04`, `use_theorem2_selection=True`, `Gate 11.5=True`)
+- **Vector Calibration**: `calibration_mode=vector_temp_bias`, `bias_l2=0.02`, `class_bias=[-0.0599, -0.0206, 0.0157, 0.0613, 0.0035]`, `delta_oof=0.0`, `decoupled=False`
+- **Theorem-3 `Expected_Q vs Actual_Q` (@100% kept)**: `Q=0.37532`, `expected_Q=0.37189`, `|gap|=0.00344` (vs `0.00841` S11 scalar)
+
+| Variant | L1 Mean 298 | L1 P10 | L1 AUC | Cal LL | L2 Mean 298 | Test Kept % | Live SHA-256 prefix |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **S11.5 Primary** | `0.62992` | `0.60463` | `0.83054` | `1.12667` | `0.62569` | `57.55%` (`343/596`) | `sha256:bd7fc8ecfe8a83c2` |
+| **S11.5 Hedge** | `0.62967` | `0.60488` | `0.82927` | `1.13003` | `0.62516` | `56.04%` (`334/596`) | `sha256:c3ea624f4f405507` |
+
+| 2x2 Ablation Arm (Mean across 12 pool x strategy cells) | Mean L1 298 | Mean P10 | Mean Cal LL | Mean L2 298 | Mean `|Exp_Q - Q|` @100% |
+|---|---:|---:|---:|---:|---:|
+| `scalar_temp_legacy_mu` | `0.62986` | `0.60475` | `1.13097` | `0.62656` | `0.00661` |
+| `scalar_temp_theorem2` | `0.62955` | `0.60463` | `1.13097` | `0.62589` | `0.00661` |
+| `vector_temp_bias_legacy_mu` | `0.62998` | `0.60502` | `1.13040` | `0.62660` | `0.00255` |
+| `vector_temp_bias_theorem2` | `0.62974` | `0.60482` | `1.13040` | `0.62629` | `0.00255` |
+
+```powershell
+$env:HF_HUB_OFFLINE='1'; uv run python main.py --mode evaluate --config configs/session11_5.yaml --profile laptop --seed 42
+uv run python main.py --mode report --config configs/session11_5.yaml --profile laptop --seed 42
 ```
 
 ### Session 1 Artifact Inventory
@@ -841,7 +864,7 @@ uv run python main.py --mode report --config configs/session11.yaml --profile au
 | Session 1 Summary & Metadata | `artifacts/session1/session1_summary.json`, `metadata.json` | `ready` |
 | Session 1 Audit Workbook | `reports/tables/session1_eda_and_feature_audit.xlsx` | `ready` |
 
-- **Pipeline Status**: Session 11 submissions & final report ready.
+- **Pipeline Status**: Session 11.5 submissions & final report ready.
 - **Pipeline Wall Time / Peak RSS**: `103.68s` / `926.7 MB`
 <!-- AUTO:STATUS:END -->
 
@@ -850,13 +873,13 @@ uv run python main.py --mode report --config configs/session11.yaml --profile au
 <!-- AUTO:HARDWARE:START -->
 | Property | Value |
 |---|---|
-| Profile | `desktop_gpu` |
+| Profile | `workstation_cpu` |
 | OS | `Windows 11` |
 | CPU Cores (phys / log) | `20` / `20` |
-| RAM (avail / total) | `22.31` / `31.72` GB |
+| RAM (avail / total) | `19.75` / `31.72` GB |
 | GPU | `NVIDIA GeForce RTX 5070 Ti (15.89 GB)` |
-| Device / `n_jobs` | `cuda` / `16` |
-| CatBoost / XGBoost | `GPU` / `cuda` |
-| Memory Budget | `15.62 GB` (`float32`) |
-| Embedding Runtime | `batch=64`, `dtype=bfloat16`, `offline_cache_first=False` |
+| Device / `n_jobs` | `cpu` / `16` |
+| CatBoost / XGBoost | `CPU` / `cpu` |
+| Memory Budget | `13.82 GB` (`float32`) |
+| Embedding Runtime | `batch=16`, `dtype=float32`, `offline_cache_first=True` |
 <!-- AUTO:HARDWARE:END -->
