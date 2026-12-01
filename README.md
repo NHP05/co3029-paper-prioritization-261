@@ -18,11 +18,11 @@ uv run python main.py
 | Profile | `workstation_cpu` |
 | OS | `Windows 11` |
 | CPU Cores (phys / log) | `20` / `20` |
-| RAM (avail / total) | `20.38` / `31.72` GB |
+| RAM (avail / total) | `17.86` / `31.72` GB |
 | GPU | `NVIDIA GeForce RTX 5070 Ti (15.89 GB)` |
 | Device / `n_jobs` | `cpu` / `16` |
 | CatBoost / XGBoost | `CPU` / `cpu` |
-| Memory Budget | `14.27 GB` (`float32`) |
+| Memory Budget | `12.50 GB` (`float32`) |
 | Embedding Runtime | `batch=16`, `dtype=float32`, `offline_cache_first=True` |
 <!-- AUTO:HARDWARE:END -->
 
@@ -909,6 +909,28 @@ uv run python main.py --mode report --config configs/session12_m5.yaml --profile
 uv run python main.py --mode evaluate --config configs/session12_5_m5.yaml --profile laptop --seed 42
 ```
 
+### Method-5 / Session 13: CausalLM Vocab-Logit Ranker Fix (`lm_head` + Left-Padding + Few-Shot Analogy v5)
+
+- **4-Bug CausalLM Fix**: Preserved `AutoModelForCausalLM`'s pre-trained `lm_head` (`[:, -1, :]` via `logits_to_keep=1`), enforced `padding_side='left'`, added fold-local `fewshot_analogy_v5` (global persona + Top-3 L5 / Top-3 L1 cosine similarity + dup/self exclusion), Full 7-module LoRA, and `use_theorem2_selection=False` (`mu_prefix`) with `alpha* >= 0.25`.
+
+| Model | Repo / Source | Status | Zero-Shot AUC | L1 Mean 298 | L1 AUC | Cal LL | L2 Mean 298 |
+|---|---|---|---:|---:|---:|---:|---:|
+| `llm_qwen3_4b_instruct_vocab_v2` | `Qwen/Qwen3-4B-Instruct-2507` | `COMPLETED` | `0.68518` | `0.61411` | `0.80036` | `1.19812` | `0.61400` |
+| `llm_qwen3_reranker_4b_vocab_v2` | `Qwen/Qwen3-Reranker-4B` | `ABORTED_FOLD0_GUARD` | `0.63868` | `—` | `—` | `—` | `—` |
+| `llm_qwen3_reranker_8b_qlora_v2` | `Qwen/Qwen3-Reranker-8B` | `SKIPPED_4B_BELOW_0815` | `—` | `—` | `—` | `—` | `—` |
+| `llm_nemotron_rerank_1b_v2_2seed` | `nvidia/llama-nemotron-rerank-1b-v2` | `COMPLETED` | `—` | `0.61525` | `0.80766` | `1.18641` | `0.61848` |
+| `llm_nemotron_rerank_1b_v2` | `nvidia/llama-nemotron-rerank-1b-v2` | `COMPLETED` | `—` | `0.61232` | `0.80458` | `1.19719` | `0.61543` |
+
+- **Gate M5-13 (`PASS`=False, `calibration_mode=vector_temp_bias`)**: Admitted `21` models, `use_theorem2_selection=False`, `alpha*=0.50`, `max_venue_drift=0.73pp`.
+- **M5-S13 Primary (`m5_s13_llm_plus_s10_clean` / `hybrid_caruana_l2_logit_50_50`, `k=1.100`)**: `L1=0.62771`, `P10=0.60271`, `AUC=0.83333` (`lics=0.7603, cav=0.7937, kr=0.8495, lpnmr=0.9018`), `CalLL=1.12198`, `L2=0.62540`, `TestKept=56.04% (334/596)`, `CAV DNN max rank=#60`.
+- **M5-S13 Hedge (`m5_s13_llm_plus_s10_plus_v6res` / `l2_logit_stacker_probs_only`, `k=1.120`, `a*=0.25`)**: `L1=0.62787`, `P10=0.60230`, `AUC=0.83286`, `CalLL=1.12461`, `L2=0.62485`, `TestKept=54.53% (325/596)` (`-1.51pp`).
+- **M5-S13 Live Checksums**: `submissions/submission.csv` (`sha256:fe0dd80feb77931b83b03634022f40911d931aaa4e55ceba66843e141f33d502`), `submissions/submission_hedge.csv` (`sha256:d2f66d65a860bdeca12876fd1b1b0646f7e70853c6f01a3f8f1dbd574f7fb043`); immutable S12.5 archives preserved at `submissions/archive/session12_5_{primary_066117,hedge_066293}.csv`.
+
+```powershell
+# Offline CPU evaluation / SHA-256 verification for Method-5 / Session 13 (no ../llmmodels/ required)
+uv run python main.py --mode evaluate --config configs/session13_m5.yaml --profile laptop --seed 42
+```
+
 ### Session 1 Artifact Inventory
 
 | Artifact | Relative Location | Status |
@@ -922,6 +944,6 @@ uv run python main.py --mode evaluate --config configs/session12_5_m5.yaml --pro
 | Session 1 Summary & Metadata | `artifacts/session1/session1_summary.json`, `metadata.json` | `ready` |
 | Session 1 Audit Workbook | `reports/tables/session1_eda_and_feature_audit.xlsx` | `ready` |
 
-- **Pipeline Status**: Method-5 / Session 12.5 submissions & final report ready.
+- **Pipeline Status**: Method-5 / Session 13 submissions & final report ready.
 - **Pipeline Wall Time / Peak RSS**: `103.68s` / `926.7 MB`
 <!-- AUTO:RESULTS:END -->

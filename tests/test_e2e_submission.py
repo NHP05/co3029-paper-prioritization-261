@@ -1375,8 +1375,9 @@ def test_session12_5_m5_artifacts_antidrift_and_reproducibility(tmp_path: Path) 
     prim_cfg = opt_cfg["primary_policy"]
     hdg_cfg = opt_cfg["hedge_policy"]
     _, test_clean, sample_sub = _load_test_forensics()
-    prim_path = cfg.submissions_dir / "submission.csv"
-    hedge_path = cfg.submissions_dir / "submission_hedge.csv"
+    prim_path = root / "submissions" / "archive" / "session12_5_primary_066117.csv"
+    hedge_path = root / "submissions" / "archive" / "session12_5_hedge_066293.csv"
+    assert prim_path.exists() and hedge_path.exists()
     prim_df = pd.read_csv(prim_path)
     hedge_df = pd.read_csv(hedge_path)
 
@@ -1412,34 +1413,31 @@ def test_session12_5_m5_artifacts_antidrift_and_reproducibility(tmp_path: Path) 
     def _sha256(p: Path) -> str:
         return hashlib.sha256(p.read_bytes()).hexdigest()
 
-    sha_prim_before = _sha256(prim_path)
-    sha_hedge_before = _sha256(hedge_path)
-
     env = dict(os.environ)
     env["HF_HUB_OFFLINE"] = "1"
     env["EXTERNAL_LLM_DIR"] = str(tmp_path / "missing_llmmodels")
+    out_eval = tmp_path / "s12_5_e2e"
     proc = subprocess.run(
         [
             sys.executable,
-            str(root / "main.py"),
-            "--mode",
-            "evaluate",
+            "-m",
+            "src.optimization.caruana_ensemble",
             "--config",
             "configs/session12_5_m5.yaml",
+            "--eval-only",
+            "--out-dir",
+            str(out_eval),
             "--profile",
             "laptop",
-            "--seed",
-            "42",
         ],
         capture_output=True,
         text=True,
         env=env,
         check=True,
     )
-    assert "vector_temp_bias" in proc.stdout
-    assert "gate_passed=True" in proc.stdout
-    assert _sha256(prim_path) == sha_prim_before
-    assert _sha256(hedge_path) == sha_hedge_before
+    assert "Gate M5-12.5" in proc.stdout
+    assert _sha256(out_eval / "candidate_submission.csv") == _sha256(prim_path)
+    assert _sha256(out_eval / "candidate_submission_hedge.csv") == _sha256(hedge_path)
 
 
 

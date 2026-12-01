@@ -585,17 +585,62 @@ Phiên bản **Session 11** đẩy tối đa trần **Direction B Pure Non-LLM**
 
 ---
 
+## 7F. Phiên 13 (`method-5`): Sửa lỗi CausalLM Vocab-Logit Ranker (`lm_head` + Left-Padding + Few-Shot Analogy v5) & Kiểm toán Gate M5-13 Trung thực
+
+Ở **Session 13** (`configs/session13_m5.yaml`), hệ thống khắc phục triệt để 4 lỗi kỹ thuật khiến `Qwen3-Reranker-4B` sụp đổ (`0.71450`) tại Session 12 thông qua động cơ `src/models/llm_vocab_logit_ranker.py`:
+
+1. **Zero-Random-Head `lm_head` Logit Extraction (`logits_to_keep=1`):** Dùng `AutoModelForCausalLM` và giữ nguyên hoàn toàn ma trận `lm_head` tiền huấn luyện, trích trực tiếp logit tại vị trí cuối `[:, -1, :]` của 5 token đơn (`'1'..'5' -> ids [16..20]`) và cặp `'yes'/'no' -> [9693, 2152]`, loại bỏ 100% linear head ngẫu nhiên ở `lr_head=3e-4`.
+2. **Left-Padding Bắt buộc & Bảo toàn Hậu tố:** Ép `padding_side="left"` trên cả `AutoTokenizer` và `DynamicPadCollator` để vị trí token `-1` luôn là kết thúc chuỗi thực sự với `position_ids` liên tục.
+3. **Prompt `fewshot_analogy_v5` Fold-Local Zero-Leakage:** Truy hồi Top-3 bài `Loved (Label=5)` và Top-3 bài `Skipped (Label=1)` từ `pool_idx` bằng cosine similarity trên `bge_large__view_f.npz` (ưu tiên cùng hội nghị, loại bỏ chính nó và cùng `duplicate_group`), bổ sung `global_persona_summary`, tín hiệu tương đồng `mean_sim_loved / skipped`, và `venue_base_worth` theo từng fold.
+4. **Full 7-Module LoRA + SWA-Lite + Cổng Zero-Shot 2 Phút:** Mở rộng LoRA (`r=16, alpha=32, dropout=0.05`) đủ 7 khối (`q/k/v/o/gate/up/down_proj`), giữ SWA-Lite Top-2 checkpoint và đặt cổng kiểm tra Zero-Shot Fold-0 bắt buộc trước khi huấn luyện.
+
+### 7F.1 Cổng Kiểm tra Zero-Shot (`artifacts/session13_m5/zero_shot_gate.json`) & Kết quả Huấn luyện WP2
+
+| Mô hình Open-Weight LLM / Mốc Đối chiếu | Cơ chế / Kiến trúc | Zero-Shot AUC (`ge713` / `all2494`) | S12 Fold-0 Cũ | Fine-Tuned L1 Mean 298 | Fine-Tuned L1 AUC | Fine-Tuned L1 CalLL | Fine-Tuned L2 Mean 298 | Trạng thái WP2 |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| **`llm_qwen3_4b_instruct_vocab_v2`** (`Qwen/Qwen3-4B-Instruct-2507`) | `AutoModelForCausalLM`, `lm_head_5class`, plain assistant suffix, `bf16_lora` (`3 epochs`, `9.5 GB VRAM`) | **`0.68518`** / **`0.70149`** (`PASS`) | — | **`0.61411`** (`P10=0.58876`) | **`0.80036`** (`Spearman=0.61500`) | `1.19812` | `0.61400` (`AUC=0.79155`) | **COMPLETED (`ADMITTED`)** |
+| **`llm_qwen3_reranker_4b_vocab_v2`** (`Qwen/Qwen3-Reranker-4B`) | `AutoModelForCausalLM`, `lm_head_yesno_plus_5class`, `bf16_lora` | `0.63868` / `0.65814` (`yesno=0.61360`, `FAIL < 0.65`) | `0.71450` (sụp) | — (Fold-0: `0.77977` @ `1e-4`, `0.74623` @ `5e-5`) | — | — | — | **`ABORTED_FOLD0_GUARD`** (`< 0.785`) |
+| **`llm_qwen3_reranker_8b_qlora_v2`** (`Qwen/Qwen3-Reranker-8B`) | Điều kiện `max_4b >= 0.815`, `nf4_qlora` | — | — | — | — | — | — | **`SKIPPED_4B_BELOW_0815`** (`max_4b=0.80036`) |
+| **`llm_nemotron_rerank_1b_v2_2seed`** (`nvidia/llama-nemotron-rerank-1b-v2`) | Gộp 50/50 `seed=42` (`S12`, `0.80458`) + `seed=1042` (`S13`, Fold-0 `0.78081`) | — | `0.78565` (Fold-0 `s42`) | **`0.61525`** (`P10=0.59061`) | **`0.80766`** (`Spearman=0.62933`) | **`1.18641`** | **`0.61848`** (`AUC=0.81142`) | **COMPLETED (`ADMITTED`)** |
+
+- Cả hai họ LLM cục bộ đạt **tính trực giao cao** với khối phi-LLM Method-4 (`Spearman p_worth`: `Qwen3-4B-Instruct` vs `BGE-M3 3-seed = 0.7970`, vs `LGBM-v5 = 0.8020`, vs `Nemotron-1B = 0.8184`) và nhận **25.71% tổng trọng số Caruana Logit** (`llm_nemotron_rerank_1b_v2_2seed = 12.85%` + `llm_qwen3_4b_instruct_vocab_v2 = 12.85%`), sánh cùng `ft_cross_encoder_persona_bge_v5` (`20.74%`), `ft_bge_large_v3` (`18.08%`), `dense_v2_ord_compact` (`15.97%`), `ft_bge_large_v5_compact_swa` (`11.39%`), `catboost_v5_ordinal_deepv3` (`6.30%`) và `catboost_v2_ordinal` (`1.82%`).
+
+![So sánh Zero-Shot Gate vs Fine-Tuned LLM và Tương quan Họ mô hình Session 13](figures/fig1_session13_m5_vocab_logit_llms.png)
+
+### 7F.2 Bốn Pool Anti-DC Nested Meta-CV & Kiểm toán Trung thực Gate M5-13
+
+- Sau khi loại bỏ trùng lặp Nemotron 1-seed khỏi 4 pool và khôi phục `ft_cross_encoder_persona_bge_v5` trong `configs/session13_m5.yaml` (`decoupled = False`, `use_theorem2_selection = False` khóa `mu_prefix` trên cả Primary & Hedge, `vector_temp_bias`, `delta_oof = 0.0`, `per_venue_alpha* = 0.50 >= 0.25`):
+
+| Pool / Chiến lược (M5-S13 Nested 5-Fold Meta-CV) | L1 Mean 298 | P10 | L1 AUC | Cal LL | L2 Author-Group 298 | Test Kept % / Ghi chú |
+|---|---:|---:|---:|---:|---:|---|
+| **`m5_s13_llm_only`** \| `hybrid_caruana_l2_logit_50_50` | `0.61958` | `0.59492` | `0.81551` | `1.16248` | `0.62432` | Thuần 2 họ LLM (`Nemotron-2seed + Qwen3-4B-Inst`) |
+| **`m5_s13_llm_plus_pure_tab_v5`** \| `l2_logit_stacker_probs_only` | `0.62436` | `0.59911` | `0.82983` | `1.14246` | `0.62723` | `LLMs + Pure-Tabular v5 Deep-v3` |
+| **`m5_s13_llm_plus_s10_plus_v6res`** \| `hybrid_caruana_l2_logit_50_50` | `0.62780` | `0.60271` | **`0.83349`** | **`1.12119`** | `0.62874` | **CalLL tốt nhất toàn dự án (`1.12119 < S12.5 1.12579`)** |
+| **`m5_s13_llm_plus_s10_plus_v6res`** \| `l2_logit_stacker_probs_only` | **`0.62890`** | **`0.60412`** | `0.83286` | `1.12461` | **`0.62995`** | **Vượt ngưỡng `L2 >= 0.6290` (`+0.00271` vs `S12.5`)** |
+| **M5-S13 Primary Candidate** (`m5_s13_llm_plus_s10_clean`, `hybrid`, `k=1.10`) | `0.62771` | `0.60271` | **`0.83333`** | **`1.12198`** | `0.62540` | **`56.04%` (`334/596`)**, **`CAV DNN <= #60` (`#10..#60`)** |
+| **M5-S13 Hedge Candidate** (`m5_s13_llm_plus_s10_plus_v6res`, `l2_logit`, `k=1.12`) | `0.62787` | `0.60230` | `0.83286` | `1.12461` | `0.62485` | **`54.53%` (`325/596`, `-1.51pp`)**, `CAV DNN <= #60` |
+| *Đối chiếu S10 Hedge (M4 LB `0.66528`)* | `0.62928` | `0.60397` | `0.82910` | `1.12961` | `0.62470` | `55.87%` (`333/596`), `CAV DNN <= #62` |
+| *Đối chiếu M5-S12.5 Primary (Live, `Theorem-2`)* | **`0.63271`** | **`0.60755`** | `0.83283` | `1.12579` | `0.62724` | `57.38%` (`342/596`), `LB 0.66117` |
+| *Đối chiếu M5-S12.5 Hedge (Live, `mu_prefix`)* | `0.62960` | `0.60442` | `0.83360` | `1.12302` | `0.62490` | `55.70%` (`332/596`), `LB 0.66293` |
+
+- **Kết luận Kiểm toán Gate M5-13 (`gate_passed = False`, Zero-Regression Guard hoạt động đúng):** Do `Qwen3-Reranker-4B` dừng sớm tại Fold-0 (`0.77977 < 0.785`) và `8B` bị bỏ qua có điều kiện, tổ hợp S13 dù lập kỷ lục **`CalLL = 1.12119 / 1.12198`**, đẩy **`L1 AUC = 0.83333 / 0.83349`**, kéo **`L2` lên `0.62995`** và đưa toàn bộ 7 bài CAV DNN vào **`<= #60`** vẫn không đạt trần `Gate M5-13` giữ nguyên (`L1 >= 0.6340`, `CalLL <= 1.1150`, `L1 AUC >= 0.8360`). Vì vậy hệ thống **giữ nguyên 100% tệp nộp chính thức `submissions/submission*.csv` tại mốc M5-S12.5** (`finalized_to_submissions_dir = False`) và xuất hai tệp ứng viên hoàn chỉnh tại `artifacts/session13_m5/candidate_submission.csv` (`334/596`, `56.04%`) và `candidate_submission_hedge.csv` (`325/596`, `54.53%`).
+
+![Biên Pareto 4 Pool Anti-DC Session 13 & Hiệu chuẩn Test Per-Venue](figures/fig2_session13_m5_pools_and_breakthrough.png)
+
+---
+
 ## 8. Khả năng Tái lập Hai Phần cứng & Phụ lục Kiểm toán Tệp Kết quả
 
 - **Tái lập Xác định Hai Phần cứng (`PC CUDA` & `Laptop CPU Offline`):**
   - **PC (`--profile auto` / `pc`):** Windows 11, 20 cores, 31.72 GB RAM, NVIDIA GeForce RTX 5070 Ti (15.89 GB VRAM). Trọng số Open-Weight LLMs nằm độc lập ngoài repo tại `H:\DM\llmmodels` (không commit vào Git).
-  - **Laptop (`--profile laptop` + `HF_HUB_OFFLINE=1`):** Tự động chuyển CPU (`force_cpu=True`), nạp toàn bộ cache `artifacts/session{1..12_5_m5}/` cục bộ với **0 lời gọi mạng HuggingFace** (thậm chí không cần thư mục `../llmmodels/`), tái tạo **trùng khớp 100% từng byte (SHA-256)** cả `submissions/submission.csv` lẫn `submissions/submission_hedge.csv` (cũng như toàn bộ mốc lưu trữ Session 11 & S12 Raw).
+  - **Laptop (`--profile laptop` + `HF_HUB_OFFLINE=1`):** Tự động chuyển CPU (`force_cpu=True`), nạp toàn bộ cache `artifacts/session{1..13_m5}/` cục bộ với **0 lời gọi mạng HuggingFace** (thậm chí không cần thư mục `../llmmodels/`), tái tạo **trùng khớp 100% từng byte (SHA-256)** cả hai tệp nộp chính `submissions/submission.csv` / `submission_hedge.csv` (M5-S12.5) lẫn hai tệp ứng viên `artifacts/session13_m5/candidate_submission*.csv` (M5-S13).
 
 | Thành phần | Đường dẫn Tương đối | Trạng thái / Kiểm chứng |
 |---|---|---|
-| **Submission Chính (M5-S12.5 Primary)** | `submissions/submission.csv` | `596` dòng, `342` kept (`57.38%`), `lpnmr=94.59%`, `lics=42.78%`, `non_paper_header=0/16`, SHA-256 `fe0dd80feb77931b...` |
-| **Submission Dự phòng (M5-S12.5 Hedge)** | `submissions/submission_hedge.csv` | `596` dòng, `332` kept (`55.70%`, `-1.68pp`), `lpnmr=94.59%`, `non_paper_header=0/16`, SHA-256 `d2f66d65a860bdec...` |
-| **Lưu trữ Bất biến S12 Raw & M4 (S2..S11)** | `submissions/archive/session{2..12_m5_raw}_*.csv` | Nguyên vẹn, bất biến (gồm `session12_m5_raw_primary.csv` `aa6a12116b14d349...` & `session12_m5_raw_hedge.csv` `206554db3175bf3b...`) |
-| **Bảng Audit Excel M5-S12/12.5 (5 Tabs)** | `reports/tables/session12_m5_llm_qlora_audit.xlsx` | Font Arial, `326` công thức Excel-2007, LibreOffice recalc `0` lỗi / `0` `None` |
-| **2 Biểu đồ 300 DPI M5-S12** | `reports/figures/fig{1,2}_session12_m5_*.png` | Đã nhúng đầy đủ trong `reports/REPORT.md` và `reports/REPORT.pdf` |
-| **Lệnh Tái lập Chính thức (M5-S12.5)** | `main.py` | `--mode full\|train\|evaluate\|report --config configs/session12_5_m5.yaml --profile auto\|laptop\|pc --seed 42` |
+| **Submission Chính (Live — M5-S12.5 Primary)** | `submissions/submission.csv` | `596` dòng, `342` kept (`57.38%`), `lpnmr=94.59%`, `lics=42.78%`, `non_paper_header=0/16`, SHA-256 `fe0dd80feb77931b...` |
+| **Submission Dự phòng (Live — M5-S12.5 Hedge)** | `submissions/submission_hedge.csv` | `596` dòng, `332` kept (`55.70%`, `-1.68pp`), `lpnmr=94.59%`, `non_paper_header=0/16`, SHA-256 `d2f66d65a860bdec...` |
+| **Ứng viên M5-S13 (Primary & Hedge Candidate)** | `artifacts/session13_m5/candidate_submission{,_hedge}.csv` | `596` dòng; Primary `334` kept (`56.04%`), Hedge `325` kept (`54.53%`, `-1.51pp`), `CAV DNN <= #60` (`non_paper_header=0/16`) |
+| **Lưu trữ Bất biến M4 & M5-S12/12.5** | `submissions/archive/session{2..12_5}_*.csv` | Nguyên vẹn, bất biến (gồm `session10_hedge_066528.csv`, `session12_5_primary_066117.csv`, `session12_5_hedge_066293.csv`) |
+| **Bảng Audit Excel M5-S13 (5 Tabs)** | `reports/tables/session13_m5_vocab_logit_llm_audit.xlsx` | Font Arial, `>100` công thức Excel-2007, LibreOffice recalc `0` lỗi / `0` `None` |
+| **2 Biểu đồ 300 DPI M5-S13** | `reports/figures/fig{1,2}_session13_m5_*.png` | Đã nhúng đầy đủ trong `reports/REPORT.md` và `reports/REPORT.pdf` |
+| **Lệnh Tái lập Chính thức (M5-S13)** | `main.py` | `--mode full\|train\|evaluate\|report --config configs/session13_m5.yaml --profile auto\|laptop\|pc --seed 42` |

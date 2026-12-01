@@ -384,6 +384,84 @@ def load_session12_5_m5_settings(
     }
 
 
+def load_session13_m5_settings(
+    cfg: ProjectConfig | None = None,
+    config_path: str | Path = "configs/session13_m5.yaml",
+) -> dict[str, Any]:
+    """Load Method-5 / Session 13 YAML settings and resolve all paths under project_root."""
+    root = cfg.project_root if cfg is not None else resolve_project_root()
+    yaml_path = _resolve_path(root, config_path)
+    if not yaml_path.exists():
+        raise FileNotFoundError(f"Session 13 M5 config YAML not found: {yaml_path}")
+
+    with yaml_path.open("r", encoding="utf-8") as fh:
+        raw = yaml.safe_load(fh) or {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"Expected dict in {yaml_path}, got {type(raw)}.")
+
+    paths_cfg = dict(raw.get("paths", {}) or {})
+
+    def _get_path(key: str, default: str) -> Path:
+        val = raw.get(key, paths_cfg.get(key, default))
+        return _resolve_path(root, val)
+
+    model_search_dirs = [
+        _get_path("models_s13_dir", "artifacts/session13_m5/models"),
+        _get_path("models_s12_dir", "artifacts/session12_m5/models"),
+        _get_path("models_s11_dir", "artifacts/session11/models"),
+        _get_path("models_s10_dir", "artifacts/session10/models"),
+        _get_path("models_s9_dir", "artifacts/session9/models"),
+        _get_path("models_s8_dir", "artifacts/session8/models"),
+        _get_path("models_s7_dir", "artifacts/session7/models"),
+        _get_path("models_s6_dir", "artifacts/session6/models"),
+        _get_path("models_s5_dir", "artifacts/session5/models"),
+        _get_path("models_s4_dir", "artifacts/session4/models"),
+        _get_path("models_s4_final_dir", "artifacts/session4/models_final"),
+    ]
+
+    return {
+        "raw": raw,
+        "config_path": yaml_path,
+        "project_root": root,
+        "seed": int(raw.get("seed", 42)),
+        "id_threshold": int(raw.get("id_threshold", 713)),
+        "artifacts_dir": _get_path("artifacts_dir", "artifacts/session1"),
+        "artifacts_s9_dir": _get_path("artifacts_s9_dir", "artifacts/session9"),
+        "artifacts_s10_dir": _get_path("artifacts_s10_dir", "artifacts/session10"),
+        "artifacts_s11_dir": _get_path("artifacts_s11_dir", "artifacts/session11"),
+        "artifacts_s12_dir": _get_path("artifacts_s12_dir", "artifacts/session12_m5"),
+        "artifacts_s12_5_dir": _get_path("artifacts_s12_5_dir", "artifacts/session12_5_m5"),
+        "artifacts_s13_dir": _get_path("artifacts_s13_dir", "artifacts/session13_m5"),
+        "models_s12_dir": _get_path("models_s12_dir", "artifacts/session12_m5/models"),
+        "models_s13_dir": _get_path("models_s13_dir", "artifacts/session13_m5/models"),
+        "model_search_dirs": model_search_dirs,
+        "primary_sub_path": _get_path("primary_sub_path", "submissions/submission.csv"),
+        "hedge_sub_path": _get_path("hedge_sub_path", "submissions/submission_hedge.csv"),
+        "s6_hedge_archive_path": _get_path("s6_hedge_archive_path", "submissions/archive/session6_hedge_065023.csv"),
+        "s8_primary_archive_path": _get_path("s8_primary_archive_path", "submissions/archive/session8_primary_064504.csv"),
+        "s8_hedge_archive_path": _get_path("s8_hedge_archive_path", "submissions/archive/session8_hedge_065108.csv"),
+        "s9_primary_archive_path": _get_path("s9_primary_archive_path", "submissions/archive/session9_primary_065492.csv"),
+        "s9_hedge_archive_path": _get_path("s9_hedge_archive_path", "submissions/archive/session9_hedge_065481.csv"),
+        "s10_primary_archive_path": _get_path("s10_primary_archive_path", "submissions/archive/session10_primary_066370.csv"),
+        "s10_hedge_archive_path": _get_path("s10_hedge_archive_path", "submissions/archive/session10_hedge_066528.csv"),
+        "s11_primary_archive_path": _get_path("s11_primary_archive_path", "submissions/archive/session11_primary_066420.csv"),
+        "s11_hedge_archive_path": _get_path("s11_hedge_archive_path", "submissions/archive/session11_hedge_066183.csv"),
+        "s12_raw_primary_archive_path": _get_path(
+            "s12_raw_primary_archive_path", "submissions/archive/session12_m5_raw_primary.csv"
+        ),
+        "s12_raw_hedge_archive_path": _get_path(
+            "s12_raw_hedge_archive_path", "submissions/archive/session12_m5_raw_hedge.csv"
+        ),
+        "s12_5_primary_archive_path": _get_path(
+            "s12_5_primary_archive_path", "submissions/archive/session12_5_primary_066117.csv"
+        ),
+        "s12_5_hedge_archive_path": _get_path(
+            "s12_5_hedge_archive_path", "submissions/archive/session12_5_hedge_066293.csv"
+        ),
+        "optimization_s13_m5": dict(raw.get("optimization_s13_m5", {}) or {}),
+    }
+
+
 def _find_and_load_model(name: str, search_dirs: Sequence[Path]) -> tuple[ModelResult, Path]:
     from src.models.base import load_model_result
 
@@ -417,10 +495,13 @@ def filter_models_by_quality_floor(
     min_l1_mean = float(quality_floor["min_l1_mean_298"])
     min_enc_auc = float(
         quality_floor.get(
-            "min_m5_llm_auc",
+            "min_s13_llm_auc",
             quality_floor.get(
-                "min_s11_encoder_auc",
-                quality_floor.get("min_s10_encoder_auc", quality_floor.get("min_s9_encoder_auc", min_l1_auc)),
+                "min_m5_llm_auc",
+                quality_floor.get(
+                    "min_s11_encoder_auc",
+                    quality_floor.get("min_s10_encoder_auc", quality_floor.get("min_s9_encoder_auc", min_l1_auc)),
+                ),
             ),
         )
     )
@@ -2223,6 +2304,7 @@ def select_primary_and_hedge_across_pools(
     min_l1_gate = float(benchmark_gate["min_l1_mean_298"])
     max_ll_gate = float(benchmark_gate["max_cal_logloss"])
     min_l2_gate = float(benchmark_gate["min_l2_mean_298"])
+    min_l1_auc_gate = float(benchmark_gate.get("min_l1_auc", 0.0))
     prim_kappas = [float(k) for k in primary_policy_cfg["kappa_grid"]]
     hedge_deltas = [float(d) for d in hedge_policy_cfg["kappa_delta_grid"]]
     test_ids = test_df["id"].to_numpy(dtype=np.int64)
@@ -2299,6 +2381,7 @@ def select_primary_and_hedge_across_pools(
                     float(l1_m["mean_298"]) >= min_l1_gate
                     and cal_ll <= max_ll_gate
                     and float(l2_m["mean_298"]) >= min_l2_gate
+                    and float(l1_m["binary_auc"]) >= min_l1_auc_gate
                     and passes_cav_dnn
                 )
                 sel_score = (
@@ -2418,14 +2501,23 @@ def select_primary_and_hedge_across_pools(
                         "forensic_msg": msg_h,
                         "test_prios": t_prios_h,
                     }
-                    # Prefer distinct strategy & distinct pool, then <0.995 corr if competitive, then h_obj
-                    h_rank_score = (
-                        1 if (is_diff_strat and is_diff_pool) else (1 if is_diff_strat else 0),
-                        1 if is_diff_strat else 0,
-                        1 if rho_ph < 0.995 and h_base_obj >= 0.6095 else 0,
-                        h_obj,
-                        float(ev_h["l2_metrics"]["mean_298"]),
-                    )
+                    if bool(hedge_policy_cfg.get("prefer_distinct_pool_or_strategy", False)):
+                        h_rank_score = (
+                            1 if (is_diff_strat or is_diff_pool) else 0,
+                            1 if (is_diff_strat and is_diff_pool) else 0,
+                            -h_cal_ll + float(ev_h["l2_metrics"]["mean_298"]),
+                            h_obj,
+                            float(ev_h["l2_metrics"]["mean_298"]),
+                        )
+                    else:
+                        # Prefer distinct strategy & distinct pool, then <0.995 corr if competitive, then h_obj
+                        h_rank_score = (
+                            1 if (is_diff_strat and is_diff_pool) else (1 if is_diff_strat else 0),
+                            1 if is_diff_strat else 0,
+                            1 if rho_ph < 0.995 and h_base_obj >= 0.6095 else 0,
+                            h_obj,
+                            float(ev_h["l2_metrics"]["mean_298"]),
+                        )
                     valid_hedges.append((h_entry, h_rank_score))
 
         if valid_hedges:
@@ -5007,9 +5099,274 @@ def run_session12_5_m5_caruana_pipeline(
     return summary
 
 
+def _print_session13_m5_summary(summary: dict[str, Any]) -> None:
+    _print_multi_pool_summary(summary, session_label="Method-5 / Session 13", gate_label="Gate M5-13")
+    comp = summary.get("s12_5_baseline_comparison", {}) or {}
+    if comp:
+        print(
+            f"S13 vs S12.5 | S12.5 Primary L1={comp.get('s12_5_l1_mean_298', 0.0):.5f} "
+            f"CalLL={comp.get('s12_5_cal_logloss', 0.0):.5f} L2={comp.get('s12_5_l2_mean_298', 0.0):.5f} -> "
+            f"S13 Primary L1={comp.get('s13_l1_mean_298', 0.0):.5f} "
+            f"CalLL={comp.get('s13_cal_logloss', 0.0):.5f} L2={comp.get('s13_l2_mean_298', 0.0):.5f}"
+        )
+
+
+def run_session13_m5_caruana_pipeline(
+    cfg: ProjectConfig | None = None,
+    profile: RuntimeProfile | None = None,
+    config_path: str | Path = "configs/session13_m5.yaml",
+    *,
+    eval_only: bool = False,
+    out_dir: str | Path | None = None,
+    allow_below_benchmark: bool = False,
+) -> dict[str, Any]:
+    """Execute Method-5 / Session 13 Clean Anti-DC 4-Pool Meta-Ensembling, Vector Calibration & Prior Alignment."""
+    t_start = time.perf_counter()
+    active_cfg = cfg if cfg is not None else load_config(config_path)
+    s13 = load_session13_m5_settings(active_cfg, config_path=config_path)
+    seed = int(s13["seed"])
+    set_global_determinism(seed)
+    _ = profile if profile is not None else detect_hardware_profile(force_cpu=True)
+
+    opt_cfg = dict(s13["optimization_s13_m5"])
+    if not bool(opt_cfg.get("strict_nested_calibration", True)):
+        raise ValueError("Method-5 / Session 13 requires strict_nested_calibration=True.")
+    if not bool(opt_cfg.get("use_inner_oof_temp", False)):
+        raise ValueError("Method-5 / Session 13 requires use_inner_oof_temp=True.")
+    if bool(opt_cfg.get("decoupled", False)):
+        raise ValueError("Method-5 / Session 13 requires decoupled=False (100% prob_derived).")
+
+    prim_policy = dict(opt_cfg["primary_policy"])
+    hedge_policy = dict(opt_cfg["hedge_policy"])
+    if bool(prim_policy.get("use_theorem2_selection", False)) or bool(hedge_policy.get("use_theorem2_selection", False)):
+        raise ValueError("Method-5 / Session 13 locks use_theorem2_selection=False (mu_prefix) on Primary and Hedge.")
+
+    artifacts_s13_dir = Path(out_dir) if out_dir is not None else Path(s13["artifacts_s13_dir"])
+    out_dir_override = Path(out_dir) if out_dir is not None else None
+    if eval_only and out_dir is None:
+        log_p = artifacts_s13_dir / "optimization_log.json"
+        if not log_p.exists():
+            raise FileNotFoundError(f"eval_only=True requires existing {log_p}")
+
+    id_threshold = int(s13["id_threshold"])
+    s1_dir = Path(s13["artifacts_dir"])
+    p_tr = s1_dir / "train_clean.parquet"
+    p_te = s1_dir / "test_clean.parquet"
+    if p_tr.exists() and p_te.exists():
+        train_df = pd.read_parquet(p_tr)
+        test_df = pd.read_parquet(p_te)
+    else:
+        raw_tr, raw_te, _ = load_raw_datasets(active_cfg)
+        train_df = clean_dataframe(raw_tr, is_train=True, id_threshold=id_threshold)
+        test_df = clean_dataframe(raw_te, is_train=False, id_threshold=id_threshold)
+
+    doi_p = s1_dir / "doi_forensics_train.parquet"
+    doi_train_df = pd.read_parquet(doi_p) if doi_p.exists() else None
+
+    ge_mask = train_df["id"].to_numpy(dtype=np.int64) >= id_threshold
+    train_ge_df = train_df.loc[ge_mask].reset_index(drop=True)
+    ids_ge = train_ge_df["id"].to_numpy(dtype=np.int64)
+    y_ge = train_ge_df["Label"].to_numpy(dtype=np.int64)
+    fzm_ge = (
+        (train_ge_df["is_non_paper_header"].to_numpy() == 1)
+        if "is_non_paper_header" in train_ge_df.columns
+        else np.zeros(len(ids_ge), dtype=bool)
+    )
+    test_ids = test_df["id"].to_numpy(dtype=np.int64)
+    fzm_test = (
+        (test_df["is_non_paper_header"].to_numpy() == 1)
+        if "is_non_paper_header" in test_df.columns
+        else np.zeros(len(test_ids), dtype=bool)
+    )
+
+    s13_llm_names = [str(m) for m in (opt_cfg.get("s13_llm_models", []) or [])]
+    opt_models = [str(m) for m in (opt_cfg.get("optional_models", []) or [])]
+    admitted_results, admitted_records, rejected_records = filter_models_by_quality_floor(
+        candidate_models=[str(m) for m in opt_cfg["candidate_models"]],
+        search_dirs=s13["model_search_dirs"],
+        quality_floor=dict(opt_cfg["quality_floor"]),
+        s9_encoder_names=s13_llm_names,
+        optional_models=opt_models,
+    )
+    admitted_map = {r.name: r for r in admitted_results}
+
+    # Prevent double-counting Nemotron 1-seed and 2-seed inside the same pool
+    drop_nemotron_1seed = False
+    if "llm_nemotron_rerank_1b_v2_2seed" in admitted_map and "llm_nemotron_rerank_1b_v2" in admitted_map:
+        auc_2s = float(admitted_map["llm_nemotron_rerank_1b_v2_2seed"].metrics_l1.get("binary_auc", 0.0))
+        auc_1s = float(admitted_map["llm_nemotron_rerank_1b_v2"].metrics_l1.get("binary_auc", 0.0))
+        drop_nemotron_1seed = auc_2s >= auc_1s - 1e-6
+
+    raw_pool_modes = opt_cfg.get("pool_modes") or {"m5_s13_llm_plus_s10_clean": None}
+    pool_members_map: dict[str, list[ModelResult]] = {}
+    for p_name, m_names in raw_pool_modes.items():
+        if m_names is None:
+            members = list(admitted_results)
+        else:
+            members = [admitted_map[str(m)] for m in m_names if str(m) in admitted_map]
+        if drop_nemotron_1seed:
+            has_2s = any(r.name == "llm_nemotron_rerank_1b_v2_2seed" for r in members)
+            if has_2s:
+                members = [r for r in members if r.name != "llm_nemotron_rerank_1b_v2"]
+        if not members:
+            raise RuntimeError(f"Pool mode '{p_name}' has 0 quality-floor-admitted models.")
+        pool_members_map[str(p_name)] = members
+
+    target_eval_n = int(opt_cfg["target_eval_n"])
+    n_trials = int(opt_cfg["n_sim_trials"])
+    align_cfg = dict(opt_cfg["test_prior_alignment"])
+    if float(align_cfg.get("delta_oof", 0.0)) != 0.0:
+        raise ValueError("Method-5 / Session 13 requires test_prior_alignment.delta_oof == 0.0.")
+
+    shrink_alphas = [float(a) for a in align_cfg.get("per_venue_shrink_alphas", [0.25, 0.35, 0.50])]
+    if any(a < 0.25 - 1e-9 for a in shrink_alphas):
+        raise ValueError(f"Method-5 / Session 13 requires per_venue_shrink_alphas >= 0.25, got {shrink_alphas}")
+    n_sim_oof_shift = int(align_cfg.get("n_sim_oof_shift", 200))
+    ord_venues = tuple(
+        str(v)
+        for v in (opt_cfg.get("ordinal_logit_meta_stacker", {}) or {}).get(
+            "venues", ("cav", "kr", "lics", "lpnmr")
+        )
+    )
+
+    pool_cv_outputs: dict[str, dict[str, Any]] = {}
+    pool_prior_align: dict[str, dict[str, dict[str, Any]]] = {}
+
+    with resource_monitor("session13_m5_caruana_nested_cv", _LOGGER):
+        for p_name, members in pool_members_map.items():
+            cv_out = evaluate_caruana_strategies_nested_cv(
+                train_ge_df=train_ge_df,
+                admitted_results=members,
+                opt_cfg=opt_cfg,
+                seed=seed,
+                n_trials=n_trials,
+                target_eval_n=target_eval_n,
+                test_df=test_df,
+            )
+            pool_cv_outputs[p_name] = cv_out
+            pool_prior_align[p_name] = {}
+            for s_name in cv_out["strategies_order"]:
+                st_res = cv_out["strategy_results"][s_name]
+                t_star = float(st_res["temperature_nested_oof"])
+                b_star = (
+                    st_res.get("class_bias_nested_oof")
+                    if st_res.get("calibration_mode") == "vector_temp_bias"
+                    else None
+                )
+                te_cal = _apply_temperature_and_bias(cv_out["test_raw"][s_name], t_star, b_star)
+                pool_prior_align[p_name][s_name] = solve_per_venue_shrunk_prior_alignment(
+                    train_ge_df=train_ge_df,
+                    test_df=test_df,
+                    oof_probs_cal=cv_out["oof_cal"][s_name],
+                    test_probs_cal=te_cal,
+                    venues=ord_venues,
+                    shrink_alphas=shrink_alphas,
+                    n_sim_oof_shift=n_sim_oof_shift,
+                    bisection_lo=float(align_cfg["bisection_lo"]),
+                    bisection_hi=float(align_cfg["bisection_hi"]),
+                    bisection_iters=int(align_cfg["bisection_iters"]),
+                    tolerance_pp=float(align_cfg["tolerance_pp"]),
+                    target_eval_n=target_eval_n,
+                    seed=seed,
+                    run_oof_ablation=True,
+                    use_theorem2_selection=False,
+                )
+
+    sel_weights = dict(opt_cfg.get("selection_score_weights", {}) or {}) or {
+        "w_l1": 1.0,
+        "w_p10": 0.50,
+        "w_l2": 0.50,
+        "w_cal_ll": -0.40,
+    }
+    monitor_ids = [int(x) for x in opt_cfg["cav_dnn_monitor_ids"]]
+    cav_max_rank = int(prim_policy["cav_dnn_max_rank"]) if "cav_dnn_max_rank" in prim_policy else None
+
+    policy_sel = select_primary_and_hedge_across_pools(
+        ids_ge=ids_ge,
+        y_ge=y_ge,
+        fzm_ge=fzm_ge,
+        test_df=test_df,
+        fzm_test=fzm_test,
+        pool_cv_outputs=pool_cv_outputs,
+        pool_prior_align=pool_prior_align,
+        primary_policy_cfg=prim_policy,
+        hedge_policy_cfg=hedge_policy,
+        benchmark_gate=dict(opt_cfg["benchmark_gate"]),
+        target_eval_n=target_eval_n,
+        n_trials=n_trials,
+        seed=seed,
+        selection_score_weights=sel_weights,
+        cav_dnn_monitor_ids=monitor_ids,
+        cav_dnn_max_rank=cav_max_rank,
+    )
+
+    cav_dnn_comp = compute_cav_dnn_rank_comparison(
+        monitor_ids=monitor_ids,
+        test_ids=test_ids,
+        s9_primary_prios=policy_sel["primary"]["test_prios"],
+        s9_hedge_prios=policy_sel["hedge"]["test_prios"],
+        s6_hedge_path=s13["s6_hedge_archive_path"],
+        s8_primary_path=s13["s8_primary_archive_path"],
+        s8_hedge_path=s13["s8_hedge_archive_path"],
+        s9_primary_path=s13["s9_primary_archive_path"],
+        s9_hedge_path=s13["s9_hedge_archive_path"],
+        s10_primary_path=s13["s10_primary_archive_path"],
+        s10_hedge_path=s13["s10_hedge_archive_path"],
+        s11_primary_path=s13["s11_primary_archive_path"],
+        s11_hedge_path=s13["s11_hedge_archive_path"],
+        primary_label="M5_S13_Primary",
+        hedge_label="M5_S13_Hedge",
+    )
+
+    s12_5_es_path = Path(s13["artifacts_s12_5_dir"]) / "ensemble_summary.json"
+    s12_5_comp: dict[str, Any] = {}
+    if s12_5_es_path.exists():
+        s12_5_es = json.loads(s12_5_es_path.read_text(encoding="utf-8"))
+        np12_5 = s12_5_es["nested_primary"]
+        l2_12_5 = s12_5_es["layer2_ensemble"]
+        prim_s13 = policy_sel["primary"]
+        s12_5_comp = {
+            "s12_5_l1_mean_298": float(np12_5["mean_298"]),
+            "s12_5_cal_logloss": float(np12_5["logloss_cal"]),
+            "s12_5_l2_mean_298": float(l2_12_5["mean_298"]),
+            "s12_5_l1_auc": float(np12_5["binary_auc"]),
+            "s13_l1_mean_298": float(prim_s13["l1_metrics"]["mean_298"]),
+            "s13_cal_logloss": float(prim_s13["l1_metrics"]["logloss_cal"]),
+            "s13_l2_mean_298": float(prim_s13["l2_metrics"]["mean_298"]),
+            "s13_l1_auc": float(prim_s13["l1_metrics"]["binary_auc"]),
+        }
+
+    summary = _save_multi_pool_session_artifacts(
+        cfg=active_cfg,
+        settings=s13,
+        artifacts_dir=artifacts_s13_dir,
+        train_df=train_df,
+        test_df=test_df,
+        doi_train_df=doi_train_df,
+        admitted_results=admitted_results,
+        admitted_records=admitted_records,
+        rejected_records=rejected_records,
+        pool_members_map=pool_members_map,
+        pool_cv_outputs=pool_cv_outputs,
+        pool_prior_align=pool_prior_align,
+        policy_sel=policy_sel,
+        cav_dnn_comp=cav_dnn_comp,
+        allow_below_benchmark=allow_below_benchmark,
+        out_dir_override=out_dir_override,
+        session_tag="session13_m5",
+        opt_key="optimization_s13_m5",
+        leaderboard_filename="leaderboard_session13_m5.csv",
+        ensemble_prefix="ENSEMBLE_M5_S13",
+        ensemble_family="ensemble_m5_s13",
+        extra_summary_fields={"s12_5_baseline_comparison": s12_5_comp} if s12_5_comp else None,
+    )
+    summary["wall_seconds"] = round(time.perf_counter() - t_start, 2)
+    return summary
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Session 9/10/11/12-M5/12.5-M5 Caruana Ensemble & Prior Alignment Pipeline")
-    parser.add_argument("--config", type=str, default="configs/session9.yaml", help="Path to session9..session12_5_m5 yaml")
+    parser = argparse.ArgumentParser(description="Session 9..13-M5 Caruana Ensemble & Prior Alignment Pipeline")
+    parser.add_argument("--config", type=str, default="configs/session9.yaml", help="Path to session9..session13_m5 yaml")
     parser.add_argument("--eval-only", action="store_true", help="Deterministic re-evaluation mode")
     parser.add_argument("--out-dir", type=str, default=None, help="Optional artifact output directory override")
     parser.add_argument("--profile", type=str, default="auto", choices=["auto", "laptop", "desktop"])
@@ -5032,7 +5389,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     with _resolve_path(cfg.project_root, args.config).open("r", encoding="utf-8") as fh:
         raw_yaml = yaml.safe_load(fh) or {}
 
-    if "optimization_s12_5_m5" in raw_yaml:
+    if "optimization_s13_m5" in raw_yaml:
+        summary = run_session13_m5_caruana_pipeline(
+            cfg=cfg,
+            profile=profile,
+            config_path=args.config,
+            eval_only=bool(args.eval_only),
+            out_dir=args.out_dir,
+            allow_below_benchmark=bool(args.allow_below_benchmark),
+        )
+        _print_session13_m5_summary(summary)
+    elif "optimization_s12_5_m5" in raw_yaml:
         summary = run_session12_5_m5_caruana_pipeline(
             cfg=cfg,
             profile=profile,

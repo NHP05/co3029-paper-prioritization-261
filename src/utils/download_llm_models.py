@@ -209,8 +209,9 @@ def _download_repo(repo_id: str, target_dir: Path, token: str | None) -> None:
 def predownload_llm_models(
     config_path: str | Path = "configs/session12_m5.yaml",
     force: bool = False,
+    model_name: str | None = None,
 ) -> dict[str, Any]:
-    """Download all configured M5 open-weight models into external `../llmmodels`."""
+    """Download all (or one selected) configured M5 open-weight models into external `../llmmodels`."""
     project_root = resolve_project_root()
     cfg_p = Path(config_path)
     yaml_path = cfg_p if cfg_p.is_absolute() else (project_root / cfg_p)
@@ -220,7 +221,8 @@ def predownload_llm_models(
     with yaml_path.open("r", encoding="utf-8") as fh:
         raw_cfg = yaml.safe_load(fh) or {}
 
-    llm_cfg = dict(raw_cfg.get("llm_qlora_m5", {}) or {})
+    llm_section = "llm_vocab_m5" if "llm_vocab_m5" in raw_cfg else "llm_qlora_m5"
+    llm_cfg = dict(raw_cfg.get(llm_section, {}) or {})
     ext_dir_raw = llm_cfg.get("external_llm_models_dir", raw_cfg.get("external_llm_models_dir", "../llmmodels"))
     external_llm_dir = resolve_external_llm_dir(project_root, ext_dir_raw)
     external_llm_dir.mkdir(parents=True, exist_ok=True)
@@ -235,6 +237,10 @@ def predownload_llm_models(
     print(f"[WP0] external_llm_dir={external_llm_dir} | hf_token_loaded={bool(token)} | mode=httpx_resumable", flush=True)
 
     models_cfg = dict(llm_cfg.get("models", {}) or {})
+    if model_name is not None:
+        if model_name not in models_cfg:
+            raise KeyError(f"Model '{model_name}' not found under {llm_section}.models in {yaml_path}")
+        models_cfg = {model_name: models_cfg[model_name]}
     manifest: dict[str, Any] = {
         "external_llm_dir": str(external_llm_dir),
         "models": {},
@@ -304,7 +310,9 @@ def predownload_llm_models(
             f"{k:<32} | {info['active_repo_id']:<34} | {info['n_files']:>5} | {info['total_gb']:>9.3f} | {status}"
         )
 
-    art_dir = project_root / str(raw_cfg.get("artifacts_s12_dir", "artifacts/session12_m5"))
+    art_key = "artifacts_s13_dir" if "llm_vocab_m5" in raw_cfg else "artifacts_s12_dir"
+    art_default = "artifacts/session13_m5" if "llm_vocab_m5" in raw_cfg else "artifacts/session12_m5"
+    art_dir = project_root / str(raw_cfg.get(art_key, art_default))
     art_dir.mkdir(parents=True, exist_ok=True)
     out_manifest = art_dir / "wp0_download_manifest.json"
     out_manifest.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
@@ -316,8 +324,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Pre-download open-weight LLMs into external ../llmmodels")
     parser.add_argument("--config", type=str, default="configs/session12_m5.yaml")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--model", type=str, default=None, help="Optional single model key to download")
     args = parser.parse_args(argv)
-    predownload_llm_models(config_path=args.config, force=args.force)
+    predownload_llm_models(config_path=args.config, force=args.force, model_name=args.model)
     return 0
 
 
