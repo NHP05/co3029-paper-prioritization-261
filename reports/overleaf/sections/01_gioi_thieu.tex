@@ -1,0 +1,48 @@
+\section{Giới thiệu chung và Đặt vấn đề}
+\label{sec:gioi_thieu}
+
+\subsection{Bối cảnh và chân dung nhà nghiên cứu mục tiêu}
+
+Khối lượng công bố tại các hội nghị hàng đầu trong ngành Khoa học Máy tính tăng trưởng nhanh khiến nhà nghiên cứu không thể đọc toàn bộ kỷ yếu của từng hội nghị. Trong bộ dữ liệu thực nghiệm của đề tài, chân dung người dùng mục tiêu (\textit{stakeholder}) là một nhà nghiên cứu hoạt động tại vùng giao thoa giữa bốn hướng chuyên sâu: \textbf{Lập trình Logic và Giải tập trả lời} (\texttt{ICLP}, \texttt{LPNMR}), \textbf{Biểu diễn Tri thức và Suy luận} (\texttt{KR}), \textbf{Kiểm chứng Hình thức và Hệ thống Nơ-ron--Ký hiệu} (\texttt{CAV}), và \textbf{Logic trong Khoa học Máy tính} (\texttt{LICS}).
+
+Nhu cầu thực tế của nhà nghiên cứu có tính hai mặt rõ rệt: (1) những bài báo thực sự phù hợp với mối quan tâm nghiên cứu cần được đưa lên đầu danh sách để tiết kiệm thời gian đọc (nhãn ưu tiên $4$--$5$ đứng trước nhãn $2$--$3$); và (2) danh sách đề xuất phải đảm bảo độ bao phủ đủ rộng các bài đáng đọc ($\text{Label} \in \{2,3,4,5\}$) nhưng đồng thời \textbf{loại bỏ hoàn toàn} các bài ngoài chủ đề hoặc các trang mục lục/lời nói đầu ($\text{Label}=1$) nhằm tránh làm loãng danh sách khuyến nghị.
+
+\subsection{Phát biểu bài toán, đầu vào, đầu ra và ràng buộc}
+
+\begin{itemize}
+  \item \textbf{Đầu vào:} Tập huấn luyện \texttt{data/raw/train.csv} gồm $2{,}494$ dòng có nhãn thứ bậc $y_i \in \{1,2,3,4,5\}$ cùng 6 trường siêu dữ liệu (\texttt{id}, \texttt{title}, \texttt{venue}, \texttt{year}, \texttt{authors}, \texttt{doi}); tập kiểm tra \texttt{data/raw/Test.csv} gồm $596$ dòng ẩn nhãn với cấu trúc tương đồng (và một tệp mẫu \texttt{data/raw/Submission.csv}).
+  \item \textbf{Đầu ra:} Một tệp CSV duy nhất \texttt{submissions/submission.csv} gồm hai cột \texttt{id,priority} chứa đúng $596$ mã bài theo đúng thứ tự của \texttt{Submission.csv}, với mọi giá trị $\text{priority}_i \in [0, +\infty)$ là số thực hữu hạn. Quy ước: $\text{priority}_i = 0$ nghĩa là \emph{không khuyến nghị} (cắt bỏ khỏi danh sách đọc); $\text{priority}_i > 0$ nghĩa là \emph{khuyến nghị}, giá trị càng cao thì đọc càng sớm. Khi hai bài có điểm bằng nhau, bộ chấm sắp xếp theo thứ tự từ điển tăng dần của chuỗi \texttt{str(id)}.
+  \item \textbf{Ràng buộc hệ thống và liêm chính học thuật (\texttt{Rules.txt} Mục 2, 5, 7):} (i) Hệ thống phải sử dụng ít nhất một nhóm phương pháp giảng dạy trong học phần (Phân lớp, Hồi quy, Phân cụm, hoặc Tập phổ biến/Luật kết hợp) làm nền tảng thực chất; (ii) mọi nguồn dữ liệu công khai bên ngoài và mô hình tiền huấn luyện đều phải khai báo nguồn, giấy phép và xử lý đối xứng phi-nhãn; (iii) tuyệt đối không sử dụng nhãn kiểm tra ẩn, không tinh chỉnh thủ công theo từng ID, và phải tái lập chính xác tệp nộp cuối cùng từ kho mã GitHub trên môi trường chuẩn hóa.
+\end{itemize}
+
+\subsection{Cấu trúc toán học của độ đo HarmonicDCG@298 và động lực cắt ngưỡng}
+
+Tập kiểm tra $596$ bài được chia ẩn thành hai tập độc lập gồm $N_{\text{split}} = 298$ bài cho Public Leaderboard và $298$ bài cho Private Leaderboard. Trên mỗi nửa $298$ bài, gọi danh sách các bài được gán $\text{priority} > 0$ sau khi sắp giảm dần theo $\text{priority}$ (phá hòa theo chuỗi \texttt{id}) là $\pi = (\pi_1, \dots, \pi_m)$ với $m \le 298$. Độ lợi hữu ích và trọng số chiết khấu vị trí tại thứ hạng $r \in \{1,\dots,m\}$ được định nghĩa theo đặc tả chính thức của cuộc thi \cite{co3029_overview}, kế thừa hệ số chiết khấu lôgarit của DCG \cite{jarvelin2002dcg}:
+\begin{equation}
+  g_r = \frac{y_{\pi_r} - 1}{4} \in \{0,\; 0{,}25,\; 0{,}50,\; 0{,}75,\; 1{,}00\}, \qquad
+  w_r = \frac{1}{\log_2(r + 1)}.
+  \label{eq:gain_discount}
+\end{equation}
+Từ đó, thành phần \textbf{Độ phù hợp có trọng số vị trí (Relevance $Q$)} và thành phần \textbf{Độ phủ bài đáng đọc (Coverage / Recall $R$)} được xác định lần lượt là:
+\begin{equation}
+  Q = \frac{\sum_{r=1}^{m} w_r g_r}{\sum_{r=1}^{m} w_r}, \qquad
+  R = \frac{\sum_{r=1}^{m} \mathbb{I}(y_{\pi_r} > 1)}{\sum_{i=1}^{298} \mathbb{I}(y_i > 1)}, \qquad
+  \text{HarmonicDCG@298} = \frac{2QR}{Q + R}.
+  \label{eq:hdg}
+\end{equation}
+
+Phương trình \eqref{eq:hdg} bộc lộ hai hệ quả định lượng mang tính quyết định đối với toàn bộ thiết kế giải pháp:
+\begin{enumerate}
+  \item \textbf{Hiệu ứng pha loãng từ nhãn 1 (\textit{Label-1 Dilution}):} Một bài có $y=1$ được giữ lại ($\text{priority}>0$) đóng góp $0$ vào tử số của $Q$ và $0$ vào tử số của $R$, nhưng lại cộng thêm trọng số dương $w_r$ vào mẫu số $\sum_{r=1}^{m} w_r$ của $Q$, kéo giảm trực tiếp cả $Q$ lẫn $\text{HarmonicDCG@298}$. Trên mô phỏng 1.000 lần chia ngẫu nhiên $596 \to 298 + 298$ (2.000 tập con) đối với tập đích \texttt{id >= 713} ($n=1{,}781$), chiến lược \textbf{Oracle Keep-All} (biết trước hoàn hảo thứ tự nhãn nhưng giữ tất cả 298 bài) chỉ đạt \textbf{$0{,}58039$}, trong khi \textbf{Oracle Exact Cut} (loại chính xác mọi bài nhãn 1) đạt \textbf{$0{,}75498$} --- chênh lệch tới \textbf{$+0{,}17460$}!
+  \item \textbf{Tách biệt hai bài toán con liên kết:} Muốn đạt điểm cao, hệ thống vừa phải (a) \textbf{xếp hạng chính xác} theo độ lợi kỳ vọng $\mu_i = \mathbb{E}[g_i \mid x_i]$ ở các vị trí đầu danh sách, vừa phải (b) \textbf{giải bài toán chọn tập con giữ/loại} cân bằng độ tăng biên của $R$ (nhờ giữ thêm bài có $P(y_i>1)$ vừa phải, đặc biệt là nhóm nhãn $2$) với độ giảm biên của $Q$.
+\end{enumerate}
+
+\subsection{Các câu hỏi nghiên cứu trọng tâm}
+
+Báo cáo được tổ chức nhằm trả lời có bằng chứng định lượng bốn câu hỏi nghiên cứu (\textit{Research Questions}):
+\begin{itemize}
+  \item \textbf{RQ1 (Biểu diễn học thuật \& 4 trụ cột CO3029):} Việc kết hợp siêu dữ liệu làm giàu công khai đối xứng với cả 4 trụ cột môn học (Luật kết hợp FP-Growth, Phân cụm, Khai phá đồ thị thực thể, và Phân lớp/Hồi quy--LTR) cải thiện bao nhiêu so với nền văn bản thô chỉ dùng tiêu đề?
+  \item \textbf{RQ2 (Kiểm soát rò rỉ \& Lỗi cấu trúc ngầm):} Những nguồn rò rỉ hoặc sai lệch nào trong dữ liệu bảng/đồ thị (dịch chuyển \texttt{id=713}, lỗi \texttt{np.ndarray} Parquet, đảo chiều LOO-TE, rò rỉ trùng tác giả) làm sai lệch đánh giá cục bộ, và giao thức kiểm định đa tầng khắc phục chúng như thế nào?
+  \item \textbf{RQ3 (Hậu xử lý tối ưu trực tiếp độ đo):} Tối ưu trực tiếp hàm mục tiêu $\text{HarmonicDCG@298}$ (hiệu chuẩn xác suất lồng nhau, căn chỉnh tiên nghiệm theo hội nghị và chọn tập con tối ưu Bayes trên vùng $K \in [325,332]$) mang lại mức tăng bao nhiêu so với xếp hạng điểm thô hoặc cắt ngưỡng cố định?
+  \item \textbf{RQ4 (Đa dạng hóa phi-LLM \& Phòng ngừa phương sai Private LB):} Một kiến trúc thuần phi-LLM (0-LLM, 0-API) kết hợp hai hệ mô hình trực giao (\texttt{S23 LD1} và \texttt{S16 Hedge}) có đủ sức tiệm cận trần của mô hình ngôn ngữ sinh cỡ lớn trong khi kiểm soát phương sai 298 bài trên Private LB hay không?
+\end{itemize}

@@ -1,0 +1,145 @@
+\section{Đánh giá Thực nghiệm, Phân tích Lỗi và Tính Công bằng}
+\label{sec:danh_gia}
+
+\subsection{Giao thức kiểm định đa tầng chống rò rỉ dữ liệu}
+
+Để so sánh các phương pháp công bằng trên cùng phân hoạch và cùng quy tắc chấm điểm (\texttt{Rules.txt} Mục 7), chúng tôi xây dựng ba tầng kiểm định chéo chuẩn hóa trên tập miền đích \texttt{id >= 713} ($n=1{,}781$), kết hợp kiểm thử bất biến nhiễu nhãn (\textit{label-perturbation invariance}):
+\begin{enumerate}
+  \item \textbf{Tầng 1 (\texttt{L1} 5$\times$5 Repeated StratifiedGroupKFold \& \texttt{Strict 10-Fold}):} Phân tầng theo cặp \texttt{(venue, Label)} và gom nhóm bắt buộc theo \texttt{duplicate\_group} (đảm bảo $0$ bài trùng lặp nằm khác phía Train--Val). Các bài miền cũ \texttt{id < 713} chỉ được phép vào tập huấn luyện nội fold, không bao giờ xuất hiện ở tập đánh giá.
+  \item \textbf{Tầng 2 (\texttt{L2\_true\_author\_group} 5-Fold):} Tách theo thành phần liên thông của đồ thị thực thể tác giả \texttt{author\_oa\_id}, đảm bảo \textbf{0\% giao nhau về tác giả} giữa tập huấn luyện và tập kiểm định, đo lường chính xác năng lực khái quát hóa trên tác giả mới.
+  \item \textbf{Mô phỏng đúng cơ chế chấm 298 bài:} Trên mỗi tập dự đoán ngoài mẫu, chạy cố định $1{,}000$ lần rút ngẫu nhiên $596$ bài chia đôi thành hai nửa $298$ bài ($2{,}000$ lần chấm với \texttt{seed=42}) để ghi nhận đồng thời $\text{Mean HDG@298}$, phân vị rủi ro $\text{P10}$, độ lệch chuẩn $\text{SD}$, hai thành phần $Q$ và $R$, Binary $\text{AUC}$, tương quan thứ bậc có điều kiện $\text{Cond }\rho$ (trên $y>1$), và $\text{Calibrated LogLoss}$ 5 lớp.
+\end{enumerate}
+
+\subsection{Tiến trình thực nghiệm đầy đủ từ Phiên 1 đến Phiên 27}
+
+Bảng~\ref{tab:evolution} và Hình~\ref{fig:trajectory} tổng hợp tiến trình thực nghiệm đầy đủ xuyên suốt 27 phiên, bao gồm cả các thử nghiệm tăng trưởng mạnh lẫn các thử nghiệm thất bại/đối chứng (được báo cáo minh bạch theo yêu cầu liêm chính khoa học).
+
+\begin{table}[H]
+\centering
+\caption{Tiến trình thực nghiệm các mốc chính từ S1 đến S27 LD5 (Public LB là giá trị Kaggle ghi nhận thực tế).}
+\label{tab:evolution}
+\small
+\begin{tabular}{llrrrl}
+\toprule
+\textbf{Phiên} & \textbf{Đột phá kỹ thuật / Cấu hình chính} & \textbf{Loại} & \textbf{Giữ (\%)} & \textbf{Public LB} & \textbf{Vai trò / Ghi chú} \\
+\midrule
+S1 & Làm sạch + FP-Growth CARs + Sparse Linear & 0-LLM & --- & 0{,}60953 & Mốc nền ban đầu \\
+S2 & Tổ hợp 7 họ Học máy cổ điển (GBDT, Kernel, LP) & 0-LLM & 58{,}56\% & 0{,}63457 & $+0{,}02504$ vs S1 \\
+S4 & Làm giàu học thuật v2 (Abstract/TLDR) + Dense MLP & 0-LLM & 57{,}89\% & 0{,}64702 & $+0{,}01245$ vs S2 \\
+S6 & Vector nhúng đóng băng (BGE/E5/SPECTER) + Calib & 0-LLM & 57{,}21\% & 0{,}65023 & Vượt mốc 0{,}650 \\
+S8 & Cầu nối Full-2494 + Tinh chỉnh \texttt{ft\_bge\_large\_v3} & 0-LLM & 56{,}71\% & 0{,}65108 & Ổn định đa họ \\
+S9 & SWA-Lite + Caruana Logit Blend + Vector Calib & 0-LLM & 56{,}04\% & 0{,}65492 & Giảm phương sai \\
+S10H & Pure Tabular v5 + Cross-Encoder Persona + Căn chỉnh & 0-LLM & 55{,}03\% & 0{,}66528 & Bước nhảy $+0{,}01036$ \\
+S11.5 & 3-Seed \texttt{bge-reranker-v2-m3} Cross-Encoder & 0-LLM & 55{,}20\% & 0{,}66535 & Kỷ lục 0-LLM giai đoạn đầu \\
+\midrule
+\textit{S13H} & \textit{Đối chứng lịch sử 2-LLM Vocab-Logit (đã xóa ở S18)} & \textit{LLM} & \textit{54{,}53\%} & \textit{0{,}66876} & \textit{Chỉ đối chứng; không chốt} \\
+\textit{S14H} & \textit{Đối chứng 4-LLM (Qwen3-8B + Gemma-4, đã xóa)} & \textit{LLM} & \textit{54{,}53\%} & \textit{0{,}66601} & \textit{Tăng nhiễu biên vs S13H} \\
+\midrule
+S15P & Vá lỗi \texttt{np.ndarray} Parquet + Đồ thị tác giả v8 & 0-LLM & 53{,}02\% & 0{,}66302 & $\kappa=1{,}12$ cắt quá chặt \\
+\textbf{S16H} & \textbf{Pure Non-LLM DM v9 (Labs + Cited Titles + ResNet)} & \textbf{0-LLM} & \textbf{54{,}87\%} & \textbf{0{,}66810} & \textbf{Bản chốt \#2 (Hedge)} \\
+S18P & Xóa sạch LLM + DM v11 (Pages/arXiv/ID-Lag) + $\gamma$ & 0-LLM & 55{,}87\% & 0{,}66615 & $U=\mu+\gamma p$ thắng $+0{,}00221$ \\
+S19H & RAG Exemplar CE 1024-tok + LPNMR Year Offset & 0-LLM & 62{,}25\% & 0{,}66650 & Giữ 62{,}25\% pha loãng $Q$ \\
+S20P & Đồng bộ UTF-8 + Strict 10F (0 Fine-Tuning) & 0-LLM & 54{,}87\% & 0{,}64864 & Đối chứng vai trò Encoder \\
+S21P & TabICL v2 + S18/19 Pure Non-LLM ($K=325$) & 0-LLM & 54{,}53\% & 0{,}66732 & Cắt chặt phục hồi $+0{,}00082$ \\
+\textit{S22} & \textit{Thử nghiệm Gemini API (đã loại bỏ mã nguồn)} & \textit{API} & \textit{55{,}03\%} & \textit{0{,}66224} & \textit{Tụt $-0{,}00508$; loại bỏ} \\
+\textbf{S23 LD1} & \textbf{Strict 10F + Vá đảo chiều LOO + MC Exact HDG} & \textbf{0-LLM} & \textbf{55{,}70\%} & \textbf{0{,}66842} & \textbf{Bản chốt \#1 (Primary)} \\
+S24 LD2 & LLRD toàn chiều sâu + Trộn muộn 3 nhánh & 0-LLM & 54{,}87\% & 0{,}66528 & Phương sai biên tăng nhẹ \\
+S25 LD3 & Bổ sung SPECTER2 + SciBERT & 0-LLM & 55{,}03\% & 0{,}66270 & SPECTER2 quá khớp biên CAV \\
+S26 LD4 & Loại SPECTER2 + Bộ ba S23/S16H/S21P ($K=331$) & 0-LLM & 55{,}54\% & 0{,}66563 & Phục hồi $+0{,}00293$ vs S25 \\
+S27 LD5 & Cặp thuần 40\% S23 + 60\% S16H ($K=328$, 0-S21P) & 0-LLM & 55{,}03\% & 0{,}66524 & Xác nhận tách riêng S23 \& S16H \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_s1_to_s27_trajectory.png}
+  \caption{Tiến trình Public LB từ Phiên 1 đến Phiên 27 phân biệt rõ chuỗi thuần 0-LLM với các mốc đối chứng LLM/API bị loại (trái), và đường đánh đổi Relevance ($Q$) -- Coverage ($R$) xác định vùng vàng $K \in [325, 332]$ (phải).}
+  \label{fig:trajectory}
+\end{figure}
+
+\subsection{Phân tích thành phần điểm ($Q$, $R$, AUC theo hội nghị) và tính trực giao của hai bản chốt}
+
+Bảng~\ref{tab:component_scores} báo cáo đầy đủ mọi thành phần điểm (không chỉ tổng điểm có lợi nhất) cho cả hai bản chốt cuối cùng, đồng thời tách biệt minh bạch điểm trên \texttt{Strict 10-Fold} thuần túy với điểm trộn muộn \texttt{Mixed Unified} của \texttt{S23 LD1}. Hình~\ref{fig:ortho_venues} trực quan hóa sự phân hóa độ khó giữa 4 hội nghị và cấu trúc trực giao của cặp nộp Private LB.
+
+\begin{table}[H]
+\centering
+\caption{Bảng điểm thành phần đầy đủ của hai bản chốt Private LB và so sánh theo từng hội nghị (\texttt{id >= 713}).}
+\label{tab:component_scores}
+\small
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+\textbf{Hệ thống / Giao thức} & \textbf{AUC} & \textbf{Cond $\rho$} & \textbf{CalLL} & \textbf{HDG@298} & \textbf{P10} & \textbf{$Q$} & \textbf{$R$} & \textbf{CAV/KR/LICS/LPNMR} \\
+\midrule
+S23 Strict 10-Fold (thuần) & 0{,}78047 & 0{,}55017 & 1{,}20823 & 0{,}60054 & 0{,}57337 & 0{,}51783 & 0{,}71608 & 0{,}767 / 0{,}825 / 0{,}688 / 0{,}885 \\
+\textbf{Final \#1: S23 Mixed Unified} & \textbf{0{,}82840} & \textbf{0{,}59974} & 1{,}13661 & 0{,}62819 & 0{,}60304 & 0{,}54022 & 0{,}75168 & 0{,}810 / 0{,}868 / 0{,}766 / 0{,}934 \\
+\textbf{Final \#2: S16 Hedge (12 mod.)} & \textbf{0{,}83171} & 0{,}59717 & \textbf{1{,}12571} & \textbf{0{,}63299} & \textbf{0{,}60814} & \textbf{0{,}54721} & \textbf{0{,}75190} & 0{,}825 / 0{,}858 / 0{,}767 / 0{,}941 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig3_final_pair_orthogonality_and_venues.png}
+  \caption{So sánh Binary ROC-AUC theo từng hội nghị cho thấy \texttt{LICS} khó nhất và \texttt{LPNMR} sắc nét nhất (trái), và biểu đồ phân tán 596 điểm ưu tiên kiểm chứng độ trực giao 41 bài đảo biên giữa Final \#1 (\texttt{S23}) và Final \#2 (\texttt{S16H}) (phải).}
+  \label{fig:ortho_venues}
+\end{figure}
+
+Ba nhận định thực nghiệm quan trọng rút ra từ Bảng~\ref{tab:component_scores} và các thí nghiệm đối chứng:
+\begin{enumerate}
+  \item \textbf{Sự phân hóa độ khó theo hội nghị:} \texttt{LPNMR} đạt AUC tới $0{,}934$--$0{,}941$ và \texttt{KR} đạt $0{,}858$--$0{,}868$ nhờ đặc trưng tác giả/chuyên mục rất nhất quán với mối quan tâm Logic Programming \& KR. Ngược lại, \texttt{LICS} chỉ đạt AUC $\approx 0{,}766$--$0{,}767$ do ngữ nghĩa lý thuyết toán học tinh tế, độ dài tiêu đề ngắn và tỷ lệ bài nhãn $2$ rất cao sát biên quyết định.
+  \item \textbf{Giá trị thực nghiệm từ các thử nghiệm âm tính (Negative Ablations):}
+  \begin{itemize}
+    \item \emph{Không tinh chỉnh bộ mã hóa (\texttt{S20P = 0{,}64864}):} Giảm mạnh $-0{,}01978$ so với \texttt{S23 LD1}, chứng minh tinh chỉnh đối chiếu ngữ nghĩa phi-LLM ($\le 568$M) mang lại tín hiệu sâu mà vector đóng băng không thay thế được.
+    \item \emph{Quá khớp miền của \texttt{SPECTER2} \cite{singh2023specter2} (\texttt{S25 LD3 = 0{,}66270}):} Dù nâng nhẹ mixed-CV, \texttt{SPECTER2} làm nhiễu ranh giới \texttt{CAV} và kéo tụt Public LB $-0{,}00258$; ngay khi loại bỏ \texttt{SPECTER2} ở \texttt{S26 LD4}, điểm phục hồi lập tức $+0{,}00293$ lên $0{,}66563$.
+    \item \emph{Trộn trung điểm vs tách cặp trực giao (\texttt{S27 LD5 = 0{,}66524}):} Phép trộn tuyến tính 40\% \texttt{S23} + 60\% \texttt{S16H} tại $K=328$ tạo trung điểm (cách S23 20 bài và S16H 21 bài) nhưng đạt điểm thấp hơn cả hai mô hình thành phần, xác nhận chiến lược giữ riêng hai hệ mô hình trực giao (\texttt{S23} và \texttt{S16H}, 309 bài cùng giữ, 23 bài chỉ S23 giữ, 18 bài chỉ S16H giữ, $r_{\text{all}} = 0{,}96196$) là tối ưu về quản trị rủi ro cho hai suất Private LB.
+  \end{itemize}
+  \item \textbf{Cân bằng $Q$ và $R$:} Trên mô phỏng 298 bài, cả hai bản chốt đều đạt điểm cân bằng tối ưu quanh $Q \approx 0{,}540$--$0{,}547$ và $R \approx 0{,}752$, vượt xa điểm cắt lỏng (làm giảm $Q$) và điểm cắt chặt (làm giảm $R$).
+\end{enumerate}
+
+\subsection{Phân tích sai số đại diện (Representative Failure Cases)}
+
+Để hiểu rõ giới hạn hiện tại của hệ thống thay vì chỉ nhìn tổng điểm, Hình~\ref{fig:error_cal}a và Bảng~\ref{tab:error_cases} trích xuất trực tiếp các trường hợp sai số ngoài mẫu (OOF) điển hình nhất của \texttt{S23 LD1} từ \texttt{reports/report\_evidence\_pack.json}.
+
+\begin{table}[H]
+\centering
+\caption{Các ca sai số ngoài mẫu (OOF) đại diện của Final \#1 (\texttt{S23 LD1}) trên tập \texttt{id >= 713}.}
+\label{tab:error_cases}
+\small
+\begin{tabularx}{\textwidth}{lcrrrp{6.8cm}}
+\toprule
+\textbf{Loại lỗi} & \textbf{ID (Venue)} & \textbf{Nhãn} & \textbf{$\hat{p}$} & \textbf{$\hat{g}$} & \textbf{Tiêu đề bài báo \& Nguyên nhân miền} \\
+\midrule
+\multirow{3}{*}{Dương tính giả (FP)}
+ & 1146 (\texttt{kr}) & 1 & 0{,}970 & 0{,}756 & \textit{iCon: A Diagrammatic Theorem Prover for Ontologies.} (Từ khóa Ontology/Prover rất gần gu nhưng hướng biểu diễn đồ họa ngoài mối quan tâm.) \\
+ & 2609 (\texttt{lics}) & 1 & 0{,}948 & 0{,}693 & \textit{Symbolic Time and Space Tradeoffs for Probabilistic Verification.} (Xác suất hình thức có độ chồng từ vựng cao với kiểm chứng mô hình.) \\
+ & 1651 (\texttt{cav}) & 1 & 0{,}939 & 0{,}743 & \textit{Certified Private Inference on Neural Networks via Lipschitz...} (Gần cụm kiểm chứng mạng nơ-ron nhưng thiên về bảo mật riêng tư.) \\
+\midrule
+\multirow{3}{*}{Âm tính giả (FN)}
+ & 1926 (\texttt{cav}) & 4 & 0{,}315 & 0{,}369 & \textit{The Move Prover.} (Tiêu đề cực ngắn 3 từ, bài công cụ blockchain ít trùng tác giả với tập huấn luyện.) \\
+ & 1580 (\texttt{cav}) & 4 & 0{,}319 & 0{,}348 & \textit{Towards Benchmarking of Solidity Verification Tools.} (Chủ đề hợp đồng thông minh hiếm trong tập huấn luyện nhưng được đánh giá cao.) \\
+ & 1344 (\texttt{lpnmr}) & 4 & 0{,}343 & 0{,}410 & \textit{QMaxSATpb: A Certified MaxSAT Solver.} (Tiêu đề ngắn dạng tên công cụ giải MaxSAT ít ngữ cảnh văn bản.) \\
+\midrule
+\multirow{2}{*}{Lỗi thứ tự (L5)}
+ & 2383 (\texttt{lics}) & 5 & 0{,}667 & 0{,}391 & \textit{Soundness of reset workflow nets.} (Được giữ lại nhưng $\hat{g}$ thấp khiến bị xếp sâu dù nhãn thực là 5.) \\
+ & 3049 (\texttt{lics}) & 5 & 0{,}544 & 0{,}426 & \textit{Duality in Computer Science.} (Tiêu đề tổng quát 4 từ, khó nhận diện mức độ ưu tiên tuyệt đối chỉ từ siêu dữ liệu.) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig4_error_analysis_and_calibration.png}
+  \caption{Giải phẫu phân bố xác suất OOF $\hat{P}(y>1)$ theo 5 mức nhãn thực của \texttt{S23 LD1} cho thấy đuôi FP tự tin cao và đuôi FN tiêu đề ngắn (trái), cùng hiệu quả kiểm soát dịch chuyển tiên nghiệm theo hội nghị trên Test của \texttt{S16 Hedge} đạt $\max|\Delta|=0{,}79$pp (phải).}
+  \label{fig:error_cal}
+\end{figure}
+
+Hai quy luật sai số nổi bật từ Bảng~\ref{tab:error_cases} và kiểm toán \texttt{wp1\_error\_discovery.json}: (1) \textbf{Nhóm FP tự tin cao} ($60$ ca điển hình có từ khóa \textit{probabilistic}, \textit{ontologies}, \textit{learning}, \textit{networks}) sở hữu tỷ lệ tác giả thuộc miền AI/ML trung bình cao hơn hẳn ($0{,}300$ so với $0{,}135$ ở các bài nhãn 1 khác), cho thấy mô hình dễ bị đánh lừa bởi sự gần gũi từ vựng bề mặt khi thiếu toàn văn bài báo; và (2) \textbf{Nhóm FN giá trị cao và lỗi thứ tự nhãn 5} chủ yếu rơi vào các bài công cụ có tiêu đề rất ngắn (3--4 từ như \textit{The Move Prover}, \textit{Duality in Computer Science}) hoặc nằm ở tiểu lĩnh vực hẹp ít nút liên kết trong đồ thị đồng tác giả.
+
+\subsection{Kiểm toán rò rỉ dữ liệu, thiên lệch lấy mẫu và rủi ro quá khớp Leaderboard}
+
+\begin{itemize}
+  \item \textbf{Chứng nhận chống rò rỉ (\textit{Zero-Leakage Audit}):} Mọi đặc trưng giám sát nội fold (FP-Growth CARs, Inner-OOF TE, Lan truyền nhãn đồ thị, hiệu chuẩn nhiệt độ/độ lệch lồng nhau) đều vượt qua kiểm thử nhiễu nhãn tập kiểm định với độ lệch tuyệt đối bằng không ($\Delta_{\text{OOF}} = 0{,}0$), và hiệu chuẩn năm chỉ tác động lên \texttt{lpnmr} ($\text{non\_lpnmr\_max\_abs\_diff} = 0{,}0$). Việc làm giàu siêu dữ liệu công khai là hoàn toàn phi-nhãn và đối xứng ($|\Delta| \le 2{,}63\text{pp}$).
+  \item \textbf{Minh bạch giữa Strict CV và Mixed-Fold Late Fusion:} Trong \texttt{S23 LD1}, chúng tôi báo cáo song song cả hai thước đo: \texttt{Strict 10-Fold} đạt $\text{AUC}=0{,}78047$, $\text{HDG@298}=0{,}60054$ (đo đúng phần mô hình mới sạch 100\% trên một phân hoạch đơn), còn \texttt{Mixed Unified} đạt $\text{AUC}=0{,}82840$, $\text{HDG@298}=0{,}62819$ khi kết hợp muộn xác suất 5 bộ mã hóa lịch sử huấn luyện trên phân hoạch 5$\times$5 khác. Nhờ vậy, báo cáo tuyệt đối không đánh đồng điểm trộn muộn với ước lượng sạch ngoài mẫu.
+  \item \textbf{Bất định chia đôi 298 bài và chống quá khớp Public LB:} Trên 1.000 phép mô phỏng chia ngẫu nhiên $596 \to 298 + 298$, độ lệch chuẩn giữa các tập 298 bài là $\text{SD} \approx 0{,}0191$ và khoảng chênh phân vị 90\% giữa Public và Private (\texttt{p90\_pub\_priv\_gap}) lên tới $0{,}0482$. Do đó, chênh lệch $0{,}001$--$0{,}003$ trên Public LB hoàn toàn có thể đảo chiều trên Private LB. Chúng tôi nghiêm túc tuân thủ \texttt{Rules.txt} Mục 7: không dùng điểm Public LB như nhãn huấn luyện, không chỉnh tay từng ID, và tận dụng cả hai suất chọn Private LB cho hai hệ thống trực giao tốt nhất (\texttt{S23 LD1 0{,}66842} và \texttt{S16 Hedge 0{,}66810}) nhằm cực tiểu hóa rủi ro dao động giữa hai nửa tập kiểm tra.
+\end{itemize}

@@ -1,0 +1,148 @@
+\section{Thiết kế Giải pháp và Hiện thực Kiến trúc}
+\label{sec:giai_phap}
+
+\subsection{Kiến trúc tổng thể hệ thống thuần phi-LLM (0-LLM, 0-API)}
+
+Hệ thống được thiết kế theo triết lý khai phá dữ liệu đa tầng hoàn toàn không dùng mô hình ngôn ngữ sinh (\textbf{0-LLM}) và không gọi API trực tuyến khi suy luận (\textbf{0-API}), bao gồm 107 mô-đun Python sạch (86.527 dòng mã trong \texttt{src/}) không chứa đường dẫn tuyệt đối, không hằng số phần cứng cố định và không ghi cứng bất kỳ mã ID bài báo nào. Sơ đồ kiến trúc vector tổng thể từ dữ liệu thô đến hai tệp nộp trực giao cuối cùng được minh họa ở Hình~\ref{fig:arch_tikz}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  node distance=0.55cm and 0.65cm,
+  box/.style={rectangle, rounded corners=4pt, draw=hcmutDark, line width=0.8pt, fill=softBg, align=center, minimum height=1.05cm, inner sep=5pt},
+  pillar/.style={rectangle, rounded corners=3pt, draw=accentBlue, line width=0.8pt, fill=blue!5, align=center, minimum height=0.95cm, text width=3.2cm, inner sep=4pt},
+  finalbox/.style={rectangle, rounded corners=4pt, draw=accentTeal, line width=1.1pt, fill=teal!7, align=center, minimum height=1.15cm, text width=5.6cm, inner sep=5pt},
+  outbox/.style={rectangle, rounded corners=4pt, draw=hcmutNavy, line width=1.2pt, fill=hcmutNavy!8, align=center, minimum height=1.0cm, text width=6.6cm, inner sep=5pt},
+  arr/.style={-{Stealth[length=2.4mm]}, thick, color=hcmutDark}
+]
+
+% Layer 1: Inputs & Cleaning
+\node[box, text width=5.4cm] (raw) {\textbf{Dữ liệu gốc (\texttt{data/raw/})}\\2.494 Train + 596 Test\\Làm sạch đối xứng (\texttt{io\_cleaner.py})};
+\node[box, text width=5.8cm, right=1.1cm of raw] (enr) {\textbf{Làm giàu công khai đối xứng (\texttt{data/external/})}\\OpenAlex + S2 + CrossRef + arXiv + TOC\\Kiểm định đối xứng $|\Delta| \le 2{,}63\text{pp}$};
+
+% Layer 2: 4 CO3029 Course Pillars + Encoders
+\node[pillar, below=0.9cm of raw, xshift=-1.6cm] (p1) {\textbf{Trụ cột 1: Luật kết hợp}\\FP-Growth CARs\\(\texttt{itemset\_rules.py})};
+\node[pillar, right=0.35cm of p1] (p2) {\textbf{Trụ cột 2: Phân cụm}\\Spherical K-Means ($K=12$)\\SVD/NMF/LDA, Sub-Block};
+\node[pillar, right=0.35cm of p2] (p3) {\textbf{Trụ cột 3: Đồ thị \& Bảng}\\Đồ thị tác giả/lab OA\\PPR, Inner-OOF TE};
+\node[pillar, right=0.35cm of p3] (p4) {\textbf{Trụ cột 4: Phân lớp \& LTR}\\GBDT, Kernel, ResNet,\\TabICL v2, Encoders $\le 568$M};
+
+\begin{scope}[on background layer]
+  \node[rectangle, rounded corners=6pt, draw=softBorder, dashed, fill=gray!4, fit=(p1)(p2)(p3)(p4), inner sep=8pt, label={[font=\sffamily\footnotesize\bfseries, color=hcmutDark]above:Bốn trụ cột CO3029 \& Biểu diễn phi-LLM (100\% tính nội fold, $\Delta_{\text{OOF}}=0{,}0$)}] (pillars_grp) {};
+\end{scope}
+
+% Layer 3: Two Orthogonal Final Branches
+\node[finalbox, below=1.05cm of p1, xshift=1.7cm] (s23) {\textbf{Bản chốt \#1: Session 23 LD1 (Public 0{,}66842)}\\Strict 10-Fold + L2\_true Author Split\\Trộn muộn 5 Encoder + 6 Họ bảng + Contrast Kernel\\Chọn tập con Monte Carlo: $K=332,\; \gamma=0{,}80$};
+\node[finalbox, draw=accentAmber, fill=accentAmber!8, right=0.85cm of s23] (s16) {\textbf{Bản chốt \#2: Session 16 Hedge (Public 0{,}66810)}\\L1 5-Fold Nested L2 Logit Stacker (12 mô hình 0-LLM)\\OpenAlex v4 Labs + Cited-Titles + ResNet HDG\\Căn chỉnh tiên nghiệm $\alpha=0{,}50,\; \kappa=1{,}10,\; K=327$};
+
+% Layer 4: Calibration & Post-processing
+\node[outbox, below=0.95cm of $(s23.south)!0.5!(s16.south)$] (out) {\textbf{Hậu xử lý tối ưu Bayes \& Xuất tệp \texttt{id,priority} (CPU ngoại tuyến)}\\Hiệu chuẩn nhiệt độ + độ lệch lồng nhau $|$ Ép $0{,}0$ cho 16/16 tiêu đề đầu mục\\Xếp hạng theo $10\mu_i$ chuẩn xác $|$ Trực giao 41 bài biên ($r = 0{,}96196$) $|$ Xác thực SHA-256};
+
+% Arrows
+\draw[arr] (raw.south) -- ++(0,-0.32) -| (p1.north);
+\draw[arr] (raw.south) -- ++(0,-0.32) -| (p2.north);
+\draw[arr] (enr.south) -- ++(0,-0.32) -| (p3.north);
+\draw[arr] (enr.south) -- ++(0,-0.32) -| (p4.north);
+\draw[arr] (p1.south) -- ++(0,-0.32) -| (s23.north);
+\draw[arr] (p2.south) -- ++(0,-0.32) -| (s23.north);
+\draw[arr] (p3.south) -- ++(0,-0.32) -| (s16.north);
+\draw[arr] (p4.south) -- ++(0,-0.32) -| (s16.north);
+\draw[arr, dashed] (p3.south) -- ++(0,-0.32) -| (s23.north);
+\draw[arr, dashed] (p4.south) -- ++(0,-0.32) -| (s23.north);
+\draw[arr] (s23.south) -- (out.north -| s23.south);
+\draw[arr] (s16.south) -- (out.north -| s16.south);
+
+\end{tikzpicture}%
+}
+\caption{Kiến trúc tổng thể hệ thống khai phá dữ liệu 0-LLM CO3029 kết nối trực tiếp bốn trụ cột môn học tới hai bản nộp Private LB trực giao (\texttt{S23 LD1} và \texttt{S16 Hedge}).}
+\label{fig:arch_tikz}
+\end{figure}
+
+\subsection{Ánh xạ thực chất bốn trụ cột học phần CO3029 (\texttt{Rules.txt} Mục 2)}
+
+Không chỉ dừng ở một trụ cột tối thiểu, hệ thống triển khai và kết hợp thực chất \textbf{cả bốn phương pháp nền tảng} được giảng dạy trong môn Khai phá Dữ liệu (Bảng~\ref{tab:co3029_pillars}). Mỗi trụ cột đều được tính hoàn toàn nội fold, kiểm chứng bất biến nhiễu nhãn $\Delta_{\text{OOF}} = 0{,}0$ và đóng góp trực tiếp vào ma trận đặc trưng hoặc điểm dự đoán cuối cùng.
+
+\begin{table}[H]
+\centering
+\caption{Ánh xạ bốn trụ cột thuật toán CO3029 cùng các mô-đun hiện thực và vai trò đối với điểm \texttt{priority}.}
+\label{tab:co3029_pillars}
+\small
+\begin{tabularx}{\textwidth}{>{\bfseries}p{3.1cm}p{4.3cm}X}
+\toprule
+\textbf{Trụ cột CO3029} & \textbf{Mô-đun hiện thực chính} & \textbf{Thuật toán, siêu tham số và đóng góp trực tiếp} \\
+\midrule
+Tập phổ biến \& Luật kết hợp (Itemsets/CARs) & \texttt{src/features/itemset\_rules.py} &
+Khai phá Class Association Rules bằng \texttt{mlxtend.fpgrowth} \cite{han2000fpgrowth} và \texttt{association\_rules} \cite{agrawal1994apriori} nội fold (\texttt{min\_support=0.008}, \texttt{min\_lift=1.4}, \texttt{max\_len=3}, \texttt{top\_terms=80}). Tính điểm khớp tổng trọng số độ tin cậy/độ nâng của các luật dẫn tới $y>1$ và $y \in \{4,5\}$, đưa trực tiếp vào ma trận đặc trưng của các bộ học bảng. \\
+\addlinespace
+Phân cụm (Clustering) & \texttt{src/features/text\_mining.py}, \texttt{dm\_v10\_reftitle\_embeddings.py}, \texttt{dblp\_subblock\_segmentation.py} &
+Phân cụm \textit{Spherical K-Means} ($K=12$) \cite{dhillon2001spherical} trên vector TF-IDF/SVD-50, phân cụm đa nguyên mẫu ($K=5$) trên không gian nhúng bài báo và tiêu đề trích dẫn, phân rã NMF-20/LDA-15, và phân đoạn chuyên mục DBLP phi-nhãn. Khoảng cách tới tâm cụm đáng đọc/không đáng đọc cung cấp biên hình học cho bài báo mới. \\
+\addlinespace
+Phân lớp (Classification) & \texttt{src/models/\{lgbm,xgb,catboost, sparse\_linear,neural\_kernel\}\_*.py}, \texttt{src/session23/\{encoders,learners\}.py} &
+Ước lượng xác suất đáng đọc $P(y_i > 1 \mid x_i)$ và phân phối 5 lớp thứ bậc $P(y_i = c \mid x_i)$ (nhị phân, đa lớp, thứ bậc tích lũy 4 ngưỡng CORAL \cite{cao2020coral}) bằng LightGBM \cite{ke2017lightgbm}, XGBoost \cite{chen2016xgboost}, CatBoost \cite{prokhorenkova2018catboost}, Hồi quy Logistic thưa, Kernel Logistic, TabICL v2 \cite{qu2025tabicl} và bộ mã hóa phi-LLM $\le 568$M (\texttt{bge-large}, \texttt{bge-m3}, \texttt{bge-reranker-v2-m3} \cite{xiao2023bge,chen2024bgem3}). \\
+\addlinespace
+Hồi quy \& Học xếp hạng (Regression/LTR) & \texttt{src/models/harmonic\_dcg\_net.py}, \texttt{dm\_v9\_models.py}, \texttt{src/session23/learners.py}, \texttt{src/optimization/postprocess.py} &
+Ước lượng độ lợi có điều kiện $g_i = \mathbb{E}[(y_i-1)/4 \mid y_i>1, x_i]$ bằng hồi quy Huber/Ridge/SVR, tối ưu thứ tự trực tiếp bằng LambdaRank \cite{burges2010lambdarank}, YetiRank và mạng ResNet tối ưu thẳng tổn thất khả vi $\text{HarmonicDCG@298}$, kết hợp tổng hợp Caruana \cite{caruana2004ensemble}, hiệu chuẩn nhiệt độ \cite{guo2017calibration} và hậu xử lý Bayes tạo điểm \texttt{priority} cuối. \\
+\addlinespace
+Khai phá Đồ thị (Bổ trợ miền) & \texttt{src/features/coauthor\_graph.py}, \texttt{citation\_graph.py}, \texttt{multilayer\_graph\_diffusion.py} &
+Đồ thị đồng tác giả theo \texttt{author\_oa\_id}, đồ thị đồng trích dẫn và lan truyền nhãn ba phần tử Paper--Author--Institution ($6$ bước, $\alpha=0{,}60$), truyền tín hiệu phòng thí nghiệm ngay cả khi tác giả chưa từng xuất hiện ở Train. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Cơ sở toán học của hậu xử lý tối ưu Bayes cho HarmonicDCG@298}
+
+Từ phân phối xác suất năm lớp đã hiệu chuẩn $\hat{\mathbf{p}}_i = (\hat{p}_{i,1}, \dots, \hat{p}_{i,5})$ (hoặc cặp hai đầu $(\hat{p}_i, \hat{g}_i)$ với $\hat{p}_i = 1 - \hat{p}_{i,1} = \widehat{P}(y_i > 1)$ và độ lợi có điều kiện $\hat{g}_i$), độ lợi kỳ vọng không điều kiện của bài báo $i$ là:
+\begin{equation}
+  \mu_i = \sum_{c=1}^{5} \hat{p}_{i,c}\,\frac{c-1}{4} = \hat{p}_i\,\hat{g}_i \in [0, 1].
+  \label{eq:expected_gain}
+\end{equation}
+
+\begin{theorem}[Thứ tự xếp hạng tối ưu trên tập con cố định --- Bất đẳng thức sắp xếp lại]
+\label{thm:ordering}
+Với mọi tập con các bài được chọn $S \subseteq \{1,\dots,n\}$ có kích thước $|S| = m$ cố định, kỳ vọng của tử số Relevance $\mathbb{E}\!\left[\sum_{r=1}^{m} w_r g_{\pi_r}\right] = \sum_{r=1}^{m} w_r \mu_{\pi_r}$ (với trọng số chiết khấu giảm chặt $w_1 > w_2 > \dots > w_m > 0$) đạt giá trị cực đại khi và chỉ khi các bài trong $S$ được sắp xếp theo thứ tự giảm dần của độ lợi kỳ vọng chuẩn hóa $\mu_i$ (không làm méo bằng độ lệch chọn biên).
+\end{theorem}
+
+\begin{proposition}[Quy tắc chọn tập con $U_i = \mu_i + \gamma \hat{p}_i$ và tìm kiếm kỳ vọng chính xác]
+\label{prop:selection}
+Xét bài toán chọn tập $S$ tối đa hóa trung bình điều hòa $H(Q(S), R(S)) = \frac{2 Q R}{Q + R}$. Lấy đạo hàm biên theo việc thêm bài $i$ vào vị trí cuối của danh sách $m$ bài cho thấy điều kiện cải thiện bậc nhất tương đương với:
+\begin{equation}
+  \mu_i + \gamma^*\,\hat{p}_i > Q, \qquad
+  \text{với } \gamma^* = \frac{Q^2 \sum_{r=1}^{m} w_r}{R^2\, w_m \sum_{j=1}^{n} \hat{p}_j} > 0.
+  \label{eq:utility_rule}
+\end{equation}
+\end{proposition}
+
+Mệnh đề~\ref{prop:selection} giải thích trực tiếp hiện tượng thực nghiệm ở Phiên 18 và 23: một bài nhãn $2$ có $\hat{p}_i = 0{,}80$ và $\hat{g}_i = 0{,}25$ chỉ có $\mu_i = 0{,}20$ (dễ bị loại nếu chỉ cắt theo tiền tố $\mu_i$), nhưng đóng góp lớn vào độ phủ $R$ thông qua số hạng $\gamma \hat{p}_i$. Trong \texttt{src/session23/decision.py}, hàm \texttt{exact\_expected\_harmonic\_dcg\_select} sử dụng họ tập ứng viên sinh bởi $U_i(\gamma) = \mu_i + \gamma \hat{p}_i$ trong dải $K \in [321, 332]$, rồi ước lượng chính xác kỳ vọng $\mathbb{E}[\text{HarmonicDCG@298}(S)]$ bằng $8{,}192$ phép rút mẫu Monte Carlo chung số ngẫu nhiên (đồng thời lấy mẫu nhãn thực từ $\hat{\mathbf{p}}_i$ và lấy mẫu siêu bội 298/596 bài), sau đó gán $\text{priority}_i = 10\mu_i$ cho $i \in S^*$ và $0$ cho $i \notin S^*$.
+
+\subsection{Đặc tả hai hệ mô hình chốt cuối trực giao (Final \#1 và Final \#2)}
+
+Bảng~\ref{tab:two_finals} đối chiếu trực tiếp kiến trúc của hai hệ thống thuần phi-LLM đã được chốt làm hai bản nộp chính thức cho Private Leaderboard. Hai hệ thống sử dụng cấu trúc phân hoạch, tập đặc trưng, bộ học và cơ chế hậu xử lý khác biệt nhau rõ rệt, tạo nên độ trực giao tự nhiên ($41$ quyết định biên khác nhau trên 596 bài kiểm tra).
+
+\begin{table}[H]
+\centering
+\caption{Đối chiếu kiến trúc của hai bản nộp Private LB chính thức (100\% 0-LLM, 0-API, CPU ngoại tuyến).}
+\label{tab:two_finals}
+\small
+\begin{tabularx}{\textwidth}{p{3.0cm}XX}
+\toprule
+\textbf{Thành phần} & \textbf{Final \#1: Session 23 LD1 (Primary)} & \textbf{Final \#2: Session 16 Hedge (Orthogonal)} \\
+\midrule
+Tệp lưu trữ \& Mã băm & \texttt{session23\_ld1\_066842.csv} (live \texttt{submission.csv}); Public LB \textbf{0{,}66842} & \texttt{session16\_hedge\_066810.csv}; Public LB \textbf{0{,}66810} \\
+Phân hoạch kiểm định & Single-Split \textbf{Strict 10-Fold} (\texttt{ge713}) + \textbf{L2\_true\_author\_group} (0\% trùng tác giả) & \textbf{L1 5-Fold Nested Meta-CV} trên nền 5$\times$5 + đối chứng \textbf{L2\_true\_author\_group} \\
+Đặc trưng lõi & \texttt{dm\_v23} sạch 0-LOO (Inner-OOF TE, DBLP Sub-Block, 4-Layer Graph Diffusion, biblio/arXiv, đa nhúng đóng băng) & \texttt{dm\_v9} (OpenAlex v4 Labs/Institutions, Cited-Paper Titles TF-IDF/SVD, FWCI, Keywords, Tripartite LP) \\
+Họ mô hình cơ sở & 6 họ hai đầu (LightGBM, XGBoost, CatBoost, Kernel Cholesky/SVR, MLP, TabICL v2) + Contrast Kernel + trộn muộn 5 bộ mã hóa phi-LLM ($\le 568$M) với tỷ trọng 0{,}80 & 12 mô hình 0-LLM trực giao: 4 bộ mã hóa (\texttt{ft\_ce\_pair\_bgem3\_v6\_3seed}, \texttt{ft\_ce\_persona\_bge\_v5}, \texttt{ft\_bge\_large\_v3/v5}), 5 GBDT (LGBM Hurdle/Ordinal/Residual v8--v9, CatBoost v5), \texttt{resnet\_tabular\_v9\_hdg\_loss}, \texttt{dense\_v2\_ord} \\
+Tầng tổng hợp & Meta hai đầu thống nhất (Unified + Dual), khóa trần Stage-2 $\le 35\%$, hiệu chuẩn nhiệt độ/độ lệch lồng nhau + LPNMR-only year offset & \texttt{l2\_logit\_stacker\_probs\_only} lồng 5-fold + hiệu chuẩn \texttt{vector\_temp\_bias} inner-OOF ($T=0{,}9826$) \\
+Hậu xử lý \& Ngưỡng cắt & \texttt{exact\_expected\_harmonic\_dcg\_select} (8.192 mẫu MC), $\gamma=0{,}80$, $\alpha=0{,}0$, giữ \textbf{332/596 (55{,}70\%)} & Căn chỉnh tiên nghiệm co cụm theo hội nghị ($\alpha=0{,}50$, $\max|\Delta|=0{,}79\text{pp}$) + \texttt{OptimalPriorityPostProcessor} ($\kappa=1{,}10$, $\gamma=0{,}0$), giữ \textbf{327/596 (54{,}87\%)} \\
+Tái lập CPU ngoại tuyến & $< 2$ giây CPU (\texttt{configs/session23\_ld1.yaml}) & $\approx 1{,}7$ giây CPU tính lại toàn bộ 12 mô hình (\texttt{configs/session16\_dm.yaml}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Thiết kế mã nguồn sạch không hardcode và tái lập đa phần cứng}
+
+Toàn bộ kho mã đã trải qua đợt kiểm toán tự động bằng AST và biểu thức chính quy (\texttt{tests/test\_final\_reproducibility.py::test\_zero\_hardcode\_and\_security\_audit}):
+\begin{itemize}
+  \item \textbf{Tự động hóa cấu hình và phần cứng:} Mọi siêu tham số nằm trong \texttt{configs/*.yaml}; đường dẫn phân giải động từ \texttt{resolve\_project\_root()}; thiết bị (\texttt{cuda} hay \texttt{cpu}), bộ nhớ khả dụng và số luồng CPU được phát hiện tự động qua \texttt{src/utils/hardware\_runtime.py} và cờ dòng lệnh \texttt{--profile \{auto,laptop,pc,cpu,gpu\}}, \texttt{--device \{auto,cpu,cuda\}}.
+  \item \textbf{Loại bỏ hoàn toàn hardcode mã ID:} Mọi hàm huấn luyện, tổng hợp, hiệu chuẩn và sinh điểm \texttt{priority} trong \texttt{src/} và \texttt{configs/} đều chứa đúng \textbf{$0$ mã ID bài báo cố định}, $0$ đường dẫn cục bộ tuyệt đối và $0$ khóa bí mật. Việc tái lập ngoại tuyến cả Bản chốt \#1 và Bản chốt \#2 sau khi loại bỏ hoàn toàn các biến theo dõi ID vẫn cho \textbf{trùng khớp 100\% từng bit SHA-256} với hai tệp đã nộp trên Kaggle.
+\end{itemize}

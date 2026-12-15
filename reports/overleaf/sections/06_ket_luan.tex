@@ -1,0 +1,39 @@
+\section{Kết luận, Giới hạn và Hướng phát triển}
+\label{sec:ket_luan}
+
+\subsection{Tổng hợp kết quả theo bốn câu hỏi nghiên cứu}
+
+Bảng~\ref{tab:rq_summary} tóm tắt các kết luận được chứng minh trực tiếp bằng dữ liệu thực nghiệm cho bốn câu hỏi nghiên cứu đặt ra ở Chương~\ref{sec:gioi_thieu}.
+
+\begin{table}[H]
+\centering
+\caption{Tổng kết câu trả lời định lượng cho bốn câu hỏi nghiên cứu (\texttt{RQ1--RQ4}).}
+\label{tab:rq_summary}
+\small
+\begin{tabularx}{\textwidth}{>{\bfseries}p{1.2cm}X}
+\toprule
+\textbf{Câu hỏi} & \textbf{Kết luận rút ra từ bằng chứng thực nghiệm} \\
+\midrule
+RQ1 & Kết hợp làm giàu siêu dữ liệu công khai đối xứng ($|\Delta| \le 2{,}63\text{pp}$) với cả bốn trụ cột CO3029 (FP-Growth CARs, phân cụm Spherical K-Means/đa nguyên mẫu, đồ thị thực thể tác giả--phòng lab, và các mô hình phân lớp/hồi quy--LTR) nâng Public LB từ mốc nền văn bản thô \texttt{S1 = 0{,}60953} lên \texttt{0{,}66842} ($+0{,}05889$). \\
+\addlinespace
+RQ2 & Phát hiện và xử lý triệt để bốn sai lệch cốt lõi: tách chế độ miền tại \texttt{id = 713}, loại 16/596 tiêu đề phi-bài-báo bằng quy tắc tổng quát, vá lỗi PyArrow \texttt{np.ndarray} khôi phục đồ thị tác giả thật (\texttt{L2\_true\_author\_group}), và loại bỏ hoàn toàn hiện tượng đảo chiều LOO-TE ($\Delta_{\text{OOF}} = 0{,}0$). \\
+\addlinespace
+RQ3 & Tối ưu trực tiếp hậu xử lý cho $\text{HarmonicDCG@298}$ (hiệu chuẩn nhiệt độ/độ lệch lồng nhau, căn chỉnh tiên nghiệm co cụm $\alpha=0{,}50$, chọn tập con theo $U_i = \mu_i + \gamma \hat{p}_i$ trong vùng vàng $K \in [325, 332]$ và giữ nguyên xếp hạng $10\mu_i$) tạo lợi thế quyết định so với cắt lỏng (\texttt{S19H 62{,}25\%}) hay cắt quá chặt (\texttt{S15 53{,}02\%}). \\
+\addlinespace
+RQ4 & Kiến trúc thuần 0-LLM, 0-API đạt đỉnh \texttt{0{,}66842} (\texttt{S23 LD1}) và \texttt{0{,}66810} (\texttt{S16 Hedge}) --- chỉ cách mốc đối chứng lịch sử dùng 2-LLM (\texttt{S13H 0{,}66876}) đúng $0{,}00034$ --- đồng thời đảm bảo độ trực giao 41 quyết định biên ($r = 0{,}96196$) để phòng vệ phương sai chia đôi 298 bài trên Private LB và tái lập tức thì trong $<2$ giây trên CPU ngoại tuyến. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Giá trị thực tiễn, giới hạn hiện tại và hướng mở rộng}
+
+Về mặt ứng dụng cho nhà nghiên cứu mục tiêu, hệ thống giúp sàng lọc gần một nửa kỷ yếu hội nghị (giữ $\approx 55\%$ bài đáng đọc, loại 100\% trang đầu mục không có nội dung khoa học) trong khi vẫn bảo toàn $\approx 75{,}2\%$ tổng số bài có ích ($R$) và đưa các bài cốt lõi nhãn 4--5 lên đầu danh sách ($Q \approx 0{,}547$).
+
+Tuy nhiên, nghiên cứu vẫn tồn tại ba giới hạn rõ ràng cần được thừa nhận trung thực:
+\begin{enumerate}
+  \item \textbf{Giới hạn thông tin ở các bài tiêu đề ngắn và tác giả mới:} Như phân tích lỗi ở Bảng~\ref{tab:error_cases}, các bài công cụ ngắn 3--4 từ hoặc thuộc tiểu lĩnh vực mới (ít cạnh trong đồ thị đồng tác giả và ít tóm tắt chi tiết) vẫn có nguy cơ âm tính giả cao.
+  \item \textbf{Chênh lệch hiệu năng giữa các hội nghị:} \texttt{LICS} ($\text{AUC} \approx 0{,}766$) còn khoảng cách đáng kể so với \texttt{LPNMR} ($\text{AUC} \approx 0{,}941$) do bản chất trừu tượng cao của các công trình lý thuyết logic.
+  \item \textbf{Biến động cỡ mẫu nhỏ 298 bài:} Với $\text{SD} \approx 0{,}0191$ trên mỗi nửa 298 bài, việc phân biệt hai mô hình chênh nhau dưới $0{,}002$ bằng một lần đánh giá đơn lẻ có bất định thống kê lớn.
+\end{enumerate}
+
+Các hướng nghiên cứu tiếp theo có tính tổng quát cao gồm: (i) khai thác có chọn lọc phần phương pháp và định lý chính từ toàn văn truy cập mở (\textit{open-access PDF}) cho các bài tiêu đề ngắn thuộc \texttt{LICS}/\texttt{CAV}; (ii) mô hình hóa sự tiến hóa sở thích đọc theo thời gian (động học ưu tiên qua các năm $2016 \to 2025$); và (iii) triển khai vòng lặp học chủ động (\textit{active learning}) cho phép nhà nghiên cứu phản hồi trực tiếp trên nhóm bài sát biên độ bất định cao.

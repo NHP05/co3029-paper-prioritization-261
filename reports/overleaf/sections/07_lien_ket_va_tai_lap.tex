@@ -1,0 +1,123 @@
+\section{Liên kết, Thông tin Nộp bài và Hướng dẫn Tái lập}
+\label{sec:tai_lap}
+
+\subsection{Thông tin nộp bài chính thức và xác thực mã băm (\texttt{Rules.txt} Mục 5)}
+
+Bảng~\ref{tab:deliverables} tập hợp đầy đủ mọi định danh bắt buộc để ban giảng huấn kiểm tra mã nguồn, tái lập tệp nộp và đối chiếu kết quả trên Kaggle. Nếu kho GitHub được đặt ở chế độ riêng tư trong giai đoạn chấm điểm, nhóm đã/sẽ cấp quyền đọc cho giảng viên tại địa chỉ \texttt{tuvn@hcmut.edu.vn} theo đúng quy định \texttt{Rules.txt} Mục 5.
+
+\begin{table}[H]
+\centering
+\caption{Bảng tổng hợp thông tin định danh kho mã, hai bản nộp Private LB và mã băm SHA-256.}
+\label{tab:deliverables}
+\small
+\begin{tabularx}{\textwidth}{>{\bfseries}p{4.1cm}X}
+\toprule
+\textbf{Hạng mục} & \textbf{Giá trị xác thực} \\
+\midrule
+Nhóm Kaggle & \KaggleTeamName \\
+Kho mã nguồn GitHub & \url{\GitRepoURL} (nhánh chính: \texttt{\GitBranchName}) \\
+Mã commit đóng băng mã nguồn & \texttt{\GitCodeCommit} \\
+Mã commit cuối nhánh \texttt{main} & \texttt{\GitFinalCommit} \\
+Bản chốt \#1 (Primary, Live) & \textbf{Session 23 LD1} --- Public LB \textbf{0{,}66842} --- Giữ 332/596 (55{,}70\%)\\
+ & Tệp: \texttt{submissions/submission.csv} \& \texttt{submissions/archive/session23\_ld1\_066842.csv}\\
+ & SHA-256: \texttt{\scriptsize 2181ccd4cb25614bcc03bd6b170cdaa0c8f625aac111e6c8515d12b6f2efcf17} \\
+Bản chốt \#2 (Orthogonal Hedge) & \textbf{Session 16 Hedge} --- Public LB \textbf{0{,}66810} --- Giữ 327/596 (54{,}87\%)\\
+ & Tệp: \texttt{submissions/archive/session16\_hedge\_066810.csv}\\
+ & SHA-256: \texttt{\scriptsize 91d20d8051e3213c9149c6ba1b3026ae1baed47da8b2f5aa83c5bac923f26681} \\
+Môi trường \& Hạt giống & Python 3.12 (\texttt{uv.lock} khóa cứng), \texttt{seed = 42}, 0-LLM, 0-API \\
+Kiểm thử tự động (\texttt{pytest}) & \textbf{93/93 ca kiểm thử PASS} (bao gồm chống rò rỉ, không hardcode, tái lập CPU ngoại tuyến) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Hướng dẫn tái lập chính xác trên CPU ngoại tuyến}
+
+Từ bản sao sạch của kho GitHub trên máy tính bất kỳ (không cần GPU, không cần kết nối mạng, không cần khóa API), toàn bộ môi trường và hai bản nộp Private LB được tái lập và kiểm chứng từng byte SHA-256 bằng các lệnh sau (Windows PowerShell):
+
+\begin{lstlisting}[language=bash, caption={Lệnh cài đặt môi trường và tái lập CPU ngoại tuyến hai bản nộp chốt Private LB.}]
+# 1. Cai dat moi truong khoa cung tu uv.lock
+uv sync --frozen
+
+# 2. Khoa mang & GPU, tai lap Ban chot #1 (Session 23 LD1 - 0.66842) -> submissions/submission.csv
+$env:HF_HUB_OFFLINE="1"; $env:CUDA_VISIBLE_DEVICES="-1"
+$env:OPENAI_API_KEY=""; $env:GOOGLE_API_KEY=""; $env:GEMINI_API_KEY=""
+uv run --offline --no-sync python main.py --mode evaluate --config configs/session23_ld1.yaml --profile cpu --seed 42
+Get-FileHash submissions/submission.csv -Algorithm SHA256
+# Ky vong: 2181CCD4CB25614BCC03BD6B170CDAA0C8F625AAC111E6C8515D12B6F2EFCF17
+
+# 3. Tai lap Ban chot #2 (Session 16 Hedge - 0.66810, tinh lai toan bo 12 mo hinh 0-LLM)
+uv run --offline --no-sync python main.py --mode evaluate --config configs/session16_dm.yaml --profile cpu --seed 42 --output artifacts/session16_dm/replayed_s16_hedge.csv
+Get-FileHash artifacts/session16_dm/replayed_s16_hedge.csv -Algorithm SHA256
+# Ky vong: 91D20D8051E3213C9149C6BA1B3026AE1BAED47DA8B2F5AA83C5BAC923F26681
+
+# 4. Chay toan bo 93 ca kiem thu tu dong
+uv run pytest -v
+\end{lstlisting}
+
+\textbf{Phần cứng tham chiếu và thời gian chạy:} Quá trình tái lập ngoại tuyến chạy trên CPU phổ thông ($\ge 8\text{ GB}$ RAM) chỉ mất $< 2$ giây cho Bản chốt \#1 (\texttt{S23 LD1}), $\approx 1{,}7$ giây cho Bản chốt \#2 (\texttt{S16 Hedge}) và $\approx 2{,}8$ phút cho toàn bộ 93 ca kiểm thử \texttt{pytest}. Nếu huấn luyện lại từ đầu toàn bộ các bộ mã hóa ngữ nghĩa phi-LLM ($\le 568$M) và 6 họ mô hình bảng, thời gian ước tính là $2$--$4$ giờ trên máy trạm có GPU CUDA 16 GB VRAM (mã nguồn tự động chuyển về CPU nếu không có GPU).
+
+\clearpage
+
+% ==============================================================================
+% TAI LIEU THAM KHAO (18 TRICH DAN HOC THUAT XAC THUC)
+% ==============================================================================
+\renewcommand{\refname}{\Large\bfseries\color{hcmutDark} TÀI LIỆU THAM KHẢO}
+\begin{thebibliography}{99}
+\addcontentsline{toc}{section}{TÀI LIỆU THAM KHẢO}
+\small
+
+\bibitem{co3029_overview}
+Bộ môn Hệ thống Thông tin, Khoa KH\&KT Máy tính, ĐH Bách Khoa TP.HCM, ``CO3029 Data Mining Assignment Overview, Evaluation Metric (\texttt{HarmonicDCG@298}) and Report Rubric,'' tài liệu cuộc thi học phần HK261, 2026.
+
+\bibitem{jarvelin2002dcg}
+K.~J\"{a}rvelin and J.~Kek\"{a}l\"{a}inen, ``Cumulated Gain-Based Evaluation of IR Techniques,'' \textit{ACM Transactions on Information Systems (TOIS)}, vol.~20, no.~4, pp.~422--446, 2002.
+
+\bibitem{han2000fpgrowth}
+J.~Han, J.~Pei, and Y.~Yin, ``Mining Frequent Patterns without Candidate Generation,'' \textit{Proceedings of ACM SIGMOD International Conference on Management of Data}, pp.~1--12, 2000.
+
+\bibitem{agrawal1994apriori}
+R.~Agrawal and R.~Srikant, ``Fast Algorithms for Mining Association Rules in Large Databases,'' \textit{Proceedings of the 20th International Conference on Very Large Data Bases (VLDB)}, pp.~487--499, 1994.
+
+\bibitem{dhillon2001spherical}
+I.~S.~Dhillon and D.~S.~Modha, ``Concept Decompositions for Large Sparse Text Data Using Clustering,'' \textit{Machine Learning}, vol.~42, no.~1--2, pp.~143--175, 2001.
+
+\bibitem{ke2017lightgbm}
+G.~Ke, Q.~Meng, T.~Finley, T.~Wang, W.~Chen, W.~Ma, Q.~Ye, and T.-Y.~Liu, ``LightGBM: A Highly Efficient Gradient Boosting Decision Tree,'' \textit{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~30, 2017.
+
+\bibitem{chen2016xgboost}
+T.~Chen and C.~Guestrin, ``XGBoost: A Scalable Tree Boosting System,'' \textit{Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining}, pp.~785--794, 2016.
+
+\bibitem{prokhorenkova2018catboost}
+L.~Prokhorenkova, G.~Gusev, A.~Vorobev, A.~V.~Dorogush, and A.~Gulin, ``CatBoost: Unbiased Boosting with Categorical Features,'' \textit{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~31, 2018.
+
+\bibitem{burges2010lambdarank}
+C.~J.~C.~Burges, ``From RankNet to LambdaRank to LambdaMART: An Overview,'' \textit{Microsoft Research Technical Report MSR-TR-2010-82}, 2010.
+
+\bibitem{cao2020coral}
+W.~Cao, V.~Mirjalili, and S.~Raschka, ``Rank Consistent Ordinal Regression for Neural Networks with Application to Age Estimation,'' \textit{Pattern Recognition Letters}, vol.~140, pp.~325--331, 2020.
+
+\bibitem{caruana2004ensemble}
+R.~Caruana, A.~Niculescu-Mizil, G.~Crew, and A.~Ksikes, ``Ensemble Selection from Libraries of Models,'' \textit{Proceedings of the 21st International Conference on Machine Learning (ICML)}, pp.~137--144, 2004.
+
+\bibitem{guo2017calibration}
+C.~Guo, G.~Pleiss, Y.~Sun, and K.~Q.~Weinberger, ``On Calibration of Modern Neural Networks,'' \textit{Proceedings of the 34th International Conference on Machine Learning (ICML)}, pp.~1321--1330, 2017.
+
+\bibitem{priem2022openalex}
+J.~Priem, H.~Piwowar, and R.~Orr, ``OpenAlex: A Fully-Open Index of Scholarly Works, Authors, Venues, Institutions, and Concepts,'' \textit{arXiv preprint arXiv:2205.01833}, 2022.
+
+\bibitem{kinney2023s2}
+R.~Kinney \textit{et al.}, ``The Semantic Scholar Open Data Platform,'' \textit{arXiv preprint arXiv:2301.10140}, 2023.
+
+\bibitem{xiao2023bge}
+S.~Xiao, Z.~Liu, P.~Zhang, and N.~Muennighoff, ``C-Pack: Packaged Resources to Advance General Chinese Embedding,'' \textit{arXiv preprint arXiv:2309.07597}, 2023 (models \texttt{BAAI/bge-large-en-v1.5}, \texttt{BAAI/bge-reranker-v2-m3}).
+
+\bibitem{chen2024bgem3}
+J.~Chen, S.~Xiao, P.~Zhang, K.~Luo, D.~Lian, and Z.~Liu, ``BGE M3-Embedding: Multi-Lingual, Multi-Functionality, Multi-Granularity Text Embeddings Through Self-Knowledge Distillation,'' \textit{arXiv preprint arXiv:2402.03216}, 2024.
+
+\bibitem{singh2023specter2}
+A.~Singh, M.~D'Arcy, A.~Cohan, D.~Downey, and S.~Feldman, ``SciRepEval: A Multi-Format Benchmark for Scientific Document Representations,'' \textit{Proceedings of EMNLP}, pp.~5548--5566, 2023 (\texttt{allenai/specter2\_base}).
+
+\bibitem{qu2025tabicl}
+J.~Qu, D.~Holzm\"{u}ller, G.~Varoquaux, and M.~Le~Morvan, ``TabICL: A Tabular Foundation Model for In-Context Learning on Large Data,'' \textit{arXiv preprint arXiv:2502.05564}, 2025.
+
+\end{thebibliography}

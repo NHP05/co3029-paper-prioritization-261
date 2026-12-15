@@ -1,0 +1,144 @@
+% ==============================================================================
+% BAO CAO BAI TAP LON - KHAI PHA DU LIEU (CO3029) - HK261
+% Truong Dai hoc Bach Khoa - DHQG TP.HCM | Khoa KH & KT May tinh
+% ==============================================================================
+% HUONG DAN CHINH SUA NHANH TREN OVERLEAF (Chi can sua 6 dong ben duoi):
+%   Dong 11: \ClassName          -> Ma lop (vd: L01 / CC01)
+%   Dong 12: \KaggleTeamName     -> Ten nhom chinh thuc tren Kaggle
+%   Dong 13-14: \MemberOneName, \MemberOneID -> Ho ten & MSSV Thanh vien 1
+%   Dong 15-16: \MemberTwoName, \MemberTwoID -> Ho ten & MSSV Thanh vien 2
+%   Dong 20: \GitFinalCommit     -> Ma commit cuoi cua nhanh main (xem thong bao push)
+% ==============================================================================
+\newcommand{\CourseCode}{CO3029}
+\newcommand{\CourseName}{KHAI PHÁ DỮ LIỆU - CO3029}
+\newcommand{\InstructorName}{TS. Vũ Ngọc Tú}
+\newcommand{\ClassName}{[ĐIỀN LỚP]}
+\newcommand{\KaggleTeamName}{[ĐIỀN TÊN NHÓM KAGGLE]}
+\newcommand{\MemberOneName}{[ĐIỀN HỌ TÊN THÀNH VIÊN 1]}
+\newcommand{\MemberOneID}{[ĐIỀN MSSV 1]}
+\newcommand{\MemberTwoName}{[ĐIỀN HỌ TÊN THÀNH VIÊN 2]}
+\newcommand{\MemberTwoID}{[ĐIỀN MSSV 2]}
+\newcommand{\GitRepoURL}{https://github.com/NHP05/co3029-paper-prioritization-261}
+\newcommand{\GitBranchName}{main}
+\newcommand{\GitCodeCommit}{08784f252659c99801b01fad5fcadbe09e46bb65}
+\newcommand{\GitFinalCommit}{[CẬP NHẬT COMMIT HASH CUỐI CỦA NHÁNH main SAU KHI PUSH]}
+% ==============================================================================
+
+\documentclass[12pt,a4paper]{article}
+
+% Encoding & Vietnamese typography (Overleaf pdfLaTeX native)
+\usepackage[utf8]{vietnam}
+\usepackage{mathptmx}
+
+% Page geometry matching HCMUT Report.pdf template
+\usepackage[top=2.5cm, bottom=2.5cm, left=2.0cm, right=2.0cm, headheight=30pt]{geometry}
+
+% Headers, footers & pagination
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+
+% Graphics, TikZ diagrams & colors
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{calc, positioning, arrows.meta, shapes.geometric, fit, backgrounds}
+\usepackage{xcolor}
+\definecolor{hcmutNavy}{HTML}{000080}
+\definecolor{hcmutDark}{HTML}{00004D}
+\definecolor{hcmutRule}{HTML}{030364}
+\definecolor{accentTeal}{HTML}{0F766E}
+\definecolor{accentBlue}{HTML}{1D4ED8}
+\definecolor{accentAmber}{HTML}{B45309}
+\definecolor{softBg}{HTML}{F8FAFC}
+\definecolor{softBorder}{HTML}{CBD5E1}
+
+% Math & theorems
+\usepackage{amsmath, amssymb, amsthm}
+\theoremstyle{plain}
+\newtheorem{theorem}{Định lý}[section]
+\newtheorem{proposition}[theorem]{Mệnh đề}
+
+% Tables, lists & code blocks
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{listings}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{softBg},
+  frame=single,
+  rulecolor=\color{softBorder},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  xleftmargin=4pt,
+  xrightmargin=4pt
+}
+
+% Hyperlinks (load last)
+\usepackage[
+  colorlinks=true,
+  linkcolor=hcmutDark,
+  citecolor=accentBlue,
+  urlcolor=accentBlue,
+  pdftitle={Báo cáo Bài tập lớn CO3029 - Xếp hạng Ưu tiên Đọc Bài báo Khoa học}
+]{hyperref}
+
+% Paragraph & caption formatting
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\renewcommand{\baselinestretch}{1.15}
+\captionsetup{font=small, labelfont=bf, justification=centering}
+\setlist[itemize]{topsep=3pt, itemsep=2pt, leftmargin=1.4em}
+\setlist[enumerate]{topsep=3pt, itemsep=2pt, leftmargin=1.6em}
+
+% Fancy header & footer matching sample Report.pdf
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{%
+  \begin{tabular}{@{}m{0.9cm}@{\hspace{0.25cm}}l@{}}
+    \includegraphics[width=0.8cm]{hcmut.png} &
+    {\footnotesize\textbf{Trường Đại Học Bách Khoa - ĐHQG Thành Phố Hồ Chí Minh}}\\[-2pt]
+    & {\footnotesize Khoa Khoa học và Kỹ thuật Máy tính}
+  \end{tabular}%
+}
+\renewcommand{\headrulewidth}{0.2pt}
+\fancyfoot[L]{\footnotesize Báo cáo bài tập lớn Khai phá Dữ liệu - HK261}
+\fancyfoot[R]{\footnotesize Trang \thepage/\pageref{LastPage}}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% Plain style override for TOC/section pages
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyhead[L]{%
+    \begin{tabular}{@{}m{0.9cm}@{\hspace{0.25cm}}l@{}}
+      \includegraphics[width=0.8cm]{hcmut.png} &
+      {\footnotesize\textbf{Trường Đại Học Bách Khoa - ĐHQG Thành Phố Hồ Chí Minh}}\\[-2pt]
+      & {\footnotesize Khoa Khoa học và Kỹ thuật Máy tính}
+    \end{tabular}%
+  }
+  \renewcommand{\headrulewidth}{0.2pt}
+  \fancyfoot[L]{\footnotesize Báo cáo bài tập lớn Khai phá Dữ liệu - HK261}
+  \fancyfoot[R]{\footnotesize Trang \thepage/\pageref{LastPage}}
+  \renewcommand{\footrulewidth}{0.4pt}
+}
+
+\begin{document}
+
+% Trang bia, Danh sach thanh vien, Muc luc, Tom tat
+\input{sections/00_cover_and_frontmatter}
+
+% Noi dung chinh (7 Chuong bam sat Rubric Rules.txt Muc 6)
+\input{sections/01_gioi_thieu}
+\input{sections/02_du_lieu_va_eda}
+\input{sections/03_phat_hien_va_insight}
+\input{sections/04_thiet_ke_giai_phap}
+\input{sections/05_danh_gia_va_phan_tich_loi}
+\input{sections/06_ket_luan}
+\input{sections/07_lien_ket_va_tai_lap}
+
+\end{document}
