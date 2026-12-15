@@ -1,0 +1,4022 @@
+{
+  "profiles": 4033,
+  "definition": "Mean S18/S21 OOF worth. Within-class comparison to other papers in scope.",
+  "global_FP": {
+    "n": 60,
+    "comparison_n": 663,
+    "terms": {
+      "probabilistic": 7,
+      "based": 7,
+      "learning": 5,
+      "ontologies": 4,
+      "inference": 4,
+      "programs": 5,
+      "networks": 3,
+      "logics": 3,
+      "quantitative": 3,
+      "abstract": 3
+    },
+    "means": {
+      "page_count": [
+        11.05,
+        11.5475
+      ],
+      "title_words": [
+        7.9167,
+        8.7526
+      ],
+      "colon": [
+        0.15,
+        0.1735
+      ],
+      "ref_count": [
+        28.6167,
+        32.644
+      ],
+      "max_auth_h_index": [
+        38.1833,
+        30.2036
+      ],
+      "mean_auth_ai_ml_share": [
+        0.2997,
+        0.1345
+      ],
+      "cited_ai_ml_venue_ratio": [
+        0.1039,
+        0.0425
+      ],
+      "cited_verif_fm_ratio": [
+        0.0589,
+        0.0876
+      ],
+      "n_institutions": [
+        2.15,
+        2.1584
+      ],
+      "has_arxiv": [
+        0.4167,
+        0.4012
+      ],
+      "has_official_toc": [
+        0.45,
+        0.3725
+      ]
+    },
+    "tracks": {
+      "": 33,
+      "Main Track": 5,
+      "Synthesis": 2,
+      "Software Verification": 2,
+      "Full Papers": 2
+    },
+    "rows": [
+      {
+        "id": 1146,
+        "title": "iCon: A Diagrammatic Theorem Prover for Ontologies.",
+        "Label": 1.0,
+        "p18": 0.9882851956396979,
+        "p21": 0.9894904384046146,
+        "worth": 0.9888878170221562,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1763,
+        "title": "PAYNT: A Tool for Inductive Synthesis of Probabilistic Programs.",
+        "Label": 1.0,
+        "p18": 0.973303597154348,
+        "p21": 0.976454270564795,
+        "worth": 0.9748789338595715,
+        "official_section_name": "Synthesis",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2609,
+        "title": "Symbolic Time and Space Tradeoffs for Probabilistic Verification.",
+        "Label": 1.0,
+        "p18": 0.970854016901941,
+        "p21": 0.9704655538453565,
+        "worth": 0.9706597853736487,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1091,
+        "title": "ExactLearner: A Tool for Exact Learning of EL Ontologies.",
+        "Label": 1.0,
+        "p18": 0.9682104300840217,
+        "p21": 0.9658062524799513,
+        "worth": 0.9670083412819865,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1651,
+        "title": "Certified Private Inference on Neural Networks via Lipschitz-Guided Abstraction Refinement.",
+        "Label": 1.0,
+        "p18": 0.9637094806402378,
+        "p21": 0.9696254888937194,
+        "worth": 0.9666674847669785,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1096,
+        "title": "Combining the Causal Judgments of Experts with Possibly Different Focus Areas.",
+        "Label": 1.0,
+        "p18": 0.970075054354751,
+        "p21": 0.9623387104609861,
+        "worth": 0.9662068824078686,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.AI"
+      },
+      {
+        "id": 1512,
+        "title": "Bisimulation Learning.",
+        "Label": 1.0,
+        "p18": 0.9541065498153698,
+        "p21": 0.9591133679321401,
+        "worth": 0.9566099588737549,
+        "official_section_name": "Learning",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1727,
+        "title": "Trainify: A CEGAR-Driven Training and Verification Framework for Safe Deep Reinforcement Learning.",
+        "Label": 1.0,
+        "p18": 0.9547120008795038,
+        "p21": 0.955555618268615,
+        "worth": 0.9551338095740594,
+        "official_section_name": "Formal Methods for Neural Networks",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2678,
+        "title": "Space-efficient Query Evaluation over Probabilistic Event Streams.",
+        "Label": 1.0,
+        "p18": 0.9308280614699214,
+        "p21": 0.9384096496741667,
+        "worth": 0.934618855572044,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1173,
+        "title": "Machine Learning Based Sender Identification for Controller Area Network.",
+        "Label": 1.0,
+        "p18": 0.9309044314217249,
+        "p21": 0.9184051816219588,
+        "worth": 0.9246548065218418,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2236,
+        "title": "Termination Analysis of Probabilistic Programs Through Positivstellensatz's.",
+        "Label": 1.0,
+        "p18": 0.9214154135038913,
+        "p21": 0.9209160462084681,
+        "worth": 0.9211657298561797,
+        "official_section_name": "Probabilistic Systems",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2479,
+        "title": "Semi-Simplicial Set Models for Distributed Knowledge.",
+        "Label": 1.0,
+        "p18": 0.9198475453143441,
+        "p21": 0.910815599744494,
+        "worth": 0.9153315725294191,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2038,
+        "title": "Subjective Logic-Based Identification of Markov Chains and Its Application to CAV's Safety.",
+        "Label": 1.0,
+        "p18": 0.9176591271923715,
+        "p21": 0.9076596912966145,
+        "worth": 0.9126594092444931,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2858,
+        "title": "Sequential Relational Decomposition.",
+        "Label": 1.0,
+        "p18": 0.9221948944641754,
+        "p21": 0.901869628634637,
+        "worth": 0.9120322615494062,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2362,
+        "title": "Random Variables, Conditional Independence and Categories of Abstract Sample Spaces.",
+        "Label": 1.0,
+        "p18": 0.9029008559894459,
+        "p21": 0.9191947026699314,
+        "worth": 0.9110477793296887,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 1611,
+        "title": "Automatic Program Instrumentation for Automatic Verification.",
+        "Label": 1.0,
+        "p18": 0.9022399125930308,
+        "p21": 0.9009950637292312,
+        "worth": 0.901617488161131,
+        "official_section_name": "Software Verification",
+        "arxiv_primary_cat": "cs.SE"
+      },
+      {
+        "id": 2785,
+        "title": "On the Termination Problem for Probabilistic Higher-Order Recursive Programs.",
+        "Label": 1.0,
+        "p18": 0.9063941511727148,
+        "p21": 0.8950307198763052,
+        "worth": 0.90071243552451,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 1480,
+        "title": "POPACheck: A Model Checker for Probabilistic Pushdown Automata.",
+        "Label": 1.0,
+        "p18": 0.9020935338476868,
+        "p21": 0.8966651532156287,
+        "worth": 0.8993793435316577,
+        "official_section_name": "Markov Decision Process and Probabilistic Reasoning",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1423,
+        "title": "Branching Bisimulation Learning.",
+        "Label": 1.0,
+        "p18": 0.895094708271442,
+        "p21": 0.9021930921865401,
+        "worth": 0.898643900228991,
+        "official_section_name": "Synthesis and Learning",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3021,
+        "title": "Comparing Chemical Reaction Networks: A Categorical and Algorithmic Perspective.",
+        "Label": 1.0,
+        "p18": 0.8931871463471123,
+        "p21": 0.8989344132405165,
+        "worth": 0.8960607797938144,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 936,
+        "title": "Reasoning about Measures of Unmeasurable Sets.",
+        "Label": 1.0,
+        "p18": 0.8841572513792989,
+        "p21": 0.9067293583435305,
+        "worth": 0.8954433048614148,
+        "official_section_name": "Main Track",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2651,
+        "title": "Fixed-Points for Quantitative Equational Logics.",
+        "Label": 1.0,
+        "p18": 0.8866401342592788,
+        "p21": 0.8813011265623792,
+        "worth": 0.883970630410829,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 897,
+        "title": "The Effect of Rule Injectionin a Leakage Free Dataset.",
+        "Label": 1.0,
+        "p18": 0.8792191529328888,
+        "p21": 0.8830688757187379,
+        "worth": 0.8811440143258134,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1577,
+        "title": "Unifying Qualitative and Quantitative Safety Verification of DNN-Controlled Systems.",
+        "Label": 1.0,
+        "p18": 0.892662781633212,
+        "p21": 0.8628784909699838,
+        "worth": 0.8777706363015979,
+        "official_section_name": "Machine Learning and Neural Networks",
+        "arxiv_primary_cat": "cs.LG"
+      },
+      {
+        "id": 2278,
+        "title": "Model Based Automatic Code Generation for Nonlinear Model Predictive Control.",
+        "Label": 1.0,
+        "p18": 0.8664652218527352,
+        "p21": 0.8771849969419037,
+        "worth": 0.8718251093973195,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1284,
+        "title": "A Sequent Calculus for Generalized Inductive Definitions.",
+        "Label": 1.0,
+        "p18": 0.8409298052195309,
+        "p21": 0.8913144334648064,
+        "worth": 0.8661221193421687,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1238,
+        "title": "Weighted Rules under the Stable Model Semantics.",
+        "Label": 1.0,
+        "p18": 0.86618885386468,
+        "p21": 0.8647167200032874,
+        "worth": 0.8654527869339836,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.AI"
+      },
+      {
+        "id": 2303,
+        "title": "Convergence Laws for Extensions of First-Order Logic with Averaging.",
+        "Label": 1.0,
+        "p18": 0.8574655389589162,
+        "p21": 0.8731854507461728,
+        "worth": 0.8653254948525445,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2283,
+        "title": "Progressive Reasoning over Recursively-Defined Strings.",
+        "Label": 1.0,
+        "p18": 0.8581901547898889,
+        "p21": 0.8687380506025368,
+        "worth": 0.8634641026962129,
+        "official_section_name": "Constraint Solving I",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1062,
+        "title": "On the Progression of Situation Calculus Universal Theories with Constants.",
+        "Label": 1.0,
+        "p18": 0.8619298882921869,
+        "p21": 0.8611679122319726,
+        "worth": 0.8615489002620798,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1260,
+        "title": "Applying SPARQL-Based Inference and Ontologies for Modelling and Execution of Clinical Practice Guidelines: A Case Study on Hypertension Management.",
+        "Label": 1.0,
+        "p18": 0.8522932131964841,
+        "p21": 0.8645941062883118,
+        "worth": 0.8584436597423979,
+        "official_section_name": "Computer Guideline Engineering and Usage",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1821,
+        "title": "Automatically Tailoring Abstract Interpretation to Custom Usage Scenarios.",
+        "Label": 1.0,
+        "p18": 0.8580487935182975,
+        "p21": 0.8561654412715212,
+        "worth": 0.8571071173949094,
+        "official_section_name": "Software Verification",
+        "arxiv_primary_cat": "cs.SE"
+      },
+      {
+        "id": 949,
+        "title": "Nondeterministic Strategies and their Refinement in Strategy Logic.",
+        "Label": 1.0,
+        "p18": 0.8490588319084863,
+        "p21": 0.8621218284976917,
+        "worth": 0.855590330203089,
+        "official_section_name": "Main Track",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 3017,
+        "title": "Definability equals recognizability for graphs of bounded treewidth.",
+        "Label": 1.0,
+        "p18": 0.8515674706353847,
+        "p21": 0.8525184505259521,
+        "worth": 0.8520429605806684,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1104,
+        "title": "Hunting for Tractable Languages for Judgment Aggregation.",
+        "Label": 1.0,
+        "p18": 0.8627377147872728,
+        "p21": 0.8325414918964317,
+        "worth": 0.8476396033418523,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.AI"
+      },
+      {
+        "id": 2042,
+        "title": "Correct-by-Construction Advanced Driver Assistance Systems Based on a Cognitive Architecture.",
+        "Label": 1.0,
+        "p18": 0.8225660370102726,
+        "p21": 0.8551536412977027,
+        "worth": 0.8388598391539877,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2954,
+        "title": "Descriptive complexity of linear equation systems and applications to propositional proof complexity.",
+        "Label": 1.0,
+        "p18": 0.8407310329919533,
+        "p21": 0.8358568913341539,
+        "worth": 0.8382939621630536,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1977,
+        "title": "Sound Approximation of Programs with Elementary Functions.",
+        "Label": 1.0,
+        "p18": 0.8440998402963332,
+        "p21": 0.8316068975693137,
+        "worth": 0.8378533689328235,
+        "official_section_name": "Numerical Programs",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2881,
+        "title": "Ribbon Tensorial Logic.",
+        "Label": 1.0,
+        "p18": 0.8233206456806544,
+        "p21": 0.8367937733952913,
+        "worth": 0.8300572095379728,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 791,
+        "title": "Kernel Contraction and the Order of Relevance.",
+        "Label": 1.0,
+        "p18": 0.8411823367362947,
+        "p21": 0.8158312821737904,
+        "worth": 0.8285068094550425,
+        "official_section_name": "Main Track",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2774,
+        "title": "A Probabilistic and Non-Deterministic Call-by-Push-Value Language.",
+        "Label": 1.0,
+        "p18": 0.8222343122104401,
+        "p21": 0.8333787246509587,
+        "worth": 0.8278065184306994,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 757,
+        "title": "Counting Queries over ELHI\u22a5 Ontologies.",
+        "Label": 1.0,
+        "p18": 0.8247474831413044,
+        "p21": 0.8306844991860349,
+        "worth": 0.8277159911636697,
+        "official_section_name": "Main Track",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1364,
+        "title": "Enhancing DLV for Large-Scale Reasoning.",
+        "Label": 1.0,
+        "p18": 0.8259012985804611,
+        "p21": 0.8275318343311946,
+        "worth": 0.8267165664558278,
+        "official_section_name": "Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1223,
+        "title": "Succinctness of Languages for Judgment Aggregation.",
+        "Label": 1.0,
+        "p18": 0.8179842591220553,
+        "p21": 0.8351798528373217,
+        "worth": 0.8265820559796885,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 854,
+        "title": "Revision and Conditional Inference for Abstract Dialectical Frameworks.",
+        "Label": 1.0,
+        "p18": 0.8301811564336066,
+        "p21": 0.8207564258534825,
+        "worth": 0.8254687911435445,
+        "official_section_name": "Full Papers",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 783,
+        "title": "Epistemic Actions: Comparing Multi-agent Belief Bases with Action Models.",
+        "Label": 1.0,
+        "p18": 0.8234551892672907,
+        "p21": 0.8256609572794767,
+        "worth": 0.8245580732733837,
+        "official_section_name": "Main Track",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1266,
+        "title": "Simulation-Based Episodes of Care Data Synthetization for Chronic Disease Patients.",
+        "Label": 1.0,
+        "p18": 0.8235680290481475,
+        "p21": 0.8244675731221502,
+        "worth": 0.8240178010851489,
+        "official_section_name": "Clinical Quality, Evaluation, and Simulation",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1435,
+        "title": "Counting Abstraction and Decidability for the Verification of Structured Parameterized Networks.",
+        "Label": 1.0,
+        "p18": 0.8215959414103207,
+        "p21": 0.8224938045218221,
+        "worth": 0.8220448729660714,
+        "official_section_name": "Networks and Protocols",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1947,
+        "title": "Infrastructure Supported Automated Driving in Transition Areas - a Prototypic Implementation.",
+        "Label": 1.0,
+        "p18": 0.8174303711552449,
+        "p21": 0.811558737470763,
+        "worth": 0.814494554313004,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2565,
+        "title": "Beyond Nonexpansive Operations in Quantitative Algebraic Reasoning.",
+        "Label": 1.0,
+        "p18": 0.8145397598199662,
+        "p21": 0.8106299777739344,
+        "worth": 0.8125848687969504,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1080,
+        "title": "The Combined Approach to Query Answering in Horn-ALCHOIQ.",
+        "Label": 1.0,
+        "p18": 0.8280843025654849,
+        "p21": 0.7950421710467643,
+        "worth": 0.8115632368061246,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 881,
+        "title": "Decidability and Complexity of Some Finitely-valued Dynamic Logics.",
+        "Label": 1.0,
+        "p18": 0.8027673383612648,
+        "p21": 0.8186862930740493,
+        "worth": 0.810726815717657,
+        "official_section_name": "Full Papers",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1206,
+        "title": "Containment in Monadic Disjunctive Datalog, MMSNP, and Expressive Description Logics.",
+        "Label": 1.0,
+        "p18": 0.8060897202280278,
+        "p21": 0.7982823957268672,
+        "worth": 0.8021860579774476,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1004,
+        "title": "Self-organizing Maps Using Acoustic Features for Prediction of State Change in Bipolar Disorder.",
+        "Label": 1.0,
+        "p18": 0.8268283425094619,
+        "p21": 0.7774871818566145,
+        "worth": 0.8021577621830382,
+        "official_section_name": "TEAAM - Workshop on Transparent, Explainable and Affective AI in Medical Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1740,
+        "title": "Synthesis and Analysis of Petri Nets from Causal Specifications.",
+        "Label": 1.0,
+        "p18": 0.7858223544743536,
+        "p21": 0.7973485539225661,
+        "worth": 0.7915854541984598,
+        "official_section_name": "Synthesis and Concurrency",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2070,
+        "title": "Constraint-Based Synthesis of Coupling Proofs.",
+        "Label": 1.0,
+        "p18": 0.7772727826337447,
+        "p21": 0.8050191935408034,
+        "worth": 0.791145988087274,
+        "official_section_name": "Synthesis",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1090,
+        "title": "Navigability with Bounded Recall.",
+        "Label": 1.0,
+        "p18": 0.7765507744752835,
+        "p21": 0.8052464935938195,
+        "worth": 0.7908986340345515,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2981,
+        "title": "Riesz Modal logic for Markov processes.",
+        "Label": 1.0,
+        "p18": 0.7840051348006954,
+        "p21": 0.7943561525760735,
+        "worth": 0.7891806436883845,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2094,
+        "title": "Permission Inference for Array Programs.",
+        "Label": 1.0,
+        "p18": 0.8012632773138091,
+        "p21": 0.7763814916845378,
+        "worth": 0.7888223844991735,
+        "official_section_name": "Static Analysis",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 1404,
+        "title": "ArgueApply: A Mobile App for Argumentation.",
+        "Label": 1.0,
+        "p18": 0.8255912093268911,
+        "p21": 0.7394862305375919,
+        "worth": 0.7825387199322416,
+        "official_section_name": "LPNMR Systems",
+        "arxiv_primary_cat": "none"
+      }
+    ]
+  },
+  "global_FN": {
+    "n": 60,
+    "comparison_n": 310,
+    "terms": {
+      "multi": 5,
+      "vehicle": 4,
+      "control": 3,
+      "agent": 3,
+      "proofs": 2,
+      "uniform": 2,
+      "structures": 2,
+      "modulo": 2,
+      "scenarios": 2,
+      "ontologies": 2
+    },
+    "means": {
+      "page_count": [
+        11.05,
+        10.671
+      ],
+      "title_words": [
+        7.8,
+        7.9742
+      ],
+      "colon": [
+        0.1667,
+        0.2129
+      ],
+      "ref_count": [
+        29.35,
+        28.9935
+      ],
+      "max_auth_h_index": [
+        33.7833,
+        37.7613
+      ],
+      "mean_auth_ai_ml_share": [
+        0.1322,
+        0.3944
+      ],
+      "cited_ai_ml_venue_ratio": [
+        0.0753,
+        0.2367
+      ],
+      "cited_verif_fm_ratio": [
+        0.0873,
+        0.0486
+      ],
+      "n_institutions": [
+        1.7,
+        2.029
+      ],
+      "has_arxiv": [
+        0.4167,
+        0.3742
+      ],
+      "has_official_toc": [
+        0.4333,
+        0.5613
+      ]
+    },
+    "tracks": {
+      "": 34,
+      "Main Track": 2,
+      "Hyperproperties and Security": 2,
+      "Full Papers": 2,
+      "Blockchain and Security": 1
+    },
+    "rows": [
+      {
+        "id": 2731,
+        "title": "Extended Kripke lemma and decidability for hypersequent substructural logics.",
+        "Label": 4.0,
+        "p18": 0.28637122447456154,
+        "p21": 0.3194480576695211,
+        "worth": 0.3029096410720413,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1580,
+        "title": "Towards Benchmarking of Solidity Verification Tools.",
+        "Label": 4.0,
+        "p18": 0.30811715742470525,
+        "p21": 0.3131968869589944,
+        "worth": 0.3106570221918498,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1041,
+        "title": "Intelligent Clustering as a Means to Improve K-means Based Horizontal Attacks.",
+        "Label": 4.0,
+        "p18": 0.30721736267453226,
+        "p21": 0.33888529713141946,
+        "worth": 0.32305132990297586,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2521,
+        "title": "Curry and Howard Meet Borel.",
+        "Label": 4.0,
+        "p18": 0.33568530090369575,
+        "p21": 0.34157559803133475,
+        "worth": 0.33863044946751525,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2605,
+        "title": "Higher Lenses.",
+        "Label": 4.0,
+        "p18": 0.35454606628851537,
+        "p21": 0.32556471055374725,
+        "worth": 0.3400553884211313,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1926,
+        "title": "The Move Prover.",
+        "Label": 4.0,
+        "p18": 0.38792138469841386,
+        "p21": 0.3301000988478756,
+        "worth": 0.35901074177314474,
+        "official_section_name": "Blockchain and Security",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2516,
+        "title": "Reasonable Space for the \u03bb-Calculus, Logarithmically.",
+        "Label": 4.0,
+        "p18": 0.37975424886222287,
+        "p21": 0.37963586236309654,
+        "worth": 0.3796950556126597,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1344,
+        "title": "QMaxSATpb: A Certified MaxSAT Solver.",
+        "Label": 4.0,
+        "p18": 0.3258925640381063,
+        "p21": 0.45868505469624055,
+        "worth": 0.3922888093671734,
+        "official_section_name": "Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2281,
+        "title": "BigraphER: Rewriting and Analysis Engine for Bigraphs.",
+        "Label": 4.0,
+        "p18": 0.4314422325559413,
+        "p21": 0.4196185586651263,
+        "worth": 0.4255303956105338,
+        "official_section_name": "Model Checking II",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2271,
+        "title": "Liveness of Randomised Parameterised Systems under Arbitrary Schedulers.",
+        "Label": 4.0,
+        "p18": 0.43293107677650067,
+        "p21": 0.4311219469947408,
+        "worth": 0.43202651188562075,
+        "official_section_name": "Concurrency",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3049,
+        "title": "Duality in Computer Science.",
+        "Label": 5.0,
+        "p18": 0.3958037249409767,
+        "p21": 0.47929365380491207,
+        "worth": 0.4375486893729444,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1979,
+        "title": "An Evaluation of Monte-Carlo Tree Search for Property Falsification on Hybrid Flight Control Laws.",
+        "Label": 4.0,
+        "p18": 0.4604555091880288,
+        "p21": 0.4634184424832445,
+        "worth": 0.46193697583563664,
+        "official_section_name": "Contributed Papers",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2478,
+        "title": "Intuitionistic S4 is decidable.",
+        "Label": 4.0,
+        "p18": 0.4886169578751631,
+        "p21": 0.4810768527618978,
+        "worth": 0.4848469053185305,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2758,
+        "title": "Topology is relevant (in a dichotomy conjecture for infinite-domain constraint satisfaction problems).",
+        "Label": 4.0,
+        "p18": 0.4882716803417315,
+        "p21": 0.48954647233541604,
+        "worth": 0.4889090763385738,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1693,
+        "title": "Abstraction Modulo Stability for Reverse Engineering.",
+        "Label": 4.0,
+        "p18": 0.49252820691318944,
+        "p21": 0.4867950737255333,
+        "worth": 0.4896616403193614,
+        "official_section_name": "Formal Methods for Hardware, Cyber-physical, and Hybrid Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2011,
+        "title": "Interpolating Strong Induction.",
+        "Label": 4.0,
+        "p18": 0.483244672168315,
+        "p21": 0.49880618265227017,
+        "worth": 0.4910254274102926,
+        "official_section_name": "Verification and Invariants",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2321,
+        "title": "Reachability Types, Traces and Full Abstraction.",
+        "Label": 4.0,
+        "p18": 0.5081423087606676,
+        "p21": 0.512369531229832,
+        "worth": 0.5102559199952498,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1154,
+        "title": "Universal Composability: A Comparison of Different Models.",
+        "Label": 4.0,
+        "p18": 0.5188876267815139,
+        "p21": 0.5258828511598728,
+        "worth": 0.5223852389706933,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2079,
+        "title": "Peregrine: A Tool for the Analysis of Population Protocols.",
+        "Label": 4.0,
+        "p18": 0.5298705417229774,
+        "p21": 0.5343330217635829,
+        "worth": 0.5321017817432802,
+        "official_section_name": "Tools",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2253,
+        "title": "Bounded Cycle Synthesis.",
+        "Label": 4.0,
+        "p18": 0.5328738771022024,
+        "p21": 0.5365984289134991,
+        "worth": 0.5347361530078507,
+        "official_section_name": "Synthesis I",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1942,
+        "title": "Collaborative Collision Avoidance for CAVs in Unpredictable Scenarios.",
+        "Label": 4.0,
+        "p18": 0.5124139577905868,
+        "p21": 0.5636777657572761,
+        "worth": 0.5380458617739314,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1928,
+        "title": "Multi-Vehicle Coordination and Real-time Control of Connected and Automated Vehicles at Roundabouts.",
+        "Label": 4.0,
+        "p18": 0.5633263269010023,
+        "p21": 0.5191102666016103,
+        "worth": 0.5412182967513063,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2995,
+        "title": "Uniform, integral and efficient proofs for the determinant identities.",
+        "Label": 4.0,
+        "p18": 0.5623981355896974,
+        "p21": 0.5447529872690524,
+        "worth": 0.5535755614293749,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2915,
+        "title": "Domains and event structures for fusions.",
+        "Label": 4.0,
+        "p18": 0.5612424497256195,
+        "p21": 0.5526593092958838,
+        "worth": 0.5569508795107516,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1551,
+        "title": "Interactive Theorem Proving Modulo Fuzzing.",
+        "Label": 4.0,
+        "p18": 0.569421652239579,
+        "p21": 0.5457587438359999,
+        "worth": 0.5575901980377894,
+        "official_section_name": "Software Verification",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2330,
+        "title": "On the denotation of circular and non-wellfounded proofs in linear logic with fixed points.",
+        "Label": 4.0,
+        "p18": 0.5532035965060474,
+        "p21": 0.5700550203977521,
+        "worth": 0.5616293084518997,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2051,
+        "title": "VRLS: A Unified Reinforcement Learning Scheduler for Vehicle-to-Vehicle Communications.",
+        "Label": 4.0,
+        "p18": 0.5408685206440079,
+        "p21": 0.6015738978085421,
+        "worth": 0.571221209226275,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 942,
+        "title": "Token-based Execution Semantics for Multi-Agent Epistemic Planning.",
+        "Label": 4.0,
+        "p18": 0.5331457613332995,
+        "p21": 0.615390275228624,
+        "worth": 0.5742680182809617,
+        "official_section_name": "Main Track",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2413,
+        "title": "On the Completeness of Interpolation Algorithms.",
+        "Label": 4.0,
+        "p18": 0.5674145970246787,
+        "p21": 0.6069981456586423,
+        "worth": 0.5872063713416604,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2152,
+        "title": "Towards Verifying Nonlinear Integer Arithmetic.",
+        "Label": 4.0,
+        "p18": 0.5841815109106552,
+        "p21": 0.5957563093020455,
+        "worth": 0.5899689101063503,
+        "official_section_name": "Foundations of Verification",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2407,
+        "title": "A Cartesian Closed Category for Random Variables.",
+        "Label": 4.0,
+        "p18": 0.5583706142749627,
+        "p21": 0.6222418884495649,
+        "worth": 0.5903062513622638,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 1484,
+        "title": "Assessing the Quality of Binomial Samplers: A Statistical Distance Framework.",
+        "Label": 5.0,
+        "p18": 0.5764160495318619,
+        "p21": 0.6318654348201489,
+        "worth": 0.6041407421760054,
+        "official_section_name": "Markov Decision Process and Probabilistic Reasoning",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1045,
+        "title": "Artificial Intelligence in Medicine: Knowledge Representation and Transparent and Explainable Systems - AIME 2019 International Workshops, KR4HC/ProHealth and TEAAM, Poznan, Poland, June 26-29, 2019, Revised Selected Papers",
+        "Label": 5.0,
+        "p18": 0.6020081344495747,
+        "p21": 0.6432415113857013,
+        "worth": 0.622624822917638,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1940,
+        "title": "Bandwidth-Adaptive Feature Sharing for Cooperative LIDAR Object Detection.",
+        "Label": 5.0,
+        "p18": 0.6112825619360308,
+        "p21": 0.6414570809721144,
+        "worth": 0.6263698214540726,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 1878,
+        "title": "Fast and Guaranteed Safe Controller Synthesis for Nonlinear Vehicle Models.",
+        "Label": 4.0,
+        "p18": 0.622520071434844,
+        "p21": 0.6363197396408089,
+        "worth": 0.6294199055378265,
+        "official_section_name": "Hybrid and Dynamic Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1261,
+        "title": "Can Existing Biomedical Ontologies Be More Useful for EHR and CDS?",
+        "Label": 5.0,
+        "p18": 0.6105766724226305,
+        "p21": 0.6523874064150363,
+        "worth": 0.6314820394188334,
+        "official_section_name": "Ontologies in Health Care",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1684,
+        "title": "Distilling Constraints in Zero-Knowledge Protocols.",
+        "Label": 4.0,
+        "p18": 0.6393993070420254,
+        "p21": 0.637412467066549,
+        "worth": 0.6384058870542872,
+        "official_section_name": "Hyperproperties and Security",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1001,
+        "title": "Towards Understanding ICU Treatments Using Patient Health Trajectories.",
+        "Label": 4.0,
+        "p18": 0.6046178522515304,
+        "p21": 0.6746484184834347,
+        "worth": 0.6396331353674826,
+        "official_section_name": "TEAAM - Workshop on Transparent, Explainable and Affective AI in Medical Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 846,
+        "title": "The Nondeterministic Situation Calculus.",
+        "Label": 4.0,
+        "p18": 0.6625075264947471,
+        "p21": 0.6405810324065233,
+        "worth": 0.6515442794506352,
+        "official_section_name": "Full Papers",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1303,
+        "title": "Enumeration of Minimal Models and MUSes in WASP.",
+        "Label": 4.0,
+        "p18": 0.5912365784528122,
+        "p21": 0.7225334926309962,
+        "worth": 0.6568850355419042,
+        "official_section_name": "Technical Contributions",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1607,
+        "title": "MDPs as Distribution Transformers: Affine Invariant Synthesis for Safety Objectives.",
+        "Label": 4.0,
+        "p18": 0.6688479869993055,
+        "p21": 0.6617933047078597,
+        "worth": 0.6653206458535825,
+        "official_section_name": "Probabilistic Systems",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 803,
+        "title": "Open Relation Extraction with Non-existent and Multi-span Relationships.",
+        "Label": 4.0,
+        "p18": 0.6632078786604085,
+        "p21": 0.6700106376289725,
+        "worth": 0.6666092581446905,
+        "official_section_name": "Main Track",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1957,
+        "title": "Extended H\u221e Filter Adaptation Based on Innovation Sequence for Advanced Ego-Vehicle Motion Estimation.",
+        "Label": 4.0,
+        "p18": 0.6674007579235358,
+        "p21": 0.6822053872857663,
+        "worth": 0.674803072604651,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2383,
+        "title": "Soundness of reset workflow nets.",
+        "Label": 5.0,
+        "p18": 0.6917929435511454,
+        "p21": 0.6594228465032395,
+        "worth": 0.6756078950271924,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.FL"
+      },
+      {
+        "id": 2291,
+        "title": "What You Really Need To Know About Your Neighbor.",
+        "Label": 5.0,
+        "p18": 0.7021714521161107,
+        "p21": 0.6776137843248411,
+        "worth": 0.6898926182204759,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2515,
+        "title": "Exponentials as Substitutions and the Cost of Cut Elimination in Linear Logic.",
+        "Label": 4.0,
+        "p18": 0.696537420543567,
+        "p21": 0.690589025097498,
+        "worth": 0.6935632228205325,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2027,
+        "title": "Property Directed Self Composition.",
+        "Label": 4.0,
+        "p18": 0.6968040684403869,
+        "p21": 0.6985012792364733,
+        "worth": 0.6976526738384301,
+        "official_section_name": "Security and Hyperproperties",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 1646,
+        "title": "Verse: A Python Library for Reasoning About Multi-agent Hybrid System Scenarios.",
+        "Label": 5.0,
+        "p18": 0.6932125509130113,
+        "p21": 0.704378991533716,
+        "worth": 0.6987957712233637,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.SE"
+      },
+      {
+        "id": 893,
+        "title": "Metadata-based Term Selection for Modularization and Uniform Interpolation of OWL Ontologies.",
+        "Label": 4.0,
+        "p18": 0.6965401195816159,
+        "p21": 0.7014687298445735,
+        "worth": 0.6990044247130947,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 808,
+        "title": "Somebody Knows.",
+        "Label": 4.0,
+        "p18": 0.7070921222589333,
+        "p21": 0.6912037262050899,
+        "worth": 0.6991479242320116,
+        "official_section_name": "Full Papers",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 3062,
+        "title": "Upper Bounds on the Quantifier Depth for Graph Differentiation in First Order Logic.",
+        "Label": 4.0,
+        "p18": 0.7217972796598382,
+        "p21": 0.6866755066157118,
+        "worth": 0.704236393137775,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2930,
+        "title": "Common knowledge and multi-scale locality analysis in Cayley structures.",
+        "Label": 4.0,
+        "p18": 0.7052227946084282,
+        "p21": 0.7069065869650704,
+        "worth": 0.7060646907867493,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1073,
+        "title": "Better Eager Than Lazy? How Agent Types Impact the Successfulness of Implicit Coordination.",
+        "Label": 5.0,
+        "p18": 0.7410407724952565,
+        "p21": 0.6902638935635683,
+        "worth": 0.7156523330294124,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2456,
+        "title": "Folding interpretations.",
+        "Label": 4.0,
+        "p18": 0.7260365607971349,
+        "p21": 0.7120035525656336,
+        "worth": 0.7190200566813842,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1861,
+        "title": "Global PAC Bounds for Learning Discrete Time Markov Chains.",
+        "Label": 4.0,
+        "p18": 0.7168662946665626,
+        "p21": 0.724906693278627,
+        "worth": 0.7208864939725947,
+        "official_section_name": "Stochastic Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1719,
+        "title": "A Scalable Shannon Entropy Estimator.",
+        "Label": 4.0,
+        "p18": 0.7315173695096508,
+        "p21": 0.7233441759468728,
+        "worth": 0.7274307727282618,
+        "official_section_name": "Hyperproperties and Security",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2369,
+        "title": "Separating Markov's Principles.",
+        "Label": 5.0,
+        "p18": 0.733686040264365,
+        "p21": 0.7282971349833328,
+        "worth": 0.7309915876238489,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2257,
+        "title": "Model Checking at Scale: Automated Air Traffic Control Design Space Exploration.",
+        "Label": 4.0,
+        "p18": 0.7283136709797484,
+        "p21": 0.7343787323904853,
+        "worth": 0.7313462016851169,
+        "official_section_name": "Verification in Practice",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2897,
+        "title": "A functional interpretation with state.",
+        "Label": 4.0,
+        "p18": 0.7056643180540904,
+        "p21": 0.7821095022360168,
+        "worth": 0.7438869101450536,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2632,
+        "title": "Quantitative and Approximate Monitoring.",
+        "Label": 4.0,
+        "p18": 0.7654815993858793,
+        "p21": 0.7255359760917214,
+        "worth": 0.7455087877388004,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      }
+    ]
+  },
+  "lics_main_FP": {
+    "n": 60,
+    "comparison_n": 212,
+    "terms": {
+      "order": 14,
+      "logic": 12,
+      "probabilistic": 5,
+      "applications": 4,
+      "higher": 6,
+      "logics": 3,
+      "definability": 3,
+      "satisfiability": 3,
+      "graphs": 3,
+      "algebraic": 3
+    },
+    "means": {
+      "page_count": [
+        12.5167,
+        12.4811
+      ],
+      "title_words": [
+        7.8667,
+        7.5519
+      ],
+      "colon": [
+        0.1167,
+        0.1226
+      ],
+      "ref_count": [
+        32.5667,
+        30.934
+      ],
+      "max_auth_h_index": [
+        31.5333,
+        25.2453
+      ],
+      "mean_auth_ai_ml_share": [
+        0.0995,
+        0.0995
+      ],
+      "cited_ai_ml_venue_ratio": [
+        0.0169,
+        0.0084
+      ],
+      "cited_verif_fm_ratio": [
+        0.0156,
+        0.0182
+      ],
+      "n_institutions": [
+        2.7,
+        2.5802
+      ],
+      "has_arxiv": [
+        0.6167,
+        0.6321
+      ],
+      "has_official_toc": [
+        0.0,
+        0.0
+      ]
+    },
+    "tracks": {
+      "": 60
+    },
+    "rows": [
+      {
+        "id": 2609,
+        "title": "Symbolic Time and Space Tradeoffs for Probabilistic Verification.",
+        "Label": 1.0,
+        "p18": 0.970854016901941,
+        "p21": 0.9704655538453565,
+        "worth": 0.9706597853736487,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2678,
+        "title": "Space-efficient Query Evaluation over Probabilistic Event Streams.",
+        "Label": 1.0,
+        "p18": 0.9308280614699214,
+        "p21": 0.9384096496741667,
+        "worth": 0.934618855572044,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2479,
+        "title": "Semi-Simplicial Set Models for Distributed Knowledge.",
+        "Label": 1.0,
+        "p18": 0.9198475453143441,
+        "p21": 0.910815599744494,
+        "worth": 0.9153315725294191,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2362,
+        "title": "Random Variables, Conditional Independence and Categories of Abstract Sample Spaces.",
+        "Label": 1.0,
+        "p18": 0.9029008559894459,
+        "p21": 0.9191947026699314,
+        "worth": 0.9110477793296887,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2785,
+        "title": "On the Termination Problem for Probabilistic Higher-Order Recursive Programs.",
+        "Label": 1.0,
+        "p18": 0.9063941511727148,
+        "p21": 0.8950307198763052,
+        "worth": 0.90071243552451,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 3021,
+        "title": "Comparing Chemical Reaction Networks: A Categorical and Algorithmic Perspective.",
+        "Label": 1.0,
+        "p18": 0.8931871463471123,
+        "p21": 0.8989344132405165,
+        "worth": 0.8960607797938144,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2651,
+        "title": "Fixed-Points for Quantitative Equational Logics.",
+        "Label": 1.0,
+        "p18": 0.8866401342592788,
+        "p21": 0.8813011265623792,
+        "worth": 0.883970630410829,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2303,
+        "title": "Convergence Laws for Extensions of First-Order Logic with Averaging.",
+        "Label": 1.0,
+        "p18": 0.8574655389589162,
+        "p21": 0.8731854507461728,
+        "worth": 0.8653254948525445,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3017,
+        "title": "Definability equals recognizability for graphs of bounded treewidth.",
+        "Label": 1.0,
+        "p18": 0.8515674706353847,
+        "p21": 0.8525184505259521,
+        "worth": 0.8520429605806684,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2954,
+        "title": "Descriptive complexity of linear equation systems and applications to propositional proof complexity.",
+        "Label": 1.0,
+        "p18": 0.8407310329919533,
+        "p21": 0.8358568913341539,
+        "worth": 0.8382939621630536,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2881,
+        "title": "Ribbon Tensorial Logic.",
+        "Label": 1.0,
+        "p18": 0.8233206456806544,
+        "p21": 0.8367937733952913,
+        "worth": 0.8300572095379728,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2774,
+        "title": "A Probabilistic and Non-Deterministic Call-by-Push-Value Language.",
+        "Label": 1.0,
+        "p18": 0.8222343122104401,
+        "p21": 0.8333787246509587,
+        "worth": 0.8278065184306994,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2565,
+        "title": "Beyond Nonexpansive Operations in Quantitative Algebraic Reasoning.",
+        "Label": 1.0,
+        "p18": 0.8145397598199662,
+        "p21": 0.8106299777739344,
+        "worth": 0.8125848687969504,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2981,
+        "title": "Riesz Modal logic for Markov processes.",
+        "Label": 1.0,
+        "p18": 0.7840051348006954,
+        "p21": 0.7943561525760735,
+        "worth": 0.7891806436883845,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2935,
+        "title": "Verification of randomized security protocols.",
+        "Label": 1.0,
+        "p18": 0.7823247592226406,
+        "p21": 0.7687219090337489,
+        "worth": 0.7755233341281947,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2327,
+        "title": "Syntactic Effectful Realizability in Higher-Order Logic.",
+        "Label": 1.0,
+        "p18": 0.7863934573899214,
+        "p21": 0.7578044900584979,
+        "worth": 0.7720989737242097,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2708,
+        "title": "Automatic Structures: Twenty Years Later.",
+        "Label": 1.0,
+        "p18": 0.754994223752865,
+        "p21": 0.7637979567584383,
+        "worth": 0.7593960902556516,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2580,
+        "title": "Smart Choices and the Selection Monad.",
+        "Label": 1.0,
+        "p18": 0.7435687702716736,
+        "p21": 0.750322523452197,
+        "worth": 0.7469456468619353,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2875,
+        "title": "Conditional Value-at-Risk for Reachability and Mean Payoff in Markov Decision Processes.",
+        "Label": 1.0,
+        "p18": 0.7329284989729541,
+        "p21": 0.7585546924590632,
+        "worth": 0.7457415957160086,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2964,
+        "title": "On the extension of computable real functions.",
+        "Label": 1.0,
+        "p18": 0.7388804740577245,
+        "p21": 0.7457473511094856,
+        "worth": 0.7423139125836051,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2338,
+        "title": "Semantical Analysis of Intuitionistic Modal Logics between CK and IK.",
+        "Label": 1.0,
+        "p18": 0.7407608709987341,
+        "p21": 0.7272619377964924,
+        "worth": 0.7340114043976133,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2526,
+        "title": "The Regular Languages of First-Order Logic with One Alternation.",
+        "Label": 1.0,
+        "p18": 0.7303022733152342,
+        "p21": 0.7369189207301919,
+        "worth": 0.7336105970227131,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2869,
+        "title": "Satisfiability in multi-valued circuits.",
+        "Label": 1.0,
+        "p18": 0.7466056073786297,
+        "p21": 0.7056674748845391,
+        "worth": 0.7261365411315843,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.CC"
+      },
+      {
+        "id": 2614,
+        "title": "Session Logical Relations for Noninterference.",
+        "Label": 1.0,
+        "p18": 0.7401107859479508,
+        "p21": 0.7112405544147835,
+        "worth": 0.7256756701813671,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 3044,
+        "title": "First-order definability of rational transductions: An algebraic approach.",
+        "Label": 1.0,
+        "p18": 0.7136632466462249,
+        "p21": 0.7180013712811277,
+        "worth": 0.7158323089636763,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2776,
+        "title": "Canonisation and Definability for Graphs of Bounded Rank Width.",
+        "Label": 1.0,
+        "p18": 0.724398208734927,
+        "p21": 0.6936388484756011,
+        "worth": 0.709018528605264,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2439,
+        "title": "Complete Game Logic with Sabotage.",
+        "Label": 1.0,
+        "p18": 0.7120525859613593,
+        "p21": 0.6910042604605093,
+        "worth": 0.7015284232109343,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2370,
+        "title": "Bialgebraic Reasoning on Higher-order Program Equivalence.",
+        "Label": 1.0,
+        "p18": 0.6951033469165278,
+        "p21": 0.7077798370460279,
+        "worth": 0.7014415919812778,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2839,
+        "title": "Tree-depth, quantifier elimination, and quantifier rank.",
+        "Label": 1.0,
+        "p18": 0.703677356261768,
+        "p21": 0.6945940726622928,
+        "worth": 0.6991357144620304,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2334,
+        "title": "3D-grids are not transducible from planar graphs.",
+        "Label": 1.0,
+        "p18": 0.6910052779331659,
+        "p21": 0.7067666030598431,
+        "worth": 0.6988859404965044,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2353,
+        "title": "Model Enumeration of Two-Variable Logic with Quadratic Delay Complexity.",
+        "Label": 1.0,
+        "p18": 0.6900715498323435,
+        "p21": 0.7033169457176836,
+        "worth": 0.6966942477750135,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2567,
+        "title": "Probability monads with submonads of deterministic states.",
+        "Label": 1.0,
+        "p18": 0.6835585723500485,
+        "p21": 0.6926481660464856,
+        "worth": 0.688103369198267,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2713,
+        "title": "A tier-based typed programming language characterizing Feasible Functionals.",
+        "Label": 1.0,
+        "p18": 0.6864484137629516,
+        "p21": 0.6878268111204374,
+        "worth": 0.6871376124416946,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3004,
+        "title": "Deciding First-Order Satisfiability when Universal and Existential Variables are Separated.",
+        "Label": 1.0,
+        "p18": 0.6795541360111947,
+        "p21": 0.6896045818947939,
+        "worth": 0.6845793589529943,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2372,
+        "title": "An expressively complete local past propositional dynamic logic over Mazurkiewicz traces and its applications.",
+        "Label": 1.0,
+        "p18": 0.6821404272738097,
+        "p21": 0.6660363894703767,
+        "worth": 0.6740884083720933,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.FL"
+      },
+      {
+        "id": 2563,
+        "title": "Concrete categories and higher-order recursion: With applications including probability, differentiability, and full abstraction.",
+        "Label": 1.0,
+        "p18": 0.6906233474060174,
+        "p21": 0.6566834302391482,
+        "worth": 0.6736533888225829,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2444,
+        "title": "Orbit-finite linear programming.",
+        "Label": 1.0,
+        "p18": 0.6521220270943457,
+        "p21": 0.6899526821603249,
+        "worth": 0.6710373546273354,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3031,
+        "title": "First-order logic with reachability for infinite-state systems.",
+        "Label": 1.0,
+        "p18": 0.6539296902445049,
+        "p21": 0.6577212365560934,
+        "worth": 0.6558254634002991,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2520,
+        "title": "On the Satisfiability of Context-free String Constraints with Subword-Ordering.",
+        "Label": 1.0,
+        "p18": 0.6560307135171667,
+        "p21": 0.6544329592942797,
+        "worth": 0.6552318364057232,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2753,
+        "title": "Long-run Satisfaction of Path Properties.",
+        "Label": 1.0,
+        "p18": 0.6498099482117097,
+        "p21": 0.6556984272189557,
+        "worth": 0.6527541877153327,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2961,
+        "title": "Model-checking for successor-invariant first-order formulas on graph classes of bounded expansion.",
+        "Label": 1.0,
+        "p18": 0.6675600636823326,
+        "p21": 0.6327449629598121,
+        "worth": 0.6501525133210724,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3000,
+        "title": "The complexity of minimal inference problem for conservative constraint languages.",
+        "Label": 1.0,
+        "p18": 0.6463845129724528,
+        "p21": 0.6244508821121532,
+        "worth": 0.6354176975423029,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2547,
+        "title": "A first-order completeness result about characteristic Boolean algebras in classical realizability.",
+        "Label": 1.0,
+        "p18": 0.6243173915334698,
+        "p21": 0.6462975546739651,
+        "worth": 0.6353074731037174,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2637,
+        "title": "Compositional relational reasoning via operational game semantics.",
+        "Label": 1.0,
+        "p18": 0.6217920776505479,
+        "p21": 0.6462664247912813,
+        "worth": 0.6340292512209146,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2375,
+        "title": "Genericity Through Stratification.",
+        "Label": 1.0,
+        "p18": 0.6248080092285401,
+        "p21": 0.6370814603733393,
+        "worth": 0.6309447348009397,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2892,
+        "title": "Parameterized circuit complexity of model-checking on sparse structures.",
+        "Label": 1.0,
+        "p18": 0.6345762275123321,
+        "p21": 0.6224558207373609,
+        "worth": 0.6285160241248465,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2923,
+        "title": "Foundational nonuniform (Co)datatypes for higher-order logic.",
+        "Label": 1.0,
+        "p18": 0.6464609818441382,
+        "p21": 0.6100929561121964,
+        "worth": 0.6282769689781673,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2890,
+        "title": "Degrees of Relatedness: A Unified Framework for Parametricity, Irrelevance, Ad Hoc Polymorphism, Intersections, Unions and Algebra in Dependent Type Theory.",
+        "Label": 1.0,
+        "p18": 0.6262407097991252,
+        "p21": 0.6205814120951127,
+        "worth": 0.623411060947119,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2312,
+        "title": "Naturality for higher-dimensional path types.",
+        "Label": 1.0,
+        "p18": 0.6230199785747419,
+        "p21": 0.5995547290640579,
+        "worth": 0.6112873538193999,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2508,
+        "title": "Making Concurrency Functional.",
+        "Label": 1.0,
+        "p18": 0.592133258314288,
+        "p21": 0.6249100778507142,
+        "worth": 0.6085216680825011,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2895,
+        "title": "Differential Equation Axiomatization: The Impressive Power of Differential Ghosts.",
+        "Label": 1.0,
+        "p18": 0.6023972629738037,
+        "p21": 0.6126495464856062,
+        "worth": 0.6075234047297049,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2698,
+        "title": "The Benefit of Being Non-Lazy in Probabilistic \u03bb-calculus: Applicative Bisimulation is Fully Abstract for Non-Lazy Probabilistic Call-by-Name.",
+        "Label": 1.0,
+        "p18": 0.5704719972743064,
+        "p21": 0.6385620130759126,
+        "worth": 0.6045170051751095,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2717,
+        "title": "The Surprising Power of Constant Depth Algebraic Proofs.",
+        "Label": 1.0,
+        "p18": 0.6210972297030949,
+        "p21": 0.5851278848911636,
+        "worth": 0.6031125572971292,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2883,
+        "title": "Riesz Modal Logic with Threshold Operators.",
+        "Label": 1.0,
+        "p18": 0.5886194103525779,
+        "p21": 0.6149741349212772,
+        "worth": 0.6017967726369275,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2530,
+        "title": "A direct computational interpretation of second-order arithmetic via update recursion.",
+        "Label": 1.0,
+        "p18": 0.6047300469800014,
+        "p21": 0.5929951721262974,
+        "worth": 0.5988626095531494,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2417,
+        "title": "\u03b4 is for Dialectica.",
+        "Label": 1.0,
+        "p18": 0.6079552288914154,
+        "p21": 0.582484217806025,
+        "worth": 0.5952197233487202,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 3026,
+        "title": "On Recurrent Reachability for Continuous Linear Dynamical Systems.",
+        "Label": 1.0,
+        "p18": 0.5916697398990459,
+        "p21": 0.5975260282193813,
+        "worth": 0.5945978840592137,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2472,
+        "title": "Fixed Point Logics on Hemimetric Spaces.",
+        "Label": 1.0,
+        "p18": 0.582652249749211,
+        "p21": 0.5934626064332245,
+        "worth": 0.5880574280912177,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2571,
+        "title": "The amazing mixed polynomial closure and its applications to two-variable first-order logic.",
+        "Label": 1.0,
+        "p18": 0.5912866866892625,
+        "p21": 0.5844151950152605,
+        "worth": 0.5878509408522615,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.FL"
+      },
+      {
+        "id": 2624,
+        "title": "A Relational Theory of Monadic Rewriting Systems, Part I.",
+        "Label": 1.0,
+        "p18": 0.5968628583049584,
+        "p21": 0.5732887015309416,
+        "worth": 0.58507577991795,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      }
+    ]
+  },
+  "lics_main_FN": {
+    "n": 60,
+    "comparison_n": 6,
+    "terms": {
+      "order": 5,
+      "markov": 4,
+      "programming": 4,
+      "linear": 4,
+      "relational": 4,
+      "theory": 4,
+      "calculus": 3,
+      "higher": 3,
+      "structures": 3,
+      "proofs": 3
+    },
+    "means": {
+      "page_count": [
+        12.55,
+        11.3333
+      ],
+      "title_words": [
+        6.3333,
+        5.8333
+      ],
+      "colon": [
+        0.1333,
+        0.0
+      ],
+      "ref_count": [
+        33.0333,
+        52.5
+      ],
+      "max_auth_h_index": [
+        31.2833,
+        58.5
+      ],
+      "mean_auth_ai_ml_share": [
+        0.1007,
+        0.185
+      ],
+      "cited_ai_ml_venue_ratio": [
+        0.0232,
+        0.1371
+      ],
+      "cited_verif_fm_ratio": [
+        0.0196,
+        0.0284
+      ],
+      "n_institutions": [
+        2.85,
+        1.5
+      ],
+      "has_arxiv": [
+        0.6667,
+        0.5
+      ],
+      "has_official_toc": [
+        0.0,
+        0.0
+      ]
+    },
+    "tracks": {
+      "": 60
+    },
+    "rows": [
+      {
+        "id": 2731,
+        "title": "Extended Kripke lemma and decidability for hypersequent substructural logics.",
+        "Label": 4.0,
+        "p18": 0.28637122447456154,
+        "p21": 0.3194480576695211,
+        "worth": 0.3029096410720413,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2521,
+        "title": "Curry and Howard Meet Borel.",
+        "Label": 4.0,
+        "p18": 0.33568530090369575,
+        "p21": 0.34157559803133475,
+        "worth": 0.33863044946751525,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2605,
+        "title": "Higher Lenses.",
+        "Label": 4.0,
+        "p18": 0.35454606628851537,
+        "p21": 0.32556471055374725,
+        "worth": 0.3400553884211313,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2516,
+        "title": "Reasonable Space for the \u03bb-Calculus, Logarithmically.",
+        "Label": 4.0,
+        "p18": 0.37975424886222287,
+        "p21": 0.37963586236309654,
+        "worth": 0.3796950556126597,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3049,
+        "title": "Duality in Computer Science.",
+        "Label": 5.0,
+        "p18": 0.3958037249409767,
+        "p21": 0.47929365380491207,
+        "worth": 0.4375486893729444,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2478,
+        "title": "Intuitionistic S4 is decidable.",
+        "Label": 4.0,
+        "p18": 0.4886169578751631,
+        "p21": 0.4810768527618978,
+        "worth": 0.4848469053185305,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2758,
+        "title": "Topology is relevant (in a dichotomy conjecture for infinite-domain constraint satisfaction problems).",
+        "Label": 4.0,
+        "p18": 0.4882716803417315,
+        "p21": 0.48954647233541604,
+        "worth": 0.4889090763385738,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2321,
+        "title": "Reachability Types, Traces and Full Abstraction.",
+        "Label": 4.0,
+        "p18": 0.5081423087606676,
+        "p21": 0.512369531229832,
+        "worth": 0.5102559199952498,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2995,
+        "title": "Uniform, integral and efficient proofs for the determinant identities.",
+        "Label": 4.0,
+        "p18": 0.5623981355896974,
+        "p21": 0.5447529872690524,
+        "worth": 0.5535755614293749,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2915,
+        "title": "Domains and event structures for fusions.",
+        "Label": 4.0,
+        "p18": 0.5612424497256195,
+        "p21": 0.5526593092958838,
+        "worth": 0.5569508795107516,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2330,
+        "title": "On the denotation of circular and non-wellfounded proofs in linear logic with fixed points.",
+        "Label": 4.0,
+        "p18": 0.5532035965060474,
+        "p21": 0.5700550203977521,
+        "worth": 0.5616293084518997,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2413,
+        "title": "On the Completeness of Interpolation Algorithms.",
+        "Label": 4.0,
+        "p18": 0.5674145970246787,
+        "p21": 0.6069981456586423,
+        "worth": 0.5872063713416604,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2407,
+        "title": "A Cartesian Closed Category for Random Variables.",
+        "Label": 4.0,
+        "p18": 0.5583706142749627,
+        "p21": 0.6222418884495649,
+        "worth": 0.5903062513622638,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2383,
+        "title": "Soundness of reset workflow nets.",
+        "Label": 5.0,
+        "p18": 0.6917929435511454,
+        "p21": 0.6594228465032395,
+        "worth": 0.6756078950271924,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.FL"
+      },
+      {
+        "id": 2515,
+        "title": "Exponentials as Substitutions and the Cost of Cut Elimination in Linear Logic.",
+        "Label": 4.0,
+        "p18": 0.696537420543567,
+        "p21": 0.690589025097498,
+        "worth": 0.6935632228205325,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3062,
+        "title": "Upper Bounds on the Quantifier Depth for Graph Differentiation in First Order Logic.",
+        "Label": 4.0,
+        "p18": 0.7217972796598382,
+        "p21": 0.6866755066157118,
+        "worth": 0.704236393137775,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2930,
+        "title": "Common knowledge and multi-scale locality analysis in Cayley structures.",
+        "Label": 4.0,
+        "p18": 0.7052227946084282,
+        "p21": 0.7069065869650704,
+        "worth": 0.7060646907867493,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2456,
+        "title": "Folding interpretations.",
+        "Label": 4.0,
+        "p18": 0.7260365607971349,
+        "p21": 0.7120035525656336,
+        "worth": 0.7190200566813842,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2369,
+        "title": "Separating Markov's Principles.",
+        "Label": 5.0,
+        "p18": 0.733686040264365,
+        "p21": 0.7282971349833328,
+        "worth": 0.7309915876238489,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2897,
+        "title": "A functional interpretation with state.",
+        "Label": 4.0,
+        "p18": 0.7056643180540904,
+        "p21": 0.7821095022360168,
+        "worth": 0.7438869101450536,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2632,
+        "title": "Quantitative and Approximate Monitoring.",
+        "Label": 4.0,
+        "p18": 0.7654815993858793,
+        "p21": 0.7255359760917214,
+        "worth": 0.7455087877388004,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2588,
+        "title": "Categories of Nets.",
+        "Label": 4.0,
+        "p18": 0.7510613193883233,
+        "p21": 0.7497862807956368,
+        "worth": 0.7504238000919801,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2719,
+        "title": "Consuming and Persistent Types for Classical Logic.",
+        "Label": 4.0,
+        "p18": 0.7660395725517437,
+        "p21": 0.76449645559663,
+        "worth": 0.7652680140741869,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2909,
+        "title": "The homomorphism problem for regular graph patterns.",
+        "Label": 4.0,
+        "p18": 0.8097053828484707,
+        "p21": 0.8036861011531686,
+        "worth": 0.8066957420008196,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2891,
+        "title": "Continuous Reasoning: Scaling the impact of formal methods.",
+        "Label": 4.0,
+        "p18": 0.8223152815478049,
+        "p21": 0.8253476018780053,
+        "worth": 0.8238314417129051,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2550,
+        "title": "Normalization for Multimodal Type Theory.",
+        "Label": 4.0,
+        "p18": 0.8421397964366272,
+        "p21": 0.8186265490570115,
+        "worth": 0.8303831727468194,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2638,
+        "title": "Commutative Monads for Probabilistic Programming Languages.",
+        "Label": 4.0,
+        "p18": 0.8384094922505383,
+        "p21": 0.8516407769161742,
+        "worth": 0.8450251345833563,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3061,
+        "title": "Distinguishing Hidden Markov Chains.",
+        "Label": 4.0,
+        "p18": 0.8353141447990121,
+        "p21": 0.8617583747512042,
+        "worth": 0.8485362597751082,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2379,
+        "title": "The Relational Machine Calculus.",
+        "Label": 4.0,
+        "p18": 0.8420988043134283,
+        "p21": 0.8577336110995623,
+        "worth": 0.8499162077064952,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2328,
+        "title": "Group Order Logic.",
+        "Label": 4.0,
+        "p18": 0.8447539151181909,
+        "p21": 0.8564471325789219,
+        "worth": 0.8506005238485563,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2487,
+        "title": "Set-Theoretic and Type-Theoretic Ordinals Coincide.",
+        "Label": 4.0,
+        "p18": 0.8680607733819432,
+        "p21": 0.8458294400939219,
+        "worth": 0.8569451067379326,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2901,
+        "title": "A General Framework for Relational Parametricity.",
+        "Label": 4.0,
+        "p18": 0.8579686830059867,
+        "p21": 0.8602773489138704,
+        "worth": 0.8591230159599286,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3019,
+        "title": "Graphs of relational structures: restricted types.",
+        "Label": 4.0,
+        "p18": 0.8556038060808229,
+        "p21": 0.8673792396954039,
+        "worth": 0.8614915228881134,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2382,
+        "title": "Element-free probability distributions and random partitions.",
+        "Label": 4.0,
+        "p18": 0.8720587825996484,
+        "p21": 0.8602972385069508,
+        "worth": 0.8661780105532997,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3010,
+        "title": "Stochastic mechanics of graph rewriting.",
+        "Label": 4.0,
+        "p18": 0.8633560634738294,
+        "p21": 0.8754895311366413,
+        "worth": 0.8694227973052353,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2435,
+        "title": "Natural numbers from integers.",
+        "Label": 4.0,
+        "p18": 0.8701356154983607,
+        "p21": 0.8800589299114019,
+        "worth": 0.8750972727048814,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2939,
+        "title": "Logic and regular cost functions.",
+        "Label": 4.0,
+        "p18": 0.8908598251199551,
+        "p21": 0.8625767577200417,
+        "worth": 0.8767182914199985,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2846,
+        "title": "Logics for Word Transductions with Synthesis.",
+        "Label": 4.0,
+        "p18": 0.884262762657118,
+        "p21": 0.869618634319113,
+        "worth": 0.8769406984881155,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2821,
+        "title": "An Algebraic Theory of Markov Processes.",
+        "Label": 4.0,
+        "p18": 0.874147952440735,
+        "p21": 0.8824645180636833,
+        "worth": 0.8783062352522091,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2564,
+        "title": "A Functorial Excursion Between Algebraic Geometry and Linear Logic.",
+        "Label": 4.0,
+        "p18": 0.8769381207191289,
+        "p21": 0.8868953132327319,
+        "worth": 0.8819167169759303,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2946,
+        "title": "Differentiation in logical form.",
+        "Label": 5.0,
+        "p18": 0.8731504205858607,
+        "p21": 0.8943011525974649,
+        "worth": 0.8837257865916628,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2742,
+        "title": "A characterisation of ordered abstract probabilities.",
+        "Label": 4.0,
+        "p18": 0.8784699119987697,
+        "p21": 0.8987729017946786,
+        "worth": 0.8886214068967242,
+        "official_section_name": "",
+        "arxiv_primary_cat": "math.LO"
+      },
+      {
+        "id": 2772,
+        "title": "Backprop as Functor: A compositional perspective on supervised learning.",
+        "Label": 5.0,
+        "p18": 0.915374148627054,
+        "p21": 0.9112666484248951,
+        "worth": 0.9133203985259746,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2652,
+        "title": "Responsibility and verification: Importance value in temporal logics.",
+        "Label": 4.0,
+        "p18": 0.926792313071254,
+        "p21": 0.9212608668629891,
+        "worth": 0.9240265899671216,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2960,
+        "title": "A convenient category for higher-order probability theory.",
+        "Label": 4.0,
+        "p18": 0.9308208195130403,
+        "p21": 0.9330774985323886,
+        "worth": 0.9319491590227145,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2790,
+        "title": "The Geometry of Bayesian Programming.",
+        "Label": 4.0,
+        "p18": 0.9345409432487713,
+        "p21": 0.9417951741683916,
+        "worth": 0.9381680587085814,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2975,
+        "title": "First-order logic with counting.",
+        "Label": 4.0,
+        "p18": 0.9426062314975657,
+        "p21": 0.9356582031024235,
+        "worth": 0.9391322172999946,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2795,
+        "title": "A Type Theory for Defining Logics and Proofs.",
+        "Label": 5.0,
+        "p18": 0.9381462488020397,
+        "p21": 0.9525565339585692,
+        "worth": 0.9453513913803044,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2498,
+        "title": "The Probabilistic Rabin Tree Theorem*.",
+        "Label": 4.0,
+        "p18": 0.9476777130060835,
+        "p21": 0.9435350763213501,
+        "worth": 0.9456063946637168,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2687,
+        "title": "Mixing Probabilistic and non-Probabilistic Objectives in Markov Decision Processes.",
+        "Label": 4.0,
+        "p18": 0.9424889687243713,
+        "p21": 0.9488978681434788,
+        "worth": 0.945693418433925,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3087,
+        "title": "Interaction Graphs: Full Linear Logic.",
+        "Label": 5.0,
+        "p18": 0.951916862596321,
+        "p21": 0.9408108044276928,
+        "worth": 0.9463638335120069,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2602,
+        "title": "A Logic for Locally Complete Abstract Interpretations.",
+        "Label": 5.0,
+        "p18": 0.957378046367092,
+        "p21": 0.9460129559899099,
+        "worth": 0.9516955011785009,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2749,
+        "title": "Timed Systems through the Lens of Logic.",
+        "Label": 4.0,
+        "p18": 0.9571738517388905,
+        "p21": 0.9513334496834728,
+        "worth": 0.9542536507111816,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 3088,
+        "title": "Semantics for probabilistic programming: higher-order functions, continuous distributions, and soft constraints.",
+        "Label": 5.0,
+        "p18": 0.9550255856342071,
+        "p21": 0.9633717245286274,
+        "worth": 0.9591986550814173,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2754,
+        "title": "When is Ontology-Mediated Querying Efficient?",
+        "Label": 4.0,
+        "p18": 0.962486981674607,
+        "p21": 0.9611198231416261,
+        "worth": 0.9618034024081166,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2675,
+        "title": "Logic Beyond Formulas: A Proof System on Graphs.",
+        "Label": 4.0,
+        "p18": 0.9637892321399426,
+        "p21": 0.9702552883580273,
+        "worth": 0.967022260248985,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2770,
+        "title": "Lambda Calculus and Probabilistic Computation.",
+        "Label": 4.0,
+        "p18": 0.9659182607244337,
+        "p21": 0.9764558169508697,
+        "worth": 0.9711870388376517,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2467,
+        "title": "Deterministic stream-sampling for probabilistic programming: semantics and verification.",
+        "Label": 4.0,
+        "p18": 0.9693620120015177,
+        "p21": 0.9736321190612398,
+        "worth": 0.9714970655313788,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2937,
+        "title": "The logic of counting query answers.",
+        "Label": 4.0,
+        "p18": 0.9777717624967297,
+        "p21": 0.9807651675190325,
+        "worth": 0.9792684650078811,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2750,
+        "title": "Probabilistic Relational Reasoning via Metrics.",
+        "Label": 4.0,
+        "p18": 0.9826105706943836,
+        "p21": 0.9812084565132757,
+        "worth": 0.9819095136038296,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.PL"
+      }
+    ]
+  },
+  "cav_main_FP": {
+    "n": 60,
+    "comparison_n": 189,
+    "terms": {
+      "verification": 12,
+      "programs": 8,
+      "learning": 6,
+      "abstraction": 6,
+      "quantitative": 5,
+      "program": 4,
+      "probabilistic": 4,
+      "analysis": 7,
+      "sound": 3,
+      "networks": 3
+    },
+    "means": {
+      "page_count": [
+        15.0,
+        14.5714
+      ],
+      "title_words": [
+        7.1667,
+        8.0212
+      ],
+      "colon": [
+        0.1667,
+        0.2698
+      ],
+      "ref_count": [
+        34.4,
+        32.2751
+      ],
+      "max_auth_h_index": [
+        40.1333,
+        37.8201
+      ],
+      "mean_auth_ai_ml_share": [
+        0.0565,
+        0.068
+      ],
+      "cited_ai_ml_venue_ratio": [
+        0.0333,
+        0.0193
+      ],
+      "cited_verif_fm_ratio": [
+        0.1928,
+        0.2015
+      ],
+      "n_institutions": [
+        2.1333,
+        2.1587
+      ],
+      "has_arxiv": [
+        0.5167,
+        0.3016
+      ],
+      "has_official_toc": [
+        0.9333,
+        0.8466
+      ]
+    },
+    "tracks": {
+      "Synthesis": 5,
+      "Probabilistic Systems": 5,
+      "": 4,
+      "Software Verification": 4,
+      "Synthesis and Learning": 2
+    },
+    "rows": [
+      {
+        "id": 1763,
+        "title": "PAYNT: A Tool for Inductive Synthesis of Probabilistic Programs.",
+        "Label": 1.0,
+        "p18": 0.973303597154348,
+        "p21": 0.976454270564795,
+        "worth": 0.9748789338595715,
+        "official_section_name": "Synthesis",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1651,
+        "title": "Certified Private Inference on Neural Networks via Lipschitz-Guided Abstraction Refinement.",
+        "Label": 1.0,
+        "p18": 0.9637094806402378,
+        "p21": 0.9696254888937194,
+        "worth": 0.9666674847669785,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1512,
+        "title": "Bisimulation Learning.",
+        "Label": 1.0,
+        "p18": 0.9541065498153698,
+        "p21": 0.9591133679321401,
+        "worth": 0.9566099588737549,
+        "official_section_name": "Learning",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1727,
+        "title": "Trainify: A CEGAR-Driven Training and Verification Framework for Safe Deep Reinforcement Learning.",
+        "Label": 1.0,
+        "p18": 0.9547120008795038,
+        "p21": 0.955555618268615,
+        "worth": 0.9551338095740594,
+        "official_section_name": "Formal Methods for Neural Networks",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2236,
+        "title": "Termination Analysis of Probabilistic Programs Through Positivstellensatz's.",
+        "Label": 1.0,
+        "p18": 0.9214154135038913,
+        "p21": 0.9209160462084681,
+        "worth": 0.9211657298561797,
+        "official_section_name": "Probabilistic Systems",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2038,
+        "title": "Subjective Logic-Based Identification of Markov Chains and Its Application to CAV's Safety.",
+        "Label": 1.0,
+        "p18": 0.9176591271923715,
+        "p21": 0.9076596912966145,
+        "worth": 0.9126594092444931,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 1611,
+        "title": "Automatic Program Instrumentation for Automatic Verification.",
+        "Label": 1.0,
+        "p18": 0.9022399125930308,
+        "p21": 0.9009950637292312,
+        "worth": 0.901617488161131,
+        "official_section_name": "Software Verification",
+        "arxiv_primary_cat": "cs.SE"
+      },
+      {
+        "id": 1480,
+        "title": "POPACheck: A Model Checker for Probabilistic Pushdown Automata.",
+        "Label": 1.0,
+        "p18": 0.9020935338476868,
+        "p21": 0.8966651532156287,
+        "worth": 0.8993793435316577,
+        "official_section_name": "Markov Decision Process and Probabilistic Reasoning",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1423,
+        "title": "Branching Bisimulation Learning.",
+        "Label": 1.0,
+        "p18": 0.895094708271442,
+        "p21": 0.9021930921865401,
+        "worth": 0.898643900228991,
+        "official_section_name": "Synthesis and Learning",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1577,
+        "title": "Unifying Qualitative and Quantitative Safety Verification of DNN-Controlled Systems.",
+        "Label": 1.0,
+        "p18": 0.892662781633212,
+        "p21": 0.8628784909699838,
+        "worth": 0.8777706363015979,
+        "official_section_name": "Machine Learning and Neural Networks",
+        "arxiv_primary_cat": "cs.LG"
+      },
+      {
+        "id": 2278,
+        "title": "Model Based Automatic Code Generation for Nonlinear Model Predictive Control.",
+        "Label": 1.0,
+        "p18": 0.8664652218527352,
+        "p21": 0.8771849969419037,
+        "worth": 0.8718251093973195,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2283,
+        "title": "Progressive Reasoning over Recursively-Defined Strings.",
+        "Label": 1.0,
+        "p18": 0.8581901547898889,
+        "p21": 0.8687380506025368,
+        "worth": 0.8634641026962129,
+        "official_section_name": "Constraint Solving I",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1821,
+        "title": "Automatically Tailoring Abstract Interpretation to Custom Usage Scenarios.",
+        "Label": 1.0,
+        "p18": 0.8580487935182975,
+        "p21": 0.8561654412715212,
+        "worth": 0.8571071173949094,
+        "official_section_name": "Software Verification",
+        "arxiv_primary_cat": "cs.SE"
+      },
+      {
+        "id": 1977,
+        "title": "Sound Approximation of Programs with Elementary Functions.",
+        "Label": 1.0,
+        "p18": 0.8440998402963332,
+        "p21": 0.8316068975693137,
+        "worth": 0.8378533689328235,
+        "official_section_name": "Numerical Programs",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 1435,
+        "title": "Counting Abstraction and Decidability for the Verification of Structured Parameterized Networks.",
+        "Label": 1.0,
+        "p18": 0.8215959414103207,
+        "p21": 0.8224938045218221,
+        "worth": 0.8220448729660714,
+        "official_section_name": "Networks and Protocols",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1947,
+        "title": "Infrastructure Supported Automated Driving in Transition Areas - a Prototypic Implementation.",
+        "Label": 1.0,
+        "p18": 0.8174303711552449,
+        "p21": 0.811558737470763,
+        "worth": 0.814494554313004,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1740,
+        "title": "Synthesis and Analysis of Petri Nets from Causal Specifications.",
+        "Label": 1.0,
+        "p18": 0.7858223544743536,
+        "p21": 0.7973485539225661,
+        "worth": 0.7915854541984598,
+        "official_section_name": "Synthesis and Concurrency",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2070,
+        "title": "Constraint-Based Synthesis of Coupling Proofs.",
+        "Label": 1.0,
+        "p18": 0.7772727826337447,
+        "p21": 0.8050191935408034,
+        "worth": 0.791145988087274,
+        "official_section_name": "Synthesis",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2094,
+        "title": "Permission Inference for Array Programs.",
+        "Label": 1.0,
+        "p18": 0.8012632773138091,
+        "p21": 0.7763814916845378,
+        "worth": 0.7888223844991735,
+        "official_section_name": "Static Analysis",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 1475,
+        "title": "Relational Hoare Logic for Realistically Modelled Machine Code.",
+        "Label": 1.0,
+        "p18": 0.7615050930423899,
+        "p21": 0.7653953107220035,
+        "worth": 0.7634502018821967,
+        "official_section_name": "Cryptography and Security",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1499,
+        "title": "Arithmetizing Shape Analysis.",
+        "Label": 1.0,
+        "p18": 0.7545497280461131,
+        "p21": 0.7573811775073016,
+        "worth": 0.7559654527767073,
+        "official_section_name": "Data Structure Verification",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2111,
+        "title": "Value Iteration for Simple Stochastic Games: Stopping Criterion and Learning Algorithm.",
+        "Label": 1.0,
+        "p18": 0.7604546809845429,
+        "p21": 0.7464540667071848,
+        "worth": 0.7534543738458639,
+        "official_section_name": "Probabilistic Systems",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2221,
+        "title": "Verification-Aided Debugging: An Interactive Web-Service for Exploring Error Witnesses.",
+        "Label": 1.0,
+        "p18": 0.748236532656058,
+        "p21": 0.7558027036056764,
+        "worth": 0.7520196181308672,
+        "official_section_name": "Model Checking II",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1886,
+        "title": "Certifying Certainty and Uncertainty in Approximate Membership Query Structures.",
+        "Label": 1.0,
+        "p18": 0.7261131887490251,
+        "p21": 0.7542907571858333,
+        "worth": 0.7402019729674292,
+        "official_section_name": "Stochastic Systems",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2001,
+        "title": "Proving Unrealizability for Syntax-Guided Synthesis.",
+        "Label": 1.0,
+        "p18": 0.7017390766219922,
+        "p21": 0.7575269274011562,
+        "worth": 0.7296330020115742,
+        "official_section_name": "Synthesis",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 1732,
+        "title": "The Lattice-Theoretic Essence of Property Directed Reachability Analysis.",
+        "Label": 1.0,
+        "p18": 0.732253982386079,
+        "p21": 0.7220780097847939,
+        "worth": 0.7271659960854364,
+        "official_section_name": "Software Verification and Model Checking",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2246,
+        "title": "Effectively Propositional Interpolants.",
+        "Label": 1.0,
+        "p18": 0.7142296758571194,
+        "p21": 0.7373469865055613,
+        "worth": 0.7257883311813403,
+        "official_section_name": "Constraint Solving II",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2029,
+        "title": "Loop Summarization with Rational Vector Addition Systems.",
+        "Label": 1.0,
+        "p18": 0.6946935239437011,
+        "p21": 0.7395563781553418,
+        "worth": 0.7171249510495215,
+        "official_section_name": "Numerical Programs",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2025,
+        "title": "Abstraction Refinement Algorithms for Timed Automata.",
+        "Label": 1.0,
+        "p18": 0.7077075193123195,
+        "p21": 0.6767829047237677,
+        "worth": 0.6922452120180436,
+        "official_section_name": "Automata and Timed Systems",
+        "arxiv_primary_cat": "cs.FL"
+      },
+      {
+        "id": 2110,
+        "title": "Syntax-Guided Synthesis with Quantitative Syntactic Objectives.",
+        "Label": 1.0,
+        "p18": 0.6567352471599555,
+        "p21": 0.725817943450216,
+        "worth": 0.6912765953050857,
+        "official_section_name": "Synthesis",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2273,
+        "title": "PSCV: A Runtime Verification Tool for Probabilistic SystemC Models.",
+        "Label": 1.0,
+        "p18": 0.6838548342915256,
+        "p21": 0.6968371522484176,
+        "worth": 0.6903459932699716,
+        "official_section_name": "Probabilistic Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1537,
+        "title": "General Anticipatory Runtime Verification.",
+        "Label": 1.0,
+        "p18": 0.6823384158822767,
+        "p21": 0.6836082231868104,
+        "worth": 0.6829733195345435,
+        "official_section_name": "Runtime Verification and Monitoring",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1797,
+        "title": "Robustness Verification of Quantum Classifiers.",
+        "Label": 1.0,
+        "p18": 0.6905627717100256,
+        "p21": 0.6620048809221393,
+        "worth": 0.6762838263160824,
+        "official_section_name": "AI Verification",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2123,
+        "title": "Sound Value Iteration.",
+        "Label": 1.0,
+        "p18": 0.672726379271877,
+        "p21": 0.671023047827903,
+        "worth": 0.6718747135498899,
+        "official_section_name": "Probabilistic Systems",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 1842,
+        "title": "An Iterative Scheme of Safe Reinforcement Learning for Nonlinear Systems via Barrier Certificate Generation.",
+        "Label": 1.0,
+        "p18": 0.6404416983949135,
+        "p21": 0.6748908797444624,
+        "worth": 0.6576662890696879,
+        "official_section_name": "Hybrid and Cyber-Physical Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1790,
+        "title": "Product Programs in the Wild: Retrofitting Program Verifiers to Check Information Flow Security.",
+        "Label": 1.0,
+        "p18": 0.6653720203260238,
+        "p21": 0.6472996880338995,
+        "worth": 0.6563358541799617,
+        "official_section_name": "Security",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1521,
+        "title": "Syntax-Guided Automated Program Repair for Hyperproperties.",
+        "Label": 1.0,
+        "p18": 0.6744768764252203,
+        "p21": 0.6303652284016854,
+        "worth": 0.6524210524134528,
+        "official_section_name": "Synthesis and Repair",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1853,
+        "title": "SeQuaiA: A Scalable Tool for Semi-Quantitative Analysis of Chemical Reaction Networks.",
+        "Label": 1.0,
+        "p18": 0.656698769259497,
+        "p21": 0.6397447629513068,
+        "worth": 0.6482217661054019,
+        "official_section_name": "Hybrid and Dynamic Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2201,
+        "title": "Ascertaining Uncertainty for Efficient Exact Cache Analysis.",
+        "Label": 1.0,
+        "p18": 0.6306594477383336,
+        "p21": 0.6605762333396916,
+        "worth": 0.6456178405390126,
+        "official_section_name": "Analysis of Software and Hardware",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2105,
+        "title": "Reactive Control Improvisation.",
+        "Label": 1.0,
+        "p18": 0.6562923674281462,
+        "p21": 0.6260243851684392,
+        "worth": 0.6411583762982926,
+        "official_section_name": "Synthesis",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2158,
+        "title": "Proving Linearizability Using Forward Simulations.",
+        "Label": 1.0,
+        "p18": 0.6255610062070012,
+        "p21": 0.6386129211134125,
+        "worth": 0.6320869636602069,
+        "official_section_name": "Software Analysis",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 1535,
+        "title": "Measurement-Based Verification of Quantum Markov Chains.",
+        "Label": 1.0,
+        "p18": 0.6476727781407328,
+        "p21": 0.6149244177090505,
+        "worth": 0.6312985979248916,
+        "official_section_name": "Quantum Systems",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 1876,
+        "title": "Recursive Data Structures in SPARK.",
+        "Label": 1.0,
+        "p18": 0.6268288954057188,
+        "p21": 0.623028287108202,
+        "worth": 0.6249285912569604,
+        "official_section_name": "Software Verification",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1568,
+        "title": "Compositional Value Iteration with Pareto Caching.",
+        "Label": 1.0,
+        "p18": 0.6369618454831988,
+        "p21": 0.602444720659367,
+        "worth": 0.619703283071283,
+        "official_section_name": "Probabilistic Systems",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1996,
+        "title": "Rigorous Continuous Evolution of Uncertain Systems.",
+        "Label": 1.0,
+        "p18": 0.5743490944842249,
+        "p21": 0.6441506697311881,
+        "worth": 0.6092498821077065,
+        "official_section_name": "Contributed Papers",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2035,
+        "title": "Gradual Consistency Checking.",
+        "Label": 1.0,
+        "p18": 0.5891275011201502,
+        "p21": 0.6280111837562792,
+        "worth": 0.6085693424382147,
+        "official_section_name": "Distributed Systems and Networks",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1432,
+        "title": "Extending AALpy with Passive Learning: A Generalized State-Merging Approach.",
+        "Label": 1.0,
+        "p18": 0.6140056515302983,
+        "p21": 0.5977029776125797,
+        "worth": 0.605854314571439,
+        "official_section_name": "Synthesis and Learning",
+        "arxiv_primary_cat": "cs.LG"
+      },
+      {
+        "id": 2241,
+        "title": "Qlose: Program Repair with Quantitative Objectives.",
+        "Label": 1.0,
+        "p18": 0.5954529693752334,
+        "p21": 0.6161754346581351,
+        "worth": 0.6058142020166842,
+        "official_section_name": "Synthesis II",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2151,
+        "title": "Runtime Verification of Temporal Properties over Out-of-Order Data Streams.",
+        "Label": 1.0,
+        "p18": 0.5940284332420264,
+        "p21": 0.6030300167567175,
+        "worth": 0.5985292249993719,
+        "official_section_name": "Runtime Verification",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2182,
+        "title": "Verifying Equivalence of Spark Programs.",
+        "Label": 1.0,
+        "p18": 0.6063810905698854,
+        "p21": 0.5838008726367503,
+        "worth": 0.5950909816033179,
+        "official_section_name": "Distributed and Networked Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1668,
+        "title": "3D Environment Modeling for Falsification and Beyond with Scenic 3.0.",
+        "Label": 1.0,
+        "p18": 0.585529951549141,
+        "p21": 0.5937525788079125,
+        "worth": 0.5896412651785268,
+        "official_section_name": "Cyber-Physical and Hybrid Systems",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 1666,
+        "title": "Certified Verification for Algebraic Abstraction.",
+        "Label": 1.0,
+        "p18": 0.6004689706518829,
+        "p21": 0.5720447070713506,
+        "worth": 0.5862568388616167,
+        "official_section_name": "Software Verification",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2150,
+        "title": "Simulation-Equivalent Reachability of Large Linear Systems with Inputs.",
+        "Label": 1.0,
+        "p18": 0.5771242148120559,
+        "p21": 0.5881156716541711,
+        "worth": 0.5826199432331135,
+        "official_section_name": "Cyber-Physical Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2239,
+        "title": "Hitting Families of Schedules for Asynchronous Programs.",
+        "Label": 1.0,
+        "p18": 0.6032638472047442,
+        "p21": 0.5524710797689985,
+        "worth": 0.5778674634868713,
+        "official_section_name": "Concurrency",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 1912,
+        "title": "Verification of Quantitative Hyperproperties Using Trace Enumeration Relations.",
+        "Label": 1.0,
+        "p18": 0.5984171316889526,
+        "p21": 0.5552545821311081,
+        "worth": 0.5768358569100304,
+        "official_section_name": "Blockchain and Security",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2160,
+        "title": "Automated Resource Analysis with Coq Proof Objects.",
+        "Label": 1.0,
+        "p18": 0.5539858700633531,
+        "p21": 0.5915010733788875,
+        "worth": 0.5727434717211203,
+        "official_section_name": "Analysis of Software and Hardware",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1546,
+        "title": "Collective Contracts for Message-Passing Parallel Programs.",
+        "Label": 1.0,
+        "p18": 0.5654712058743612,
+        "p21": 0.5791410132140054,
+        "worth": 0.5723061095441833,
+        "official_section_name": "Concurrency",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1439,
+        "title": "Compositional Abstraction for Timed Systems with Broadcast Synchronization.",
+        "Label": 1.0,
+        "p18": 0.5762097532640941,
+        "p21": 0.5447372184339095,
+        "worth": 0.5604734858490018,
+        "official_section_name": "Model Checking",
+        "arxiv_primary_cat": "cs.FL"
+      },
+      {
+        "id": 2162,
+        "title": "Sound Numerical Computations in Abstract Acceleration.",
+        "Label": 1.0,
+        "p18": 0.5437958139227023,
+        "p21": 0.5591297000214697,
+        "worth": 0.551462756972086,
+        "official_section_name": "Precise Numerics",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1857,
+        "title": "Stratified Abstraction of Access Control Policies.",
+        "Label": 1.0,
+        "p18": 0.5358048073065069,
+        "p21": 0.5597322265636615,
+        "worth": 0.5477685169350842,
+        "official_section_name": "Blockchain and Security",
+        "arxiv_primary_cat": "none"
+      }
+    ]
+  },
+  "cav_main_FN": {
+    "n": 60,
+    "comparison_n": 31,
+    "terms": {
+      "based": 6,
+      "systems": 6,
+      "logic": 5,
+      "decision": 5,
+      "synthesis": 10,
+      "markov": 4,
+      "reasoning": 4,
+      "model": 5,
+      "formal": 5,
+      "symbolic": 3
+    },
+    "means": {
+      "page_count": [
+        13.25,
+        11.9677
+      ],
+      "title_words": [
+        7.8333,
+        8.0
+      ],
+      "colon": [
+        0.3667,
+        0.2258
+      ],
+      "ref_count": [
+        34.9333,
+        42.5161
+      ],
+      "max_auth_h_index": [
+        40.65,
+        37.7419
+      ],
+      "mean_auth_ai_ml_share": [
+        0.0964,
+        0.0785
+      ],
+      "cited_ai_ml_venue_ratio": [
+        0.0833,
+        0.247
+      ],
+      "cited_verif_fm_ratio": [
+        0.2158,
+        0.1693
+      ],
+      "n_institutions": [
+        1.6667,
+        1.5161
+      ],
+      "has_arxiv": [
+        0.5167,
+        0.5806
+      ],
+      "has_official_toc": [
+        0.9167,
+        0.9032
+      ]
+    },
+    "tracks": {
+      "": 5,
+      "Software Verification": 3,
+      "Markov Decision Process and Probabilistic Reasoning": 3,
+      "Hyperproperties and Security": 3,
+      "Probabilistic Systems": 3
+    },
+    "rows": [
+      {
+        "id": 1580,
+        "title": "Towards Benchmarking of Solidity Verification Tools.",
+        "Label": 4.0,
+        "p18": 0.30811715742470525,
+        "p21": 0.3131968869589944,
+        "worth": 0.3106570221918498,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1926,
+        "title": "The Move Prover.",
+        "Label": 4.0,
+        "p18": 0.38792138469841386,
+        "p21": 0.3301000988478756,
+        "worth": 0.35901074177314474,
+        "official_section_name": "Blockchain and Security",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 2281,
+        "title": "BigraphER: Rewriting and Analysis Engine for Bigraphs.",
+        "Label": 4.0,
+        "p18": 0.4314422325559413,
+        "p21": 0.4196185586651263,
+        "worth": 0.4255303956105338,
+        "official_section_name": "Model Checking II",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2271,
+        "title": "Liveness of Randomised Parameterised Systems under Arbitrary Schedulers.",
+        "Label": 4.0,
+        "p18": 0.43293107677650067,
+        "p21": 0.4311219469947408,
+        "worth": 0.43202651188562075,
+        "official_section_name": "Concurrency",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1979,
+        "title": "An Evaluation of Monte-Carlo Tree Search for Property Falsification on Hybrid Flight Control Laws.",
+        "Label": 4.0,
+        "p18": 0.4604555091880288,
+        "p21": 0.4634184424832445,
+        "worth": 0.46193697583563664,
+        "official_section_name": "Contributed Papers",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1693,
+        "title": "Abstraction Modulo Stability for Reverse Engineering.",
+        "Label": 4.0,
+        "p18": 0.49252820691318944,
+        "p21": 0.4867950737255333,
+        "worth": 0.4896616403193614,
+        "official_section_name": "Formal Methods for Hardware, Cyber-physical, and Hybrid Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2011,
+        "title": "Interpolating Strong Induction.",
+        "Label": 4.0,
+        "p18": 0.483244672168315,
+        "p21": 0.49880618265227017,
+        "worth": 0.4910254274102926,
+        "official_section_name": "Verification and Invariants",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2079,
+        "title": "Peregrine: A Tool for the Analysis of Population Protocols.",
+        "Label": 4.0,
+        "p18": 0.5298705417229774,
+        "p21": 0.5343330217635829,
+        "worth": 0.5321017817432802,
+        "official_section_name": "Tools",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2253,
+        "title": "Bounded Cycle Synthesis.",
+        "Label": 4.0,
+        "p18": 0.5328738771022024,
+        "p21": 0.5365984289134991,
+        "worth": 0.5347361530078507,
+        "official_section_name": "Synthesis I",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1551,
+        "title": "Interactive Theorem Proving Modulo Fuzzing.",
+        "Label": 4.0,
+        "p18": 0.569421652239579,
+        "p21": 0.5457587438359999,
+        "worth": 0.5575901980377894,
+        "official_section_name": "Software Verification",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2152,
+        "title": "Towards Verifying Nonlinear Integer Arithmetic.",
+        "Label": 4.0,
+        "p18": 0.5841815109106552,
+        "p21": 0.5957563093020455,
+        "worth": 0.5899689101063503,
+        "official_section_name": "Foundations of Verification",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1484,
+        "title": "Assessing the Quality of Binomial Samplers: A Statistical Distance Framework.",
+        "Label": 5.0,
+        "p18": 0.5764160495318619,
+        "p21": 0.6318654348201489,
+        "worth": 0.6041407421760054,
+        "official_section_name": "Markov Decision Process and Probabilistic Reasoning",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1878,
+        "title": "Fast and Guaranteed Safe Controller Synthesis for Nonlinear Vehicle Models.",
+        "Label": 4.0,
+        "p18": 0.622520071434844,
+        "p21": 0.6363197396408089,
+        "worth": 0.6294199055378265,
+        "official_section_name": "Hybrid and Dynamic Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1684,
+        "title": "Distilling Constraints in Zero-Knowledge Protocols.",
+        "Label": 4.0,
+        "p18": 0.6393993070420254,
+        "p21": 0.637412467066549,
+        "worth": 0.6384058870542872,
+        "official_section_name": "Hyperproperties and Security",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1607,
+        "title": "MDPs as Distribution Transformers: Affine Invariant Synthesis for Safety Objectives.",
+        "Label": 4.0,
+        "p18": 0.6688479869993055,
+        "p21": 0.6617933047078597,
+        "worth": 0.6653206458535825,
+        "official_section_name": "Probabilistic Systems",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1957,
+        "title": "Extended H\u221e Filter Adaptation Based on Innovation Sequence for Advanced Ego-Vehicle Motion Estimation.",
+        "Label": 4.0,
+        "p18": 0.6674007579235358,
+        "p21": 0.6822053872857663,
+        "worth": 0.674803072604651,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2027,
+        "title": "Property Directed Self Composition.",
+        "Label": 4.0,
+        "p18": 0.6968040684403869,
+        "p21": 0.6985012792364733,
+        "worth": 0.6976526738384301,
+        "official_section_name": "Security and Hyperproperties",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 1646,
+        "title": "Verse: A Python Library for Reasoning About Multi-agent Hybrid System Scenarios.",
+        "Label": 5.0,
+        "p18": 0.6932125509130113,
+        "p21": 0.704378991533716,
+        "worth": 0.6987957712233637,
+        "official_section_name": "",
+        "arxiv_primary_cat": "cs.SE"
+      },
+      {
+        "id": 1861,
+        "title": "Global PAC Bounds for Learning Discrete Time Markov Chains.",
+        "Label": 4.0,
+        "p18": 0.7168662946665626,
+        "p21": 0.724906693278627,
+        "worth": 0.7208864939725947,
+        "official_section_name": "Stochastic Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1719,
+        "title": "A Scalable Shannon Entropy Estimator.",
+        "Label": 4.0,
+        "p18": 0.7315173695096508,
+        "p21": 0.7233441759468728,
+        "worth": 0.7274307727282618,
+        "official_section_name": "Hyperproperties and Security",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 2257,
+        "title": "Model Checking at Scale: Automated Air Traffic Control Design Space Exploration.",
+        "Label": 4.0,
+        "p18": 0.7283136709797484,
+        "p21": 0.7343787323904853,
+        "worth": 0.7313462016851169,
+        "official_section_name": "Verification in Practice",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1724,
+        "title": "MLTL Multi-type (MLTLM): A Logic for Reasoning About Signals of Different Types.",
+        "Label": 4.0,
+        "p18": 0.7717792150170969,
+        "p21": 0.748329891978402,
+        "worth": 0.7600545534977494,
+        "official_section_name": "NSV 2022",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2260,
+        "title": "A Simple Algorithm for Solving Qualitative Probabilistic Parity Games.",
+        "Label": 4.0,
+        "p18": 0.7678249377024693,
+        "p21": 0.7707110361208733,
+        "worth": 0.7692679869116713,
+        "official_section_name": "Automata and Games",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2240,
+        "title": "A Decision Procedure for Sets, Binary Relations and Partial Functions.",
+        "Label": 4.0,
+        "p18": 0.7866217154223666,
+        "p21": 0.7752910547974277,
+        "worth": 0.7809563851098971,
+        "official_section_name": "Constraint Solving I",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1707,
+        "title": "Explaining Hyperproperty Violations.",
+        "Label": 4.0,
+        "p18": 0.8130268665526699,
+        "p21": 0.7691289923651796,
+        "worth": 0.7910779294589247,
+        "official_section_name": "Hyperproperties and Security",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2175,
+        "title": "DryVR: Data-Driven Verification and Compositional Reasoning for Automotive Systems.",
+        "Label": 4.0,
+        "p18": 0.778351173038101,
+        "p21": 0.8091352631240658,
+        "worth": 0.7937432180810834,
+        "official_section_name": "Cyber-Physical Systems",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 1608,
+        "title": "A Unified Model for Real-Time Systems: Symbolic Techniques and Implementation.",
+        "Label": 4.0,
+        "p18": 0.8085083512985209,
+        "p21": 0.8093607099226541,
+        "worth": 0.8089345306105875,
+        "official_section_name": "Cyber-Physical and Hybrid Systems",
+        "arxiv_primary_cat": "cs.FL"
+      },
+      {
+        "id": 2021,
+        "title": "Overfitting in Synthesis: Theory and Practice.",
+        "Label": 5.0,
+        "p18": 0.794151424923609,
+        "p21": 0.8249896869128444,
+        "worth": 0.8095705559182267,
+        "official_section_name": "Synthesis",
+        "arxiv_primary_cat": "cs.PL"
+      },
+      {
+        "id": 1518,
+        "title": "Monitoring Unmanned Aircraft: Specification, Integration, and Lessons-Learned.",
+        "Label": 5.0,
+        "p18": 0.8407141433284191,
+        "p21": 0.7795354050880687,
+        "worth": 0.8101247742082439,
+        "official_section_name": "Case Studies and Tools",
+        "arxiv_primary_cat": "cs.SE"
+      },
+      {
+        "id": 1660,
+        "title": "Prediction and Control of Stochastic Agents Using Formal Methods.",
+        "Label": 4.0,
+        "p18": 0.804508752923762,
+        "p21": 0.8359189720574565,
+        "worth": 0.8202138624906092,
+        "official_section_name": "",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2129,
+        "title": "Deciding Probabilistic Bisimilarity Distance One for Labelled Markov Chains.",
+        "Label": 4.0,
+        "p18": 0.8239216832599163,
+        "p21": 0.8192190823281256,
+        "worth": 0.821570382794021,
+        "official_section_name": "Probabilistic Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1906,
+        "title": "Local Reasoning About the Presence of Bugs: Incorrectness Separation Logic.",
+        "Label": 4.0,
+        "p18": 0.832194229396525,
+        "p21": 0.8265947768906049,
+        "worth": 0.829394503143565,
+        "official_section_name": "Software Verification",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1606,
+        "title": "Counterexample Guided Knowledge Compilation for Boolean Functional Synthesis.",
+        "Label": 4.0,
+        "p18": 0.8355988712928761,
+        "p21": 0.8347653362112086,
+        "worth": 0.8351821037520424,
+        "official_section_name": "Synthesis",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1916,
+        "title": "Action-Based Model Checking: Logic, Automata, and Reduction.",
+        "Label": 4.0,
+        "p18": 0.837409569824675,
+        "p21": 0.8346900650011213,
+        "worth": 0.8360498174128981,
+        "official_section_name": "Model Checking",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1689,
+        "title": "SMT-Based Translation Validation for Machine Learning Compiler.",
+        "Label": 4.0,
+        "p18": 0.8367105659358626,
+        "p21": 0.8574188635325856,
+        "worth": 0.8470647147342241,
+        "official_section_name": "Machine Learning",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1425,
+        "title": "Small Decision Trees for MDPs with Deductive Synthesis.",
+        "Label": 4.0,
+        "p18": 0.8588865369668524,
+        "p21": 0.845447020272987,
+        "worth": 0.8521667786199196,
+        "official_section_name": "Markov Decision Process and Probabilistic Reasoning",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 2085,
+        "title": "Symbolic Algorithms for Graphs and Markov Decision Processes with Fairness Objectives.",
+        "Label": 4.0,
+        "p18": 0.873256876560104,
+        "p21": 0.8520669039162241,
+        "worth": 0.862661890238164,
+        "official_section_name": "Theory and Security",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 1991,
+        "title": "Temporal Stream Logic: Synthesis Beyond the Bools.",
+        "Label": 4.0,
+        "p18": 0.8794451561515932,
+        "p21": 0.8785645034503925,
+        "worth": 0.8790048298009929,
+        "official_section_name": "Dynamical, Hybrid, and Reactive Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1532,
+        "title": "Synthesis of Temporal Causality.",
+        "Label": 4.0,
+        "p18": 0.8959687387513314,
+        "p21": 0.8709149171838158,
+        "worth": 0.8834418279675735,
+        "official_section_name": "Synthesis and Repair",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1544,
+        "title": "Guiding Enumerative Program Synthesis with Large Language Models.",
+        "Label": 4.0,
+        "p18": 0.8947226797175614,
+        "p21": 0.8915999965692945,
+        "worth": 0.8931613381434279,
+        "official_section_name": "Machine Learning and Neural Networks",
+        "arxiv_primary_cat": "cs.AI"
+      },
+      {
+        "id": 1447,
+        "title": "Robust Probabilistic Bisimilarity for Labelled Markov Chains.",
+        "Label": 4.0,
+        "p18": 0.9016746879332012,
+        "p21": 0.9047118644353576,
+        "worth": 0.9031932761842794,
+        "official_section_name": "Markov Decision Process and Probabilistic Reasoning",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1694,
+        "title": "Formal Specification for Learning-Enabled Autonomous Systems.",
+        "Label": 4.0,
+        "p18": 0.9007275808066229,
+        "p21": 0.9220949732241349,
+        "worth": 0.9114112770153788,
+        "official_section_name": "FoMLAS 2022",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2142,
+        "title": "Repairing Decision-Making Programs Under Uncertainty.",
+        "Label": 5.0,
+        "p18": 0.9196380001509926,
+        "p21": 0.9229559207328651,
+        "worth": 0.9212969604419289,
+        "official_section_name": "Probabilistic Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 2242,
+        "title": "Array Folds Logic.",
+        "Label": 4.0,
+        "p18": 0.9242061088114042,
+        "p21": 0.9212755902388754,
+        "worth": 0.9227408495251398,
+        "official_section_name": "Constraint Solving II",
+        "arxiv_primary_cat": "cs.FL"
+      },
+      {
+        "id": 2128,
+        "title": "Fast Numerical Program Analysis with Reinforcement Learning.",
+        "Label": 4.0,
+        "p18": 0.9237764792200633,
+        "p21": 0.9353279818694062,
+        "worth": 0.9295522305447348,
+        "official_section_name": "Program Analysis Using Polyhedra",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1462,
+        "title": "Floating-Point Neural Networks are Provably Robust Universal Approximators.",
+        "Label": 5.0,
+        "p18": 0.9348693578561911,
+        "p21": 0.939771968400965,
+        "worth": 0.937320663128578,
+        "official_section_name": "Neural Networks",
+        "arxiv_primary_cat": "cs.LG"
+      },
+      {
+        "id": 1845,
+        "title": "BDD4BNN: A BDD-Based Quantitative Analysis Framework for Binarized Neural Networks.",
+        "Label": 4.0,
+        "p18": 0.93669072488058,
+        "p21": 0.9443123320015713,
+        "worth": 0.9405015284410756,
+        "official_section_name": "AI Verification",
+        "arxiv_primary_cat": "cs.LG"
+      },
+      {
+        "id": 1451,
+        "title": "Efficient Probabilistic Model Checking for Relational Reachability.",
+        "Label": 4.0,
+        "p18": 0.9498489937531019,
+        "p21": 0.9453516939435862,
+        "worth": 0.947600343848344,
+        "official_section_name": "Model Checking",
+        "arxiv_primary_cat": "cs.LO"
+      },
+      {
+        "id": 1721,
+        "title": "MoGym: Using Formal Models for Training and Verifying Decision-making Agents.",
+        "Label": 4.0,
+        "p18": 0.948404789057057,
+        "p21": 0.9478468510348447,
+        "worth": 0.9481258200459508,
+        "official_section_name": "Machine Learning",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1720,
+        "title": "RINO: Robust INner and Outer Approximated Reachability of Neural Networks Controlled Systems.",
+        "Label": 5.0,
+        "p18": 0.9584389868963489,
+        "p21": 0.9510797190747972,
+        "worth": 0.954759352985573,
+        "official_section_name": "Formal Methods for Hardware, Cyber-physical, and Hybrid Systems",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1830,
+        "title": "Scalable Polyhedral Verification of Recurrent Neural Networks.",
+        "Label": 4.0,
+        "p18": 0.9610718904192544,
+        "p21": 0.964355050813312,
+        "worth": 0.9627134706162832,
+        "official_section_name": "AI Verification",
+        "arxiv_primary_cat": "cs.LG"
+      },
+      {
+        "id": 1981,
+        "title": "VerifAI: A Toolkit for the Formal Design and Analysis of Artificial Intelligence-Based Systems.",
+        "Label": 5.0,
+        "p18": 0.9663038870289598,
+        "p21": 0.966899573681378,
+        "worth": 0.9666017303551688,
+        "official_section_name": "Cyber-Physical Systems and Machine Learning",
+        "arxiv_primary_cat": "cs.AI"
+      },
+      {
+        "id": 1872,
+        "title": "Program Synthesis Using Deduction-Guided Reinforcement Learning.",
+        "Label": 4.0,
+        "p18": 0.9667277558561562,
+        "p21": 0.9686073997440215,
+        "worth": 0.9676675778000889,
+        "official_section_name": "Synthesis",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1621,
+        "title": "ANTONIO: Towards a Systematic Method of Generating NLP Benchmarks for Verification.",
+        "Label": 5.0,
+        "p18": 0.9720306444054798,
+        "p21": 0.9637705921983478,
+        "worth": 0.9679006183019139,
+        "official_section_name": "",
+        "arxiv_primary_cat": "other"
+      },
+      {
+        "id": 1882,
+        "title": "Formal Analysis and Redesign of a Neural Network-Based Aircraft Taxiing System with VerifAI.",
+        "Label": 4.0,
+        "p18": 0.9640994801052445,
+        "p21": 0.9731461031831279,
+        "worth": 0.9686227916441862,
+        "official_section_name": "AI Verification",
+        "arxiv_primary_cat": "cs.LG"
+      },
+      {
+        "id": 1915,
+        "title": "Code2Inv: A Deep Learning Framework for Program Verification.",
+        "Label": 5.0,
+        "p18": 0.9707102149276775,
+        "p21": 0.9674962727002757,
+        "worth": 0.9691032438139766,
+        "official_section_name": "Software Verification",
+        "arxiv_primary_cat": "none"
+      },
+      {
+        "id": 1524,
+        "title": "SMLP: Symbolic Machine Learning Prover.",
+        "Label": 5.0,
+        "p18": 0.9712386589396109,
+        "p21": 0.9679840499828334,
+        "worth": 0.9696113544612222,
+        "official_section_name": "Hardware Model Checking",
+        "arxiv_primary_cat": "cs.LG"
+      },
+      {
+        "id": 1729,
+        "title": "Abstraction-Refinement for Hierarchical Probabilistic Models.",
+        "Label": 4.0,
+        "p18": 0.9682274140360276,
+        "p21": 0.9714463383459534,
+        "worth": 0.9698368761909906,
+        "official_section_name": "Formal Methods for Probabilistic Programs",
+        "arxiv_primary_cat": "cs.AI"
+      },
+      {
+        "id": 2171,
+        "title": "A Storm is Coming: A Modern Probabilistic Model Checker.",
+        "Label": 5.0,
+        "p18": 0.9694635767437384,
+        "p21": 0.9715040463705675,
+        "worth": 0.970483811557153,
+        "official_section_name": "Software Analysis",
+        "arxiv_primary_cat": "cs.SE"
+      },
+      {
+        "id": 2279,
+        "title": "Probabilistic Automated Language Learning for Configuration Files.",
+        "Label": 4.0,
+        "p18": 0.9726460527260272,
+        "p21": 0.9736921906063412,
+        "worth": 0.9731691216661842,
+        "official_section_name": "Verification in Practice",
+        "arxiv_primary_cat": "none"
+      }
+    ]
+  }
+}

@@ -89,7 +89,7 @@ cv:
   target_eval_n: 298
 
 enrichment_v3:
-  mailto: "co3029-research@hcmut.edu.vn"
+  mailto: "research@example.org"
   openalex_batch_size: 50
   s2_batch_size: 200
   parallel_workers: 6

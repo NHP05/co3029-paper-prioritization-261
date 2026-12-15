@@ -1,0 +1,54 @@
+{
+  "n_rows": 3090,
+  "html_unescaped_train": 42,
+  "html_unescaped_test": 15,
+  "remaining_html_entities": 0,
+  "max_parity_diff_pp": 2.633,
+  "parity_threshold_pp": 3.0,
+  "parity_gate_passed": true,
+  "parity_checks": {
+    "has_page_count": {
+      "train_ge713_pct": 84.166,
+      "test_pct": 84.396,
+      "abs_diff_pp": 0.23,
+      "passed": true
+    },
+    "has_oa_struct": {
+      "train_ge713_pct": 93.038,
+      "test_pct": 93.624,
+      "abs_diff_pp": 0.587,
+      "passed": true
+    },
+    "has_arxiv": {
+      "train_ge713_pct": 41.83,
+      "test_pct": 44.463,
+      "abs_diff_pp": 2.633,
+      "passed": true
+    },
+    "has_arxiv_cat": {
+      "train_ge713_pct": 41.83,
+      "test_pct": 44.463,
+      "abs_diff_pp": 2.633,
+      "passed": true
+    }
+  },
+  "page_bucket_counts_ge713": {
+    "mid_9_14": 858,
+    "full_15_24": 379,
+    "missing": 282,
+    "short_lt8": 188,
+    "long_ge25": 74
+  },
+  "arxiv_primary_cat_counts_ge713": {
+    "none": 1036,
+    "cs.LO": 369,
+    "other": 127,
+    "cs.PL": 71,
+    "cs.AI": 62,
+    "cs.FL": 58,
+    "cs.LG": 24,
+    "cs.CC": 15,
+    "cs.SE": 11,
+    "math.LO": 8
+  }
+}

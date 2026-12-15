@@ -1,0 +1,1227 @@
+{
+  "S21P": {
+    "added": [
+      2161,
+      1178,
+      1778,
+      2693,
+      1368,
+      3005,
+      2188,
+      2900,
+      1988,
+      800,
+      1964,
+      1791,
+      2269,
+      2409,
+      3008,
+      2346
+    ],
+    "dropped": [
+      1126,
+      2829,
+      1050,
+      1699,
+      1013,
+      912,
+      849,
+      2524,
+      1586
+    ],
+    "top60_entered": [
+      1737,
+      1282
+    ],
+    "top60_exited": [
+      1007,
+      1803
+    ],
+    "top60": [
+      [
+        979,
+        "kr",
+        "Explainable Planning Using Answer Set Programming.",
+        2,
+        2,
+        2,
+        1
+      ],
+      [
+        1343,
+        "lpnmr",
+        "xASP: An Explanation Generation System for Answer Set Programming.",
+        1,
+        1,
+        1,
+        2
+      ],
+      [
+        1700,
+        "cav",
+        "Neural Network Robustness as a Verification Property: A Principled Case Study.",
+        5,
+        5,
+        5,
+        3
+      ],
+      [
+        1877,
+        "cav",
+        "An Abstraction-Based Framework for Neural Network Verification.",
+        3,
+        3,
+        3,
+        4
+      ],
+      [
+        1393,
+        "lpnmr",
+        "Backdoor Trees for Answer Set Programming.",
+        7,
+        10,
+        10,
+        5
+      ],
+      [
+        1626,
+        "cav",
+        "The Vehicle Tutorial: Neural Network Verification with Vehicle.",
+        4,
+        4,
+        4,
+        6
+      ],
+      [
+        1648,
+        "cav",
+        "NNV 2.0: The Neural Network Verification Tool.",
+        10,
+        8,
+        8,
+        7
+      ],
+      [
+        1920,
+        "cav",
+        "Verification of Deep Convolutional Neural Networks Using ImageStars.",
+        6,
+        6,
+        7,
+        8
+      ],
+      [
+        1185,
+        "kr",
+        "The Ultimate Guide to Forgetting in Answer Set Programming.",
+        8,
+        7,
+        6,
+        9
+      ],
+      [
+        1305,
+        "lpnmr",
+        "Statistical Statements in Probabilistic Logic Programming.",
+        14,
+        9,
+        9,
+        10
+      ],
+      [
+        1083,
+        "kr",
+        "Knowledge-Based Transfer Learning Explanation.",
+        15,
+        14,
+        11,
+        11
+      ],
+      [
+        1082,
+        "kr",
+        "A General Approach to Reasoning with Probabilities - Extended Abstract.",
+        42,
+        30,
+        25,
+        12
+      ],
+      [
+        1419,
+        "lpnmr",
+        "Answer Set Programming with Graded Modality.",
+        33,
+        37,
+        31,
+        13
+      ],
+      [
+        1405,
+        "lpnmr",
+        "Answer Set Programs with Queries over Subprograms.",
+        26,
+        32,
+        28,
+        14
+      ],
+      [
+        911,
+        "kr",
+        "Answer Set Programming with Composed Predicate Names.",
+        29,
+        21,
+        21,
+        15
+      ],
+      [
+        1337,
+        "lpnmr",
+        "Pinpointing Axioms in Ontologies via ASP.",
+        24,
+        16,
+        16,
+        16
+      ],
+      [
+        1921,
+        "cav",
+        "NNV: The Neural Network Verification Tool for Deep Neural Networks and Learning-Enabled Cyber-Physical Systems.",
+        12,
+        12,
+        14,
+        17
+      ],
+      [
+        1407,
+        "lpnmr",
+        "moviola: Interpreting Dynamic Logic Programs via Multi-shot Answer Set Programming.",
+        27,
+        29,
+        29,
+        18
+      ],
+      [
+        903,
+        "kr",
+        "An Evolutionary Algorithm for Rule Learning over Knowledge Graphs.",
+        32,
+        26,
+        27,
+        19
+      ],
+      [
+        1627,
+        "cav",
+        "Supporting Standardization of Neural Networks Verification with VNNLIB and CoCoNet.",
+        13,
+        13,
+        13,
+        20
+      ],
+      [
+        1342,
+        "lpnmr",
+        "Towards Causality-Based Conflict Resolution in Answer Set Programs.",
+        23,
+        20,
+        19,
+        21
+      ],
+      [
+        1717,
+        "cav",
+        "Shared Certificates for Neural Network Verification.",
+        17,
+        15,
+        15,
+        22
+      ],
+      [
+        1143,
+        "kr",
+        "Omission-Based Abstraction for Answer Set Programs.",
+        9,
+        11,
+        12,
+        23
+      ],
+      [
+        1395,
+        "lpnmr",
+        "The Design of the Seventh Answer Set Programming Competition.",
+        11,
+        18,
+        17,
+        24
+      ],
+      [
+        1733,
+        "cav",
+        "Self-correcting Neural Networks for Safe Classification.",
+        22,
+        23,
+        23,
+        25
+      ],
+      [
+        899,
+        "kr",
+        "Augmenting Logic-based Knowledge Graphs: The Case of Company Graphs.",
+        21,
+        22,
+        22,
+        26
+      ],
+      [
+        989,
+        "kr",
+        "Neuro-Symbolic Probabilistic Argumentation Machines.",
+        41,
+        35,
+        34,
+        27
+      ],
+      [
+        1102,
+        "kr",
+        "From Knowledge Graph Embedding to Ontology Embedding? An Analysis of the Compatibility between Vector Space Representations and Rules.",
+        19,
+        19,
+        18,
+        28
+      ],
+      [
+        1302,
+        "lpnmr",
+        "Modal Logic S5 in Answer Set Programming with Lazy Creation of Worlds.",
+        31,
+        24,
+        24,
+        29
+      ],
+      [
+        1710,
+        "cav",
+        "Neural Networks in Imandra: Matrix Representation as a Verification Choice.",
+        16,
+        17,
+        20,
+        30
+      ],
+      [
+        1006,
+        "kr",
+        "Local vs. Global Interpretability of Machine Learning Models in Type 2 Diabetes Mellitus Screening.",
+        35,
+        34,
+        32,
+        31
+      ],
+      [
+        910,
+        "kr",
+        "Explainable Acceptance in Probabilistic Abstract Argumentation: Complexity and Approximation.",
+        37,
+        28,
+        35,
+        32
+      ],
+      [
+        1003,
+        "kr",
+        "An Explainable Approach of Inferring Potential Medication Effects from Social Media Data.",
+        44,
+        44,
+        43,
+        33
+      ],
+      [
+        1313,
+        "lpnmr",
+        "Metric Temporal Answer Set Programming over Timed Traces.",
+        28,
+        25,
+        26,
+        34
+      ],
+      [
+        1835,
+        "cav",
+        "Robustness Verification of Semantic Segmentation Neural Networks Using Relaxed Reachability.",
+        25,
+        27,
+        33,
+        35
+      ],
+      [
+        1087,
+        "kr",
+        "Argumentation for Explainable Reasoning with Conflicting Medical Recommendations.",
+        51,
+        42,
+        44,
+        36
+      ],
+      [
+        3035,
+        "lics",
+        "Unifying Logical and Statistical AI.",
+        50,
+        40,
+        40,
+        37
+      ],
+      [
+        1264,
+        "kr",
+        "Generating Conflict-Free Treatments for Patients with Comorbidity Using Answer Set Programming.",
+        56,
+        52,
+        48,
+        38
+      ],
+      [
+        1207,
+        "kr",
+        "Negation Without Negation in Probabilistic Logic Programming.",
+        30,
+        33,
+        30,
+        39
+      ],
+      [
+        765,
+        "kr",
+        "Faithful Approaches to Rule Learning.",
+        49,
+        47,
+        42,
+        40
+      ],
+      [
+        3079,
+        "lics",
+        "Reasoning about Recursive Probabilistic Programs.",
+        43,
+        43,
+        45,
+        41
+      ],
+      [
+        1074,
+        "kr",
+        "Towards Lazy Grounding with Lazy Normalization in Answer-Set Programming - Extended Abstract.",
+        34,
+        39,
+        38,
+        42
+      ],
+      [
+        1925,
+        "cav",
+        "Systematic Generation of Diverse Benchmarks for DNN Verification.",
+        52,
+        50,
+        50,
+        43
+      ],
+      [
+        959,
+        "kr",
+        "Reasoning with Inconsistent Knowledge using the Epistemic Approach to Probabilistic Argumentation.",
+        46,
+        48,
+        46,
+        44
+      ],
+      [
+        2424,
+        "lics",
+        "A Nominal Approach to Probabilistic Separation Logic.",
+        38,
+        45,
+        47,
+        45
+      ],
+      [
+        1330,
+        "lpnmr",
+        "State Transition in Multi-agent Epistemic Domains Using Answer Set Programming.",
+        40,
+        38,
+        39,
+        46
+      ],
+      [
+        1837,
+        "cav",
+        "NNrepair: Constraint-Based Repair of Neural Network Classifiers.",
+        18,
+        31,
+        36,
+        47
+      ],
+      [
+        1678,
+        "cav",
+        "QEBVerif: Quantization Error Bound Verification of Neural Networks.",
+        39,
+        41,
+        41,
+        48
+      ],
+      [
+        1296,
+        "lpnmr",
+        "ASP-Based Large Neighborhood Prioritized Search for Course Timetabling.",
+        55,
+        57,
+        57,
+        49
+      ],
+      [
+        991,
+        "kr",
+        "A Semantic Perspective on Omission Abstraction in ASP.",
+        47,
+        51,
+        51,
+        50
+      ],
+      [
+        767,
+        "kr",
+        "ALASPO: An Adaptive Large-Neighbourhood ASP Optimiser.",
+        54,
+        54,
+        54,
+        51
+      ],
+      [
+        1378,
+        "lpnmr",
+        "catnap: Generating Test Suites of Constrained Combinatorial Testing with Answer Set Programming.",
+        48,
+        60,
+        59,
+        52
+      ],
+      [
+        751,
+        "kr",
+        "Embed2Sym - Scalable Neuro-Symbolic Reasoning via Clustered Embeddings.",
+        64,
+        59,
+        58,
+        53
+      ],
+      [
+        1747,
+        "cav",
+        "VPN: Verification of Poisoning in Neural Networks.",
+        20,
+        36,
+        37,
+        54
+      ],
+      [
+        2258,
+        "cav",
+        "PSI: Exact Symbolic Inference for Probabilistic Programs.",
+        36,
+        46,
+        49,
+        55
+      ],
+      [
+        1737,
+        "cav",
+        "CEG4N: Counter-Example Guided Neural Network Quantization Refinement.",
+        66,
+        62,
+        61,
+        56
+      ],
+      [
+        2206,
+        "cav",
+        "Logical Clustering and Learning for Time-Series Data.",
+        53,
+        55,
+        56,
+        57
+      ],
+      [
+        1317,
+        "lpnmr",
+        "Epistemic Logic Programs: A Study of Some Properties.",
+        59,
+        49,
+        52,
+        58
+      ],
+      [
+        1282,
+        "lpnmr",
+        "Reasoning and Explanation Generation in Ad Hoc Collaboration Between Humans and Embodied AI.",
+        71,
+        74,
+        70,
+        59
+      ],
+      [
+        908,
+        "kr",
+        "Reasoning with Contextual Knowledge and Influence Diagrams.",
+        60,
+        58,
+        60,
+        60
+      ],
+      [
+        1803,
+        "cav",
+        "Verisig 2.0: Verification of Neural Network Controllers Using Taylor Model Preconditioning.",
+        57,
+        56,
+        55,
+        61
+      ],
+      [
+        1007,
+        "kr",
+        "Deep Learning for Haemodialysis Time Series Classification.",
+        45,
+        53,
+        53,
+        63
+      ]
+    ]
+  },
+  "S16H": {
+    "added": [
+      1615,
+      2062,
+      1736,
+      3028,
+      1908,
+      884,
+      2161,
+      1178,
+      1778,
+      2693,
+      2847,
+      1993,
+      1368,
+      1329,
+      3005,
+      2188,
+      2900,
+      1964,
+      1791,
+      2269,
+      2409,
+      3008,
+      2346
+    ],
+    "dropped": [
+      1126,
+      2829,
+      1013,
+      1699,
+      849,
+      912,
+      1586,
+      1556,
+      2989,
+      1400,
+      1050,
+      2524,
+      1592,
+      1132,
+      2266,
+      2292,
+      2855,
+      2329
+    ],
+    "top60_entered": [
+      751,
+      1737,
+      1282
+    ],
+    "top60_exited": [
+      1007,
+      1803,
+      1757
+    ],
+    "top60": [
+      [
+        979,
+        "kr",
+        "Explainable Planning Using Answer Set Programming.",
+        2,
+        2,
+        2,
+        1
+      ],
+      [
+        1343,
+        "lpnmr",
+        "xASP: An Explanation Generation System for Answer Set Programming.",
+        1,
+        1,
+        1,
+        2
+      ],
+      [
+        1700,
+        "cav",
+        "Neural Network Robustness as a Verification Property: A Principled Case Study.",
+        5,
+        5,
+        5,
+        3
+      ],
+      [
+        1877,
+        "cav",
+        "An Abstraction-Based Framework for Neural Network Verification.",
+        3,
+        3,
+        3,
+        4
+      ],
+      [
+        1393,
+        "lpnmr",
+        "Backdoor Trees for Answer Set Programming.",
+        7,
+        10,
+        10,
+        5
+      ],
+      [
+        1626,
+        "cav",
+        "The Vehicle Tutorial: Neural Network Verification with Vehicle.",
+        4,
+        4,
+        4,
+        6
+      ],
+      [
+        1648,
+        "cav",
+        "NNV 2.0: The Neural Network Verification Tool.",
+        10,
+        8,
+        8,
+        7
+      ],
+      [
+        1920,
+        "cav",
+        "Verification of Deep Convolutional Neural Networks Using ImageStars.",
+        6,
+        6,
+        7,
+        8
+      ],
+      [
+        1185,
+        "kr",
+        "The Ultimate Guide to Forgetting in Answer Set Programming.",
+        8,
+        7,
+        6,
+        9
+      ],
+      [
+        1305,
+        "lpnmr",
+        "Statistical Statements in Probabilistic Logic Programming.",
+        14,
+        9,
+        9,
+        10
+      ],
+      [
+        1083,
+        "kr",
+        "Knowledge-Based Transfer Learning Explanation.",
+        15,
+        14,
+        11,
+        11
+      ],
+      [
+        1082,
+        "kr",
+        "A General Approach to Reasoning with Probabilities - Extended Abstract.",
+        42,
+        30,
+        25,
+        12
+      ],
+      [
+        1419,
+        "lpnmr",
+        "Answer Set Programming with Graded Modality.",
+        33,
+        37,
+        31,
+        13
+      ],
+      [
+        1405,
+        "lpnmr",
+        "Answer Set Programs with Queries over Subprograms.",
+        26,
+        32,
+        28,
+        14
+      ],
+      [
+        911,
+        "kr",
+        "Answer Set Programming with Composed Predicate Names.",
+        29,
+        21,
+        21,
+        15
+      ],
+      [
+        1337,
+        "lpnmr",
+        "Pinpointing Axioms in Ontologies via ASP.",
+        24,
+        16,
+        16,
+        16
+      ],
+      [
+        1921,
+        "cav",
+        "NNV: The Neural Network Verification Tool for Deep Neural Networks and Learning-Enabled Cyber-Physical Systems.",
+        12,
+        12,
+        14,
+        17
+      ],
+      [
+        1407,
+        "lpnmr",
+        "moviola: Interpreting Dynamic Logic Programs via Multi-shot Answer Set Programming.",
+        27,
+        29,
+        29,
+        18
+      ],
+      [
+        903,
+        "kr",
+        "An Evolutionary Algorithm for Rule Learning over Knowledge Graphs.",
+        32,
+        26,
+        27,
+        19
+      ],
+      [
+        1627,
+        "cav",
+        "Supporting Standardization of Neural Networks Verification with VNNLIB and CoCoNet.",
+        13,
+        13,
+        13,
+        20
+      ],
+      [
+        1342,
+        "lpnmr",
+        "Towards Causality-Based Conflict Resolution in Answer Set Programs.",
+        23,
+        20,
+        19,
+        21
+      ],
+      [
+        1717,
+        "cav",
+        "Shared Certificates for Neural Network Verification.",
+        17,
+        15,
+        15,
+        22
+      ],
+      [
+        1143,
+        "kr",
+        "Omission-Based Abstraction for Answer Set Programs.",
+        9,
+        11,
+        12,
+        23
+      ],
+      [
+        1395,
+        "lpnmr",
+        "The Design of the Seventh Answer Set Programming Competition.",
+        11,
+        18,
+        17,
+        24
+      ],
+      [
+        1733,
+        "cav",
+        "Self-correcting Neural Networks for Safe Classification.",
+        22,
+        23,
+        23,
+        25
+      ],
+      [
+        899,
+        "kr",
+        "Augmenting Logic-based Knowledge Graphs: The Case of Company Graphs.",
+        21,
+        22,
+        22,
+        26
+      ],
+      [
+        989,
+        "kr",
+        "Neuro-Symbolic Probabilistic Argumentation Machines.",
+        41,
+        35,
+        34,
+        27
+      ],
+      [
+        1102,
+        "kr",
+        "From Knowledge Graph Embedding to Ontology Embedding? An Analysis of the Compatibility between Vector Space Representations and Rules.",
+        19,
+        19,
+        18,
+        28
+      ],
+      [
+        1302,
+        "lpnmr",
+        "Modal Logic S5 in Answer Set Programming with Lazy Creation of Worlds.",
+        31,
+        24,
+        24,
+        29
+      ],
+      [
+        1710,
+        "cav",
+        "Neural Networks in Imandra: Matrix Representation as a Verification Choice.",
+        16,
+        17,
+        20,
+        30
+      ],
+      [
+        1006,
+        "kr",
+        "Local vs. Global Interpretability of Machine Learning Models in Type 2 Diabetes Mellitus Screening.",
+        35,
+        34,
+        32,
+        31
+      ],
+      [
+        910,
+        "kr",
+        "Explainable Acceptance in Probabilistic Abstract Argumentation: Complexity and Approximation.",
+        37,
+        28,
+        35,
+        32
+      ],
+      [
+        1003,
+        "kr",
+        "An Explainable Approach of Inferring Potential Medication Effects from Social Media Data.",
+        44,
+        44,
+        43,
+        33
+      ],
+      [
+        1313,
+        "lpnmr",
+        "Metric Temporal Answer Set Programming over Timed Traces.",
+        28,
+        25,
+        26,
+        34
+      ],
+      [
+        1835,
+        "cav",
+        "Robustness Verification of Semantic Segmentation Neural Networks Using Relaxed Reachability.",
+        25,
+        27,
+        33,
+        35
+      ],
+      [
+        1087,
+        "kr",
+        "Argumentation for Explainable Reasoning with Conflicting Medical Recommendations.",
+        51,
+        42,
+        44,
+        36
+      ],
+      [
+        3035,
+        "lics",
+        "Unifying Logical and Statistical AI.",
+        50,
+        40,
+        40,
+        37
+      ],
+      [
+        1264,
+        "kr",
+        "Generating Conflict-Free Treatments for Patients with Comorbidity Using Answer Set Programming.",
+        56,
+        52,
+        48,
+        38
+      ],
+      [
+        1207,
+        "kr",
+        "Negation Without Negation in Probabilistic Logic Programming.",
+        30,
+        33,
+        30,
+        39
+      ],
+      [
+        765,
+        "kr",
+        "Faithful Approaches to Rule Learning.",
+        49,
+        47,
+        42,
+        40
+      ],
+      [
+        3079,
+        "lics",
+        "Reasoning about Recursive Probabilistic Programs.",
+        43,
+        43,
+        45,
+        41
+      ],
+      [
+        1074,
+        "kr",
+        "Towards Lazy Grounding with Lazy Normalization in Answer-Set Programming - Extended Abstract.",
+        34,
+        39,
+        38,
+        42
+      ],
+      [
+        1925,
+        "cav",
+        "Systematic Generation of Diverse Benchmarks for DNN Verification.",
+        52,
+        50,
+        50,
+        43
+      ],
+      [
+        959,
+        "kr",
+        "Reasoning with Inconsistent Knowledge using the Epistemic Approach to Probabilistic Argumentation.",
+        46,
+        48,
+        46,
+        44
+      ],
+      [
+        2424,
+        "lics",
+        "A Nominal Approach to Probabilistic Separation Logic.",
+        38,
+        45,
+        47,
+        45
+      ],
+      [
+        1330,
+        "lpnmr",
+        "State Transition in Multi-agent Epistemic Domains Using Answer Set Programming.",
+        40,
+        38,
+        39,
+        46
+      ],
+      [
+        1837,
+        "cav",
+        "NNrepair: Constraint-Based Repair of Neural Network Classifiers.",
+        18,
+        31,
+        36,
+        47
+      ],
+      [
+        1678,
+        "cav",
+        "QEBVerif: Quantization Error Bound Verification of Neural Networks.",
+        39,
+        41,
+        41,
+        48
+      ],
+      [
+        1296,
+        "lpnmr",
+        "ASP-Based Large Neighborhood Prioritized Search for Course Timetabling.",
+        55,
+        57,
+        57,
+        49
+      ],
+      [
+        991,
+        "kr",
+        "A Semantic Perspective on Omission Abstraction in ASP.",
+        47,
+        51,
+        51,
+        50
+      ],
+      [
+        767,
+        "kr",
+        "ALASPO: An Adaptive Large-Neighbourhood ASP Optimiser.",
+        54,
+        54,
+        54,
+        51
+      ],
+      [
+        1378,
+        "lpnmr",
+        "catnap: Generating Test Suites of Constrained Combinatorial Testing with Answer Set Programming.",
+        48,
+        60,
+        59,
+        52
+      ],
+      [
+        751,
+        "kr",
+        "Embed2Sym - Scalable Neuro-Symbolic Reasoning via Clustered Embeddings.",
+        64,
+        59,
+        58,
+        53
+      ],
+      [
+        1747,
+        "cav",
+        "VPN: Verification of Poisoning in Neural Networks.",
+        20,
+        36,
+        37,
+        54
+      ],
+      [
+        2258,
+        "cav",
+        "PSI: Exact Symbolic Inference for Probabilistic Programs.",
+        36,
+        46,
+        49,
+        55
+      ],
+      [
+        1737,
+        "cav",
+        "CEG4N: Counter-Example Guided Neural Network Quantization Refinement.",
+        66,
+        62,
+        61,
+        56
+      ],
+      [
+        2206,
+        "cav",
+        "Logical Clustering and Learning for Time-Series Data.",
+        53,
+        55,
+        56,
+        57
+      ],
+      [
+        1317,
+        "lpnmr",
+        "Epistemic Logic Programs: A Study of Some Properties.",
+        59,
+        49,
+        52,
+        58
+      ],
+      [
+        1282,
+        "lpnmr",
+        "Reasoning and Explanation Generation in Ad Hoc Collaboration Between Humans and Embodied AI.",
+        71,
+        74,
+        70,
+        59
+      ],
+      [
+        908,
+        "kr",
+        "Reasoning with Contextual Knowledge and Influence Diagrams.",
+        60,
+        58,
+        60,
+        60
+      ],
+      [
+        1803,
+        "cav",
+        "Verisig 2.0: Verification of Neural Network Controllers Using Taylor Model Preconditioning.",
+        57,
+        56,
+        55,
+        61
+      ],
+      [
+        1007,
+        "kr",
+        "Deep Learning for Haemodialysis Time Series Classification.",
+        45,
+        53,
+        53,
+        63
+      ],
+      [
+        1757,
+        "cav",
+        "Learning Probabilistic Termination Proofs.",
+        58,
+        61,
+        62,
+        67
+      ]
+    ]
+  }
+}

@@ -2425,8 +2425,7 @@ def _fit_fold_local_gbdt_subset(
                 "random_state": seed + k,
                 "n_jobs": min(int(profile.n_jobs), 8),
             }
-            if getattr(profile, "use_gpu", False):
-                xgb_params["device"] = "cuda"
+            xgb_params["device"] = str(getattr(profile, "xgb_device", "cpu"))
             xclf = xgb.XGBClassifier(**xgb_params)
             xclf.fit(
                 x_sub_tr, y_sub_tr - 1,
@@ -3591,13 +3590,6 @@ def _check_anti_drift_gate_s6(
     reasons: list[str] = []
     if int(np.sum(fzm)) != 16 or not np.all(prios[fzm] == 0.0):
         reasons.append("non_paper_header_nonzero")
-
-    idx_1372 = np.flatnonzero(ids == 1372)
-    idx_1626 = np.flatnonzero(ids == 1626)
-    if len(idx_1372) == 0 or float(prios[idx_1372[0]]) <= 0.0:
-        reasons.append("ID_1372_not_positive")
-    if len(idx_1626) == 0 or float(prios[idx_1626[0]]) <= 0.0:
-        reasons.append("ID_1626_not_positive")
 
     if not (min_pct <= test_kept_pct <= max_pct):
         reasons.append(f"test_kept_pct={test_kept_pct:.2f}% outside [{min_pct:.1f}%, {max_pct:.1f}%]")
@@ -5615,13 +5607,6 @@ def _check_anti_drift_gate_s8(
     reasons: list[str] = []
     if int(np.sum(fzm)) != 16 or not np.all(prios[fzm] == 0.0):
         reasons.append("non_paper_header_nonzero")
-
-    idx_1372 = np.flatnonzero(ids == 1372)
-    idx_1626 = np.flatnonzero(ids == 1626)
-    if len(idx_1372) == 0 or float(prios[idx_1372[0]]) <= 0.0:
-        reasons.append("ID_1372_not_positive")
-    if len(idx_1626) == 0 or float(prios[idx_1626[0]]) <= 0.0:
-        reasons.append("ID_1626_not_positive")
 
     if not (min_pct <= test_kept_pct <= max_pct):
         reasons.append(f"test_kept_pct={test_kept_pct:.2f}% outside [{min_pct:.1f}%, {max_pct:.1f}%]")

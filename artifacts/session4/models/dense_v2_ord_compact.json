@@ -1,0 +1,43 @@
+{
+  "name": "dense_v2_ord_compact",
+  "family": "sparse_linear_v2",
+  "formulation": "dense_ordinal_4thresh_compact_c0.015",
+  "metrics_l1": {
+    "mean_298": 0.6191389601969529,
+    "std_298": 0.019260122604925087,
+    "p10_298": 0.594418174460671,
+    "mean_Q": 0.49775888817013414,
+    "mean_R": 0.8201760388339014,
+    "mean_kept_pct": 63.89261744966442,
+    "p90_pub_priv_gap": 0.04858247285275646,
+    "binary_auc": 0.8139002842075264,
+    "spearman_rho": 0.6235848661309396,
+    "logloss_raw": 1.2165089330003478,
+    "logloss_cal": 1.2120329648774006,
+    "temperature": 1.1455485243269
+  },
+  "metrics_l2": {
+    "mean_298": 0.6073343363418804,
+    "std_298": 0.019614922843472413,
+    "p10_298": 0.5824708726234387,
+    "mean_Q": 0.4690830349159356,
+    "mean_R": 0.8625694333917938,
+    "mean_kept_pct": 70.94463087248322,
+    "p90_pub_priv_gap": 0.04965788746727974,
+    "binary_auc": 0.7986636755589371,
+    "spearman_rho": 0.6028935923449573,
+    "logloss_raw": 1.3144331905906048,
+    "logloss_cal": 1.2818032435252085,
+    "temperature": 1.435950041370007
+  },
+  "wall_seconds": 3.896,
+  "peak_rss_mb": 814.668,
+  "params": {
+    "C": 0.015,
+    "max_iter": 500,
+    "n_features": 355,
+    "imputer": "median",
+    "scaler": "StandardScaler"
+  },
+  "npz_file": "dense_v2_ord_compact.npz"
+}

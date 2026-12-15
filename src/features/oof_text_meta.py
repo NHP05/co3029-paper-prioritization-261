@@ -25,8 +25,10 @@ def _build_unified_sparse_matrix(
 ) -> tuple[csr_matrix, csr_matrix]:
     """Build X_uni = [X_sparse, author_multihot, onehot(venue, sub_venue, doi_prefix)]."""
     n_train = len(train_df)
+    from src.utils.io_cleaner import normalize_str_sequence
+
     all_authors = [
-        [a for a in (row if isinstance(row, (list, tuple)) else []) if a]
+        normalize_str_sequence(row, dedup=True, lower=False)
         for row in pd.concat(
             [train_df["canonical_authors"], test_df["canonical_authors"]],
             ignore_index=True,

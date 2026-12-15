@@ -91,7 +91,7 @@ enrichment:
   s2_batch_size: 200
   crossref_title_threshold: 0.90
   parallel_workers: 4
-  mailto: "co3029-research@hcmut.edu.vn"
+  mailto: "research@example.org"
 
 citation_v2:
   compact_svd_dim: 8

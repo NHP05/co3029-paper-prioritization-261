@@ -1,0 +1,33 @@
+{
+  "n_rows_total": 3090,
+  "n_works_cached": 2758,
+  "n_ref_titles_cached": 3413,
+  "max_parity_gap_pp": 0.944,
+  "all_parity_passed": true,
+  "parity": {
+    "has_institution": {
+      "train_ge713_pct": 87.479,
+      "test_pct": 88.423,
+      "abs_gap_pp": 0.944,
+      "passes_3pp_gate": true
+    },
+    "has_cited_titles": {
+      "train_ge713_pct": 85.065,
+      "test_pct": 85.57,
+      "abs_gap_pp": 0.506,
+      "passes_3pp_gate": true
+    },
+    "has_fwci": {
+      "train_ge713_pct": 89.669,
+      "test_pct": 90.436,
+      "abs_gap_pp": 0.768,
+      "passes_3pp_gate": true
+    },
+    "has_keywords": {
+      "train_ge713_pct": 92.195,
+      "test_pct": 92.617,
+      "abs_gap_pp": 0.422,
+      "passes_3pp_gate": true
+    }
+  }
+}

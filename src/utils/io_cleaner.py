@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import html
 import io
+import json
 import re
 import unicodedata
-from typing import Iterable
+from typing import Any, Iterable
 
 import numpy as np
 import pandas as pd
@@ -28,6 +29,7 @@ _LATEX_BARE_MACRO_RE = re.compile(r"\\(?:mathsf|text|mathcal|mathrm|mathbf)\b")
 _LEADING_SLASHES_RE = re.compile(r"^\s*//+\s*")
 _TRAILING_STARS_RE = re.compile(r"[*∗✱]+(\.?)\s*$")
 _MULTI_SPACE_RE = re.compile(r"\s+")
+_COMMA_NO_SPACE_RE = re.compile(r",(?=\S)")
 _NON_ALPHA_SPACE_HYPHEN_RE = re.compile(r"[^a-zA-Z\s\-]")
 _SPLIT_TOKEN_RE = re.compile(r"[\s\-]+")
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
@@ -203,14 +205,31 @@ def load_raw_datasets(
     train_df = pd.read_csv(io.StringIO(train_text))
     test_df = pd.read_csv(io.StringIO(test_text))
     sample_sub_df = pd.read_csv(io.StringIO(sample_sub_text))
+    # Drop Test-only schema-skew column `authors_list` introduced in UTF-8 Test.csv refresh
+    if "authors_list" in test_df.columns and "authors_list" not in train_df.columns:
+        test_df = test_df.drop(columns=["authors_list"])
     return train_df, test_df, sample_sub_df
 
 
-def clean_text(s: str) -> str:
-    """Normalize HTML entities, Unicode NFKC, LaTeX macros, artifacts, and domain hyphens."""
+def symmetric_normalize_raw_text(s: object) -> str:
+    """Symmetrically normalize raw title/authors strings across train and test.
+
+    1. Double ``html.unescape`` removes residual HTML entities (e.g. 42 train titles).
+    2. ``re.sub(r',(?=\\S)', ', ', text)`` restores comma spacing (34 test titles, 84.7% test authors).
+    """
     if s is None or (isinstance(s, float) and np.isnan(s)):
         return ""
-    text = html.unescape(str(s))
+    text = html.unescape(html.unescape(str(s)))
+    text = _COMMA_NO_SPACE_RE.sub(", ", text)
+    return _MULTI_SPACE_RE.sub(" ", text).strip()
+
+
+def clean_text(s: str) -> str:
+    """Normalize HTML entities, comma spacing, Unicode NFKC, LaTeX macros, artifacts, and domain hyphens."""
+    if s is None or (isinstance(s, float) and np.isnan(s)):
+        return ""
+    text = html.unescape(html.unescape(str(s)))
+    text = _COMMA_NO_SPACE_RE.sub(", ", text)
     text = unicodedata.normalize("NFKC", text)
 
     # Unwrap \mathsf{...}, \text{...}, etc., then remove bare macro commands.
@@ -246,6 +265,74 @@ def canonicalize_author(name: str) -> str:
     return " ".join(sorted([tokens[0], tokens[-1]]))
 
 
+def normalize_str_sequence(
+    raw: Any,
+    *,
+    dedup: bool = True,
+    lower: bool = False,
+) -> list[str]:
+    """Safely normalize list/tuple/np.ndarray/pd.Series/JSON-list/scalar into clean strings.
+
+    Prevents PyArrow Parquet ``np.ndarray`` columns from being silently wiped out to ``[]``
+    by naive ``isinstance(x, (list, tuple))`` checks.
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, np.ndarray):
+        items: list[Any] = raw.tolist()
+        if not isinstance(items, list):
+            items = [items]
+    elif isinstance(raw, pd.Series):
+        items = raw.tolist()
+    elif isinstance(raw, (list, tuple, set)):
+        items = list(raw)
+    elif isinstance(raw, (float, np.floating)):
+        if np.isnan(raw):
+            return []
+        items = [raw]
+    elif isinstance(raw, str):
+        s = raw.strip()
+        if not s or s == "[]":
+            return []
+        if s.startswith("[") and s.endswith("]"):
+            try:
+                parsed = json.loads(s)
+                if isinstance(parsed, list):
+                    items = parsed
+                else:
+                    items = [s]
+            except json.JSONDecodeError:
+                items = [s]
+        else:
+            items = [s]
+    else:
+        try:
+            if pd.isna(raw):
+                return []
+        except (TypeError, ValueError):
+            pass
+        items = [raw]
+
+    out: list[str] = []
+    seen: set[str] = set()
+    for it in items:
+        if it is None:
+            continue
+        if isinstance(it, (float, np.floating)) and np.isnan(it):
+            continue
+        val = str(it).strip()
+        if lower:
+            val = val.lower()
+        if not val:
+            continue
+        if dedup:
+            if val in seen:
+                continue
+            seen.add(val)
+        out.append(val)
+    return out
+
+
 def parse_authors_column(raw_authors: object) -> list[str]:
     """Parse a comma-separated authors field into deduplicated canonical author keys."""
     if raw_authors is None or (isinstance(raw_authors, float) and np.isnan(raw_authors)):
@@ -278,6 +365,8 @@ def clean_dataframe(
 ) -> pd.DataFrame:
     """Return a cleaned copy of train/test DataFrame with normalized text, authors, and metadata flags."""
     out = df.copy()
+    if "authors_list" in out.columns:
+        out = out.drop(columns=["authors_list"])
 
     raw_authors_series = out["authors"] if "authors" in out.columns else pd.Series("", index=out.index)
     is_missing_mask = raw_authors_series.isna() | (raw_authors_series.astype(str).str.strip() == "")
@@ -293,8 +382,8 @@ def clean_dataframe(
         & (raw_authors_str == raw_authors_str.str.upper())
     ).astype(int)
 
-    out["authors"] = raw_authors_str
-    out["title"] = out["title"].fillna("").astype(str)
+    out["authors"] = raw_authors_str.map(symmetric_normalize_raw_text)
+    out["title"] = out["title"].fillna("").astype(str).map(symmetric_normalize_raw_text)
     out["venue"] = out["venue"].fillna("").astype(str).str.strip()
     out["doi"] = out["doi"].fillna("").astype(str).str.strip()
     out["id"] = out["id"].astype(int)

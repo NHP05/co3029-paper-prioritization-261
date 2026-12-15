@@ -1,0 +1,66 @@
+{
+  "name": "lgbm_v9_residual_nonllm_only",
+  "family": "stage2_v9_residual_nonllm",
+  "formulation": "residual_ordinal_0llm_v9",
+  "metrics_l1": {
+    "mean_298": 0.6268760425731152,
+    "std_298": 0.019315804933154213,
+    "p10_298": 0.6017637470505329,
+    "mean_Q": 0.5285521977442518,
+    "mean_R": 0.7713807229899022,
+    "mean_kept_pct": 57.47231543624161,
+    "p90_pub_priv_gap": 0.048665162848376575,
+    "binary_auc": 0.8241626074929342,
+    "spearman_rho": 0.6601504123952535,
+    "logloss_raw": 1.1496345427266452,
+    "logloss_cal": 1.1487714095763442,
+    "temperature": 0.9417663090304638,
+    "subvenue_aucs": {
+      "overall": 0.82428,
+      "lics_main": 0.75275,
+      "cav_main": 0.79632,
+      "kr_main": 0.83113,
+      "lpnmr_main": 0.90737
+    }
+  },
+  "metrics_l2": {
+    "mean_298": 0.6219487504780707,
+    "std_298": 0.019477157878060376,
+    "p10_298": 0.5970376723860341,
+    "mean_Q": 0.5101663808510248,
+    "mean_R": 0.7977982874935604,
+    "mean_kept_pct": 61.26812080536913,
+    "p90_pub_priv_gap": 0.04836120879274618,
+    "binary_auc": 0.8173777084036009,
+    "spearman_rho": 0.6516914519413675,
+    "logloss_raw": 1.2067704053821393,
+    "logloss_cal": 1.2036655848502302,
+    "temperature": 1.1175301168075065,
+    "l2_true_mean_298": 0.6125834198921764,
+    "l2_true_binary_auc": 0.7965549969016934,
+    "l2_true_logloss_cal": 1.2069682910413944
+  },
+  "wall_seconds": 14.26,
+  "peak_rss_mb": 0.0,
+  "params": {
+    "consensus": [
+      "ft_ce_pair_persona_bgem3_v6_3seed",
+      "ft_bge_large_v5_compact_swa",
+      "ft_bge_large_v3",
+      "lgbm_v9_dm_hurdle_sep",
+      "lgbm_v9_dm_ordinal",
+      "resnet_tabular_v9_hdg_loss"
+    ],
+    "learning_rate": 0.02,
+    "num_leaves": 15,
+    "min_child_samples": 35,
+    "subsample": 0.75,
+    "colsample_bytree": 0.35,
+    "reg_alpha": 1.5,
+    "reg_lambda": 20.0,
+    "extra_trees": true,
+    "n_estimators": 1400,
+    "early_stopping_rounds": 80
+  },
+  "npz_file": "lgbm_v9_residual_nonllm_only.npz"
+}

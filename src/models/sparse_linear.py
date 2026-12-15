@@ -70,9 +70,10 @@ def build_family1_sparse_matrix(
         [train_df["canonical_authors"], test_df["canonical_authors"]],
         ignore_index=True,
     )
+    from src.utils.io_cleaner import normalize_str_sequence
+
     all_authors: list[list[str]] = [
-        [str(a) for a in (row if isinstance(row, (list, tuple)) else []) if str(a).strip()]
-        for row in raw_authors
+        normalize_str_sequence(row, dedup=True, lower=False) for row in raw_authors
     ]
     all_auth_x_venue: list[list[str]] = [
         [f"{ven}__{a}" for a in auths] for ven, auths in zip(all_venues, all_authors)
@@ -907,15 +908,13 @@ def build_session3_sparse_blocks(
         max_features=15000,
     )
 
+    from src.utils.io_cleaner import normalize_str_sequence
+
     raw_authors = all_df["canonical_authors"].tolist()
     rec_authors = enr_all["recovered_authors_json"].tolist()
     merged_authors: list[list[str]] = []
     for orig_row, rec_raw in zip(raw_authors, rec_authors):
-        orig_list = [
-            str(a).strip()
-            for a in (orig_row if isinstance(orig_row, (list, tuple)) else [])
-            if str(a).strip()
-        ]
+        orig_list = normalize_str_sequence(orig_row, dedup=True, lower=False)
         rec_list = _parse_json_str_list(rec_raw)
         merged_authors.append(list(dict.fromkeys([*orig_list, *rec_list])))
 

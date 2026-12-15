@@ -258,8 +258,8 @@ def test_session8_wp3_artifacts_and_anti_drift_contracts() -> None:
     fzm = test_clean["is_non_paper_header"].to_numpy() == 1
     ids = test_clean["id"].to_numpy(dtype=np.int64)
 
-    for sub_rel in (s8["raw"]["primary_sub_path"], s8["raw"]["hedge_sub_path"]):
-        sub_df = pd.read_csv(cfg.project_root / sub_rel)
+    for archive in ("session8_primary_064504.csv", "session8_hedge_065108.csv"):
+        sub_df = pd.read_csv(cfg.submissions_dir / "archive" / archive)
         assert list(sub_df.columns) == ["id", "priority"]
         assert len(sub_df) == 596
         assert np.array_equal(sub_df["id"].to_numpy(dtype=np.int64), ids)

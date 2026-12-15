@@ -1,0 +1,17 @@
+seed: 42
+session23_ld1: true
+single_best_submission_only: true
+paths:
+  train_path: data/raw/train.csv
+  test_path: data/raw/Test.csv
+  sample_sub_path: data/raw/Submission.csv
+selection:
+  w_clean10f: 1.0
+  w_l2_true: 0.25
+  stage2_cap: 0.35
+  late_weight: 0.80
+  alpha: [0.0, 0.15, 0.25]
+  mc_test_draws: 8192
+  mc_cv_draws: 24
+  cv_trials: 1000
+  band: [0.538, 0.558]

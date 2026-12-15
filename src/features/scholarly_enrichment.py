@@ -1187,7 +1187,7 @@ def run_enrichment_pipeline(cfg_path: str | Path = "configs/session3.yaml") -> p
     s2_batch_size = int(enr_cfg.get("s2_batch_size", 200))
     cr_thresh = float(enr_cfg.get("crossref_title_threshold", 0.90))
     parallel_workers = int(enr_cfg.get("parallel_workers", 4))
-    mailto = str(enr_cfg.get("mailto", "co3029-research@hcmut.edu.vn"))
+    mailto = str(enr_cfg.get("mailto", os.environ.get("OPENALEX_MAILTO", "research@example.org")))
 
     out_parquet = root / str(raw_cfg.get("external_enrichment_path", "data/external/scholarly_enrichment.parquet"))
     out_audit = root / str(raw_cfg.get("enrichment_audit_path", "data/external/enrichment_audit.json"))
@@ -1751,7 +1751,7 @@ def run_enrichment_v2_gap_fill(cfg_path: str | Path = "configs/session5.yaml") -
         raw_cfg = yaml.safe_load(fh) or {}
 
     enr_v2 = raw_cfg.get("enrichment_v2", {}) or {}
-    mailto = str(enr_v2.get("mailto", "co3029-research@hcmut.edu.vn"))
+    mailto = str(enr_v2.get("mailto", os.environ.get("OPENALEX_MAILTO", "research@example.org")))
     cr_thresh = float(enr_v2.get("crossref_title_threshold", 0.90))
     arxiv_thresh = float(enr_v2.get("arxiv_title_threshold", 0.92))
     oa_batch_size = int(enr_v2.get("openalex_batch_size", 50))

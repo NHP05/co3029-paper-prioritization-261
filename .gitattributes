@@ -1,0 +1,12 @@
+# Competition inputs, archived bytes and release hashes must survive Windows checkouts.
+/data/raw/*.csv -text
+/submissions/*.csv -text
+/submissions/archive/*.csv -text
+/artifacts/session24_last_dance/*.csv -text
+/artifacts/session24_last_dance/*.npz -text
+/artifacts/session24_last_dance/models/*.npz -text
+/artifacts/session25_ld3/*.csv -text
+/artifacts/session26_ld4/*.csv -text
+/artifacts/session26_ld4/*.npz -text
+/artifacts/session25_ld3/*.npz -text
+/artifacts/session25_ld3/models/*.npz -text

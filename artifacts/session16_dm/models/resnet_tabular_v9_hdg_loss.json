@@ -1,0 +1,68 @@
+{
+  "name": "resnet_tabular_v9_hdg_loss",
+  "family": "neural_resnet_dm_v9",
+  "formulation": "gated_resnet_5seed_swa_direct_hdg298",
+  "metrics_l1": {
+    "mean_298": 0.610466754935414,
+    "std_298": 0.020137451861465896,
+    "p10_298": 0.5848274604599439,
+    "mean_Q": 0.5102224026835411,
+    "mean_R": 0.7610796377451348,
+    "mean_kept_pct": 58.334228187919464,
+    "p90_pub_priv_gap": 0.05212975761708333,
+    "binary_auc": 0.7963536723429734,
+    "spearman_rho": 0.6106402747171744,
+    "logloss_raw": 1.217506384594452,
+    "logloss_cal": 1.2163302572344066,
+    "temperature": 1.0702683599862162,
+    "subvenue_aucs": {
+      "overall": 0.79605,
+      "lics_main": 0.70197,
+      "cav_main": 0.76956,
+      "kr_main": 0.81041,
+      "lpnmr_main": 0.82596
+    }
+  },
+  "metrics_l2": {
+    "mean_298": 0.605841340691963,
+    "std_298": 0.020611306986784348,
+    "p10_298": 0.579166175663668,
+    "mean_Q": 0.4968590172441601,
+    "mean_R": 0.7775048823136883,
+    "mean_kept_pct": 60.690939597315435,
+    "p90_pub_priv_gap": 0.053628896206616185,
+    "binary_auc": 0.7913597774448513,
+    "spearman_rho": 0.595726076031816,
+    "logloss_raw": 1.2418496929679779,
+    "logloss_cal": 1.238316963129317,
+    "temperature": 1.125366321209967,
+    "l2_true_mean_298": 0.5962927070098312,
+    "l2_true_binary_auc": 0.765069927601597,
+    "l2_true_logloss_cal": 1.2503882736375587
+  },
+  "wall_seconds": 154.86,
+  "peak_rss_mb": 0.0,
+  "params": {
+    "w_lt713": 0.5,
+    "seeds": [
+      42,
+      1042,
+      2042,
+      3042,
+      4042
+    ],
+    "hidden_dim": 256,
+    "n_blocks": 3,
+    "dropout": 0.3,
+    "weight_decay": 0.02,
+    "lr": 0.0012,
+    "epochs": 42,
+    "swa_start_epoch": 28,
+    "batch_size": 298,
+    "w_ce": 0.4,
+    "w_ord_bce": 0.25,
+    "w_hdg": 0.35,
+    "max_l1_folds": 10
+  },
+  "npz_file": "resnet_tabular_v9_hdg_loss.npz"
+}

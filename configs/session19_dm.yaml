@@ -1,0 +1,475 @@
+# Session 19 Configuration — 100% Pure Data Mining v12 (0 Generative LLMs)
+# Multi-Backbone rich_v4_s18 Encoders + Domain-Isolated Tabular/Residual + LPNMR-Only Year Offset + Unclamped Optimal Cutoff
+seed: 42
+id_threshold: 713
+
+# Shared Pure Data Mining Paths (0 Generative LLMs)
+artifacts_dir: artifacts/session1
+artifacts_s4_dir: artifacts/session4
+artifacts_s5_dir: artifacts/session5
+artifacts_s6_dir: artifacts/session6
+artifacts_s7_dir: artifacts/session7
+artifacts_s8_dir: artifacts/session8
+artifacts_s9_dir: artifacts/session9
+artifacts_s10_dir: artifacts/session10
+artifacts_s11_dir: artifacts/session11
+artifacts_s15_dir: artifacts/session15_dm
+artifacts_s16_dir: artifacts/session16_dm
+artifacts_s17_dir: artifacts/session17_dm
+artifacts_s18_dir: artifacts/session18_dm
+artifacts_s19_dir: artifacts/session19_dm
+embeddings_s5_dir: artifacts/session5/embeddings
+embeddings_s17_dir: artifacts/session17_dm/embeddings
+models_dir: artifacts/session19_dm/models
+models_s4_dir: artifacts/session4/models
+models_s4_final_dir: artifacts/session4/models_final
+models_s5_dir: artifacts/session5/models
+models_s6_dir: artifacts/session6/models
+models_s7_dir: artifacts/session7/models
+models_s8_dir: artifacts/session8/models
+models_s9_dir: artifacts/session9/models
+models_s10_dir: artifacts/session10/models
+models_s11_dir: artifacts/session11/models
+models_s15_dir: artifacts/session15_dm/models
+models_s16_dir: artifacts/session16_dm/models
+models_s17_dir: artifacts/session17_dm/models
+models_s18_dir: artifacts/session18_dm/models
+models_s19_dir: artifacts/session19_dm/models
+external_enrichment_path: data/external/scholarly_enrichment.parquet
+deep_enrichment_v3_path: data/external/deep_scholarly_v3.parquet
+author_profiles_path: data/external/author_profiles.parquet
+deep_enrichment_v4_path: data/external/deep_scholarly_v4.parquet
+deep_enrichment_v5_path: data/external/deep_scholarly_v5_struct.parquet
+deep_enrichment_v5_audit_path: data/external/deep_scholarly_v5_struct_audit.json
+v5_cache_dir: data/external/v5_cache
+audit_xlsx_s19: reports/tables/session19_pure_dm_v12_audit.xlsx
+figures_dir: reports/figures
+report_md: reports/REPORT.md
+report_pdf: reports/REPORT.pdf
+primary_sub_path: submissions/submission.csv
+hedge_sub_path: submissions/submission_hedge.csv
+
+# Immutable Historical Archives
+s6_hedge_archive_path: submissions/archive/session6_hedge_065023.csv
+s8_primary_archive_path: submissions/archive/session8_primary_064504.csv
+s8_hedge_archive_path: submissions/archive/session8_hedge_065108.csv
+s9_primary_archive_path: submissions/archive/session9_primary_065492.csv
+s9_hedge_archive_path: submissions/archive/session9_hedge_065481.csv
+s10_primary_archive_path: submissions/archive/session10_primary_066370.csv
+s10_hedge_archive_path: submissions/archive/session10_hedge_066528.csv
+s11_primary_archive_path: submissions/archive/session11_primary_066420.csv
+s11_hedge_archive_path: submissions/archive/session11_hedge_066183.csv
+s13_hedge_archive_path: submissions/archive/session13_hedge_066876.csv
+s15_primary_archive_path: submissions/archive/session15_primary_066302.csv
+s15_hedge_archive_path: submissions/archive/session15_hedge_066291.csv
+s16_primary_archive_path: submissions/archive/session16_primary_066574.csv
+s16_hedge_archive_path: submissions/archive/session16_hedge_066810.csv
+s17_primary_archive_path: submissions/archive/session17_primary_066537.csv
+s17_hedge_archive_path: submissions/archive/session17_hedge_066265.csv
+s18_primary_archive_path: submissions/archive/session18_primary_066615.csv
+s18_hedge_archive_path: submissions/archive/session18_hedge_066394.csv
+
+# Core CV & Weights
+w_lt713: 0.50
+dup_weight: 0.5
+inner_val_frac: 0.15
+blending_reg_lambda: 0.012
+
+paths:
+  train_path: data/raw/train.csv
+  test_path: data/raw/Test.csv
+  test_fallback_path: data/raw/test.csv
+  sample_sub_path: data/raw/Submission.csv
+  baseline_sub_candidates:
+    - submissions/submission_064833_baseline.csv
+    - submission/submission_064833_baseline.csv
+    - submissions/submission.csv
+    - submission.csv
+  artifacts_dir: artifacts/session1
+  artifacts_s4_dir: artifacts/session4
+  artifacts_s8_dir: artifacts/session8
+  artifacts_s9_dir: artifacts/session9
+  artifacts_s10_dir: artifacts/session10
+  artifacts_s11_dir: artifacts/session11
+  artifacts_s15_dir: artifacts/session15_dm
+  artifacts_s16_dir: artifacts/session16_dm
+  artifacts_s17_dir: artifacts/session17_dm
+  artifacts_s18_dir: artifacts/session18_dm
+  artifacts_s19_dir: artifacts/session19_dm
+  embeddings_s5_dir: artifacts/session5/embeddings
+  embeddings_s17_dir: artifacts/session17_dm/embeddings
+  models_dir: artifacts/session19_dm/models
+  models_s4_dir: artifacts/session4/models
+  models_s4_final_dir: artifacts/session4/models_final
+  models_s5_dir: artifacts/session5/models
+  models_s6_dir: artifacts/session6/models
+  models_s7_dir: artifacts/session7/models
+  models_s8_dir: artifacts/session8/models
+  models_s9_dir: artifacts/session9/models
+  models_s10_dir: artifacts/session10/models
+  models_s11_dir: artifacts/session11/models
+  models_s15_dir: artifacts/session15_dm/models
+  models_s16_dir: artifacts/session16_dm/models
+  models_s17_dir: artifacts/session17_dm/models
+  models_s18_dir: artifacts/session18_dm/models
+  models_s19_dir: artifacts/session19_dm/models
+  audit_xlsx_s19: reports/tables/session19_pure_dm_v12_audit.xlsx
+  reports_tables_dir: reports/tables
+  figures_dir: reports/figures
+  report_md: reports/REPORT.md
+  report_pdf: reports/REPORT.pdf
+  submissions_dir: submissions
+  primary_sub_path: submissions/submission.csv
+  hedge_sub_path: submissions/submission_hedge.csv
+
+cv:
+  n_splits: 5
+  n_repeats: 5
+  w_lt713: 0.50
+  dup_weight: 0.5
+  inner_val_frac: 0.15
+  n_sim_trials: 1000
+  target_eval_n: 298
+
+# WP1: 3 Orthogonal Non-LLM rich_v4_s18 Encoders (<=568M, 0 LLMs, Fold-0 Hard Guard)
+finetuned_encoders_s19:
+  w_lt713: 0.50
+  shared:
+    use_tf32: true
+    weight_decay: 0.02
+    warmup_ratio: 0.10
+    grad_clip: 1.0
+    label_smoothing: 0.03
+    multi_sample_dropouts: [0.1, 0.2, 0.3, 0.4, 0.5]
+    loss_weights:
+      ce: 0.40
+      ord_bce: 0.35
+      gain_smooth_l1: 0.15
+      pairwise_rank: 0.10
+    pairwise_margin: 0.15
+    pairwise_high_low_weight: 2.0
+    pairwise_queue_size: 24
+    eval_per_epoch: 2
+    patience_evals: 3
+    ce_ord_blend_alpha: 0.50
+    sel_nll_weight: 1.0
+    sel_auc_weight: 0.35
+    num_workers: 0
+    swa_top_k_checkpoints: 2
+    fold0_min_auc: 0.790
+    fold0_hard_abort_auc: 0.785
+    graceful_abort_on_guard: true
+    enable_fold_resume: true
+    rag_embedding_npz: artifacts/session5/embeddings/bge_large__view_f.npz
+    rag_top_k_l5: 2
+    rag_top_k_l1: 2
+    rag_exemplar_title_max_chars: 90
+    max_authors_prompt: 6
+    max_topics_prompt: 5
+    max_venues_prompt: 4
+    max_labs_prompt: 3
+    max_keywords_prompt: 6
+    cited_context_max_chars: 350
+    persona_top_k_pos: 20
+    persona_top_k_neg: 15
+    rag_persona_top_k_pos: 10
+    rag_persona_top_k_neg: 8
+    persona_max_features: 3000
+    persona_min_df: 2
+  models:
+    ft_ce_rag_exemplar_bgem3_v12:
+      backbone: "BAAI/bge-reranker-v2-m3"
+      fallback_backbone: "BAAI/bge-reranker-large"
+      trust_remote_code: false
+      fallback_trust_remote_code: false
+      prompt_mode: "pairwise_rag_exemplar_rich_v4_s18"
+      max_length: 1024
+      precision_mode: "bf16"
+      use_bf16: true
+      lr_encoder: 1.5e-5
+      fallback_lr_encoder: 8.0e-6
+      lr_head: 1.5e-4
+      llrd_decay: 0.95
+      batch_size: 4
+      grad_accum_steps: 4
+      epochs: 4
+      grad_checkpointing: true
+      swa_top_k_checkpoints: 2
+      fold0_min_auc: 0.790
+      fold0_hard_abort_auc: 0.785
+      graceful_abort_on_guard: true
+      seeds: [42, 1042]
+      l1_seeds: [42, 1042]
+      l2_seeds: [42, 1042]
+      l2_true_seeds: [42, 1042]
+    ft_bge_m3_v12_rich_v4_1024:
+      backbone: "BAAI/bge-m3"
+      fallback_backbone: "BAAI/bge-large-en-v1.5"
+      trust_remote_code: false
+      fallback_trust_remote_code: false
+      prompt_mode: "rich_v4_s18"
+      max_length: 1024
+      precision_mode: "bf16"
+      use_bf16: true
+      lr_encoder: 1.5e-5
+      fallback_lr_encoder: 8.0e-6
+      lr_head: 1.5e-4
+      llrd_decay: 0.95
+      batch_size: 4
+      grad_accum_steps: 4
+      epochs: 4
+      grad_checkpointing: true
+      swa_top_k_checkpoints: 2
+      fold0_min_auc: 0.790
+      fold0_hard_abort_auc: 0.785
+      graceful_abort_on_guard: true
+      seeds: [42, 1042]
+      l1_seeds: [42, 1042]
+      l2_seeds: [42, 1042]
+      l2_true_seeds: [42, 1042]
+    ft_ce_pair_persona_mxbai_v12_fp32:
+      backbone: "mixedbread-ai/mxbai-rerank-large-v1"
+      fallback_backbone: null
+      trust_remote_code: false
+      fallback_trust_remote_code: false
+      prompt_mode: "pairwise_persona_rich_v4_s18"
+      max_length: 768
+      precision_mode: "fp32"
+      use_bf16: false
+      lr_encoder: 1.0e-5
+      fallback_lr_encoder: 6.0e-6
+      lr_head: 1.2e-4
+      llrd_decay: 0.95
+      batch_size: 4
+      grad_accum_steps: 4
+      epochs: 4
+      grad_checkpointing: true
+      swa_top_k_checkpoints: 2
+      fold0_min_auc: 0.795
+      fold0_hard_abort_auc: 0.785
+      graceful_abort_on_guard: true
+      seeds: [42]
+      l1_seeds: [42]
+      l2_seeds: [42]
+      l2_true_seeds: [42]
+
+# WP2: Domain-Isolated Pure Tabular & Stage-2 Residual v12 (0 LLMs, 3 seeds, L1 + L2_legacy + L2_true)
+dm_v12_models:
+  dm_v11_l1_path: artifacts/session18_dm/dm_v11_features_l1.npz
+  dm_v11_l2_legacy_path: artifacts/session18_dm/dm_v11_features_l2_legacy.npz
+  dm_v11_l2_true_path: artifacts/session18_dm/dm_v11_features_l2_true.npz
+  seeds_3: [42, 1042, 2042]
+  cav_lics_venues: [cav, lics]
+  kr_lpnmr_venues: [kr, lpnmr]
+  w_lt713_cav_lics: 0.0
+  w_lt713_kr_lpnmr: 0.50
+  min_encoder_auc_floor: 0.795
+  candidate_v12_encoders:
+    - ft_ce_pair_persona_bgem3_v11_v4_3seed
+    - ft_ce_rag_exemplar_bgem3_v12
+    - ft_bge_m3_v12_rich_v4_1024
+    - ft_ce_pair_persona_mxbai_v12_fp32
+    - ft_cross_encoder_persona_bge_v5
+    - ft_bge_large_v5_compact_swa
+    - ft_bge_large_v3
+  lgbm_domain_routed_tabular:
+    learning_rate: 0.025
+    num_leaves: 23
+    min_child_samples: 24
+    subsample: 0.75
+    colsample_bytree: 0.35
+    reg_alpha: 1.5
+    reg_lambda: 12.0
+    extra_trees: true
+    n_estimators: 1400
+    early_stopping_rounds: 80
+  lgbm_residual_v12:
+    learning_rate: 0.024
+    num_leaves: 21
+    min_child_samples: 26
+    subsample: 0.75
+    colsample_bytree: 0.35
+    reg_alpha: 1.8
+    reg_lambda: 14.0
+    extra_trees: true
+    n_estimators: 1200
+    early_stopping_rounds: 75
+    pairwise_rank_blend_alpha: 0.15
+  xgb_residual_v12:
+    learning_rate: 0.024
+    max_depth: 4
+    min_child_weight: 22.0
+    subsample: 0.75
+    colsample_bytree: 0.35
+    reg_alpha: 1.8
+    reg_lambda: 15.0
+    n_estimators: 1200
+    early_stopping_rounds: 75
+  catboost_residual_v12:
+    iterations: 1100
+    learning_rate: 0.040
+    depth: 5
+    l2_leaf_reg: 15.0
+    early_stopping_rounds: 75
+    max_l1_folds: 10
+
+# WP3: Anti-Double-Counting Pure Non-LLM Pools (stage2_cap <= 0.35) + LPNMR-Only Year Offset + Unclamped Bayes Cutoff
+optimization_s19_dm:
+  strict_nested_calibration: true
+  use_inner_oof_temp: true
+  decoupled: false
+  calibration_mode: vector_temp_bias
+  vector_bias_l2_grid: [0.001, 0.005, 0.02]
+  use_theorem2_selection: false
+  n_meta_folds: 5
+  n_sim_trials: 1000
+  target_eval_n: 298
+  stage2_weight_cap: 0.35
+  stage2_model_names:
+    - lgbm_v12_residual_nonllm
+    - xgb_v12_residual_nonllm
+    - catboost_v12_residual_nonllm
+    - lgbm_v11_residual_nonllm
+    - catboost_v11_residual_nonllm
+  quality_floor:
+    min_l1_auc: 0.785
+    min_l1_mean_298: 0.600
+    min_s19_encoder_auc: 0.795
+    max_collinearity_spearman: 0.985
+  s19_v12_models:
+    - ft_ce_rag_exemplar_bgem3_v12
+    - ft_bge_m3_v12_rich_v4_1024
+    - ft_ce_pair_persona_mxbai_v12_fp32
+    - lgbm_v12_domain_routed_tabular
+    - lgbm_v12_residual_nonllm
+    - xgb_v12_residual_nonllm
+    - catboost_v12_residual_nonllm
+  candidate_models:
+    - ft_ce_pair_persona_bgem3_v11_v4_3seed
+    - ft_ce_rag_exemplar_bgem3_v12
+    - ft_bge_m3_v12_rich_v4_1024
+    - ft_ce_pair_persona_mxbai_v12_fp32
+    - ft_cross_encoder_persona_bge_v5
+    - ft_bge_large_v5_compact_swa
+    - ft_bge_large_v3
+    - lgbm_v12_domain_routed_tabular
+    - lgbm_v11_dm_hurdle_sep
+    - catboost_v11_dm_ordinal_struct
+    - dense_v2_ord_compact
+    - resnet_tabular_v9_hdg_loss
+    - lgbm_v12_residual_nonllm
+    - xgb_v12_residual_nonllm
+    - catboost_v12_residual_nonllm
+  pool_modes:
+    dm_v12_pure_nonllm_stage1_only:
+      - ft_ce_pair_persona_bgem3_v11_v4_3seed
+      - ft_ce_rag_exemplar_bgem3_v12
+      - ft_bge_m3_v12_rich_v4_1024
+      - ft_ce_pair_persona_mxbai_v12_fp32
+      - ft_cross_encoder_persona_bge_v5
+      - ft_bge_large_v5_compact_swa
+      - ft_bge_large_v3
+      - lgbm_v12_domain_routed_tabular
+      - lgbm_v11_dm_hurdle_sep
+      - catboost_v11_dm_ordinal_struct
+      - dense_v2_ord_compact
+      - resnet_tabular_v9_hdg_loss
+    dm_v12_pure_nonllm_capped_stage2:
+      - ft_ce_pair_persona_bgem3_v11_v4_3seed
+      - ft_ce_rag_exemplar_bgem3_v12
+      - ft_bge_m3_v12_rich_v4_1024
+      - ft_ce_pair_persona_mxbai_v12_fp32
+      - ft_cross_encoder_persona_bge_v5
+      - ft_bge_large_v5_compact_swa
+      - ft_bge_large_v3
+      - lgbm_v12_domain_routed_tabular
+      - lgbm_v11_dm_hurdle_sep
+      - catboost_v11_dm_ordinal_struct
+      - dense_v2_ord_compact
+      - resnet_tabular_v9_hdg_loss
+      - lgbm_v12_residual_nonllm
+      - xgb_v12_residual_nonllm
+      - catboost_v12_residual_nonllm
+  strategies:
+    - caruana_logit_geom_blend
+    - l2_logit_stacker_probs_only
+    - ordinal_logit_meta_stacker
+    - dual_head_binary_plus_ordinal_stacker
+    - hybrid_ordinal_l2_50_50
+    - hybrid_caruana_l2_logit_50_50
+  caruana:
+    n_steps: 40
+    init_top_k_cross_family: 3
+    do_backward_prune: true
+    loss_weights:
+      nll: 0.55
+      bce: 0.30
+      spearman: 0.15
+  logit_stacker_probs_only:
+    C_grid: [0.005, 0.015, 0.05, 0.15, 0.5]
+  ordinal_logit_meta_stacker:
+    C_grid: [0.005, 0.015, 0.05, 0.15, 0.5]
+    venues: [cav, kr, lics, lpnmr]
+    use_disagreement_features: true
+  dual_head_binary_plus_ordinal_stacker:
+    C_grid_binary: [0.005, 0.015, 0.05, 0.15, 0.5]
+    C_grid_cond: [0.005, 0.015, 0.05, 0.15, 0.5]
+    venues: [cav, kr, lics, lpnmr]
+  lpnmr_year_calibration:
+    enabled: true
+    target_venue: lpnmr
+    reg_lam_grid: [3.0, 6.0, 12.0]
+    require_dual_improvement: true
+  gamma_linear_selection:
+    gamma_grid: [0.0, 0.15, 0.30, 0.50, 0.80]
+    n_inner_sim_trials: 120
+  kappa_sweep_grid: [0.92, 0.94, 0.96, 0.98, 0.99, 1.00, 1.02, 1.04, 1.06, 1.08]
+  selection_score_weights:
+    w_l1: 1.0
+    w_p10: 0.50
+    w_l2: 0.60
+    w_cal_ll: -0.40
+    use_l2_true: true
+  benchmark_gate:
+    min_l1_mean_298: 0.6350
+    min_l1_auc: 0.8400
+    max_cal_logloss: 1.1150
+    min_l2_true_mean_298: 0.6305
+    min_lpnmr_main_auc: 0.9250
+  test_prior_alignment:
+    delta_oof: 0.0
+    per_venue_shrink_alphas: [0.25, 0.35, 0.50]
+    n_sim_oof_shift: 200
+    bisection_lo: -1.5
+    bisection_hi: 0.5
+    bisection_iters: 60
+    tolerance_pp: 0.15
+  primary_policy:
+    channel_mode: prob_derived
+    decoupled: false
+    use_theorem2_selection: false
+    use_gamma_linear_selection: true
+    gamma_grid: [0.0, 0.15, 0.30, 0.50, 0.80]
+    allowed_pools:
+      - dm_v12_pure_nonllm_capped_stage2
+      - dm_v12_pure_nonllm_stage1_only
+    kappa_grid: [0.98, 1.00, 1.02, 1.04]
+    kept_min_pct: 56.5
+    kept_max_pct: 59.5
+    max_lpnmr_pct: 97.5
+    max_mean_prio: 2.85
+  hedge_policy:
+    channel_mode: prob_derived
+    decoupled: false
+    use_theorem2_selection: false
+    use_gamma_linear_selection: true
+    gamma_grid: [0.0, 0.15, 0.30, 0.50, 0.80]
+    oof_peak_kappa_grid: [0.92, 0.94, 0.96, 0.98, 0.99]
+    oof_peak_kept_min_pct: 59.8
+    oof_peak_kept_max_pct: 62.8
+    oof_peak_min_gain_vs_55pct: 0.0020
+    precision_anchor_kappa_grid: [1.04, 1.06, 1.08, 1.10]
+    precision_anchor_kept_min_pct: 54.8
+    precision_anchor_kept_max_pct: 56.0
+    max_lpnmr_pct: 98.0
+    max_mean_prio: 2.95

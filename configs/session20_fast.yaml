@@ -1,0 +1,122 @@
+# Session 20: Symmetric Raw-Data Sync + Zero-GPU-Training Fast Data Mining Breakthrough
+# 100% ZERO LLM, ZERO Qwen3, ZERO Transformer Fine-Tuning, Clean Single-Split 10-Fold CV
+
+seed: 42
+id_threshold: 713
+
+paths:
+  artifacts_s20_dir: artifacts/session20_fast
+  models_s20_dir: artifacts/session20_fast/models
+  train_clean_v20_path: artifacts/session20_fast/train_clean_v20.parquet
+  test_clean_v20_path: artifacts/session20_fast/test_clean_v20.parquet
+  splits_10fold_path: artifacts/session20_fast/splits_10fold.npz
+  external_enrichment_path: data/external/scholarly_enrichment.parquet
+  deep_enrichment_v3_path: data/external/deep_scholarly_v3.parquet
+  deep_enrichment_v4_path: data/external/deep_scholarly_v4.parquet
+  deep_enrichment_v5_path: data/external/deep_scholarly_v5_struct.parquet
+  author_profiles_path: data/external/author_profiles.parquet
+  v3_cache_dir: data/external/v3_cache
+  s18_ce_3seed_dir: artifacts/session18_dm/models
+  s13_hedge_archive_path: submissions/archive/session13_hedge_066876.csv
+  s16_hedge_archive_path: submissions/archive/session16_hedge_066810.csv
+  s18_primary_archive_path: submissions/archive/session18_primary_066615.csv
+  s19_primary_archive_path: submissions/archive/session19_primary_066348.csv
+  s19_hedge_archive_path: submissions/archive/session19_hedge_066650.csv
+  audit_xlsx_s20: reports/tables/session20_zero_ft_clean10f_audit.xlsx
+
+frozen_embeddings:
+  - name: bge_large_f
+    path: artifacts/session5/embeddings/bge_large__view_f.npz
+  - name: bge_large_t
+    path: artifacts/session5/embeddings/bge_large__view_t.npz
+  - name: e5_large_f
+    path: artifacts/session5/embeddings/e5_large_v2__view_f.npz
+  - name: e5_large_t
+    path: artifacts/session5/embeddings/e5_large_v2__view_t.npz
+  - name: specter2_f
+    path: artifacts/session5/embeddings/specter2__view_f.npz
+  - name: specter2_t
+    path: artifacts/session5/embeddings/specter2__view_t.npz
+  - name: v4_refemb
+    path: artifacts/session17_dm/embeddings/bge_large__v4_reftitles_concepts.npz
+
+cv_s20:
+  n_splits_l1: 10
+  n_splits_l2_true: 5
+  inner_te_folds: 5
+  w_lt713_cav_lics: 0.0
+  w_lt713_kr_lpnmr: 0.50
+  w_lt713_global: 0.50
+
+dblp_subblock:
+  alpha_reset_min_drop: 4
+  min_block_size_alpha_reset: 4
+  te_smoothing_m: 3.0
+
+multilayer_graph:
+  knn_k: 15
+  knn_power: 2.0
+  ppr_alphas: [0.15, 0.35, 0.60]
+  ppr_n_iters: 15
+  subblock_id_decay: 12.0
+  layer_weights_default:
+    emb_knn: 0.40
+    coauthor: 0.20
+    cit: 0.25
+    lab_subblock: 0.15
+
+compact_matrix:
+  max_cols: 140
+  collinearity_corr_threshold: 0.96
+
+models_s20:
+  tabicl_v2:
+    n_estimators: 8
+    use_gpu_if_available: true
+    random_state: 42
+  full_dim_kernel:
+    svm_c_grid: [0.5, 1.5, 4.0]
+    ridge_alpha_grid: [3.0, 10.0, 30.0]
+    logreg_c_grid: [0.2, 1.0, 3.0]
+  multigraph_ppr_direct:
+    c_grid: [0.05, 0.2, 0.8, 2.0]
+  catboost_v20:
+    seeds: [42, 1042]
+    depth: 5
+    l2_leaf_reg: 12.0
+    iterations: 500
+    learning_rate: 0.045
+  lgbm_v20:
+    seeds: [42, 1042, 2042]
+    num_leaves: 23
+    min_child_samples: 25
+    colsample_bytree: 0.45
+    subsample: 0.80
+    reg_lambda: 12.0
+    learning_rate: 0.03
+    n_estimators: 650
+  mlp_direct_hdg298:
+    seeds: [42, 1042, 2042, 3042, 4042]
+    hidden_dim: 192
+    dropout: 0.30
+    lr: 0.0015
+    weight_decay: 0.02
+    epochs: 45
+    batch_size: 298
+
+optimization_s20:
+  n_sim_trials: 1000
+  target_eval_n: 298
+  calibration_modes: ["vector_temp_bias", "scalar_temp"]
+  lpnmr_year_reg_lams: [3.0, 6.0, 12.0]
+  gamma_grid: [0.0, 0.15, 0.30, 0.50, 0.80]
+  per_venue_shrink_alphas: [0.25, 0.35, 0.50]
+  primary_kept_min_pct: 54.5
+  primary_kept_max_pct: 56.5
+  hedge_kept_min_pct: 55.0
+  hedge_kept_max_pct: 58.5
+  kappa_grid: [0.94, 0.96, 0.98, 1.00, 1.02, 1.04, 1.06, 1.08, 1.10, 1.12]
+  hybrid_s18_ce_weight_grid: [0.0, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40]
+  forensic_bounds:
+    non_paper_headers_zero: 16
+    lpnmr_max_kept_pct: 97.5

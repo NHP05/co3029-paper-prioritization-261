@@ -1,0 +1,229 @@
+# Session 21 Configuration — Fast Recovery & Record-Breaking Pure Non-LLM Fusion
+# S18/S19 Full Ecosystem + TabICL v2 on full dm_v11 & 5 cached encoders + DBLP Sub-Block + 4-Layer Graph Diffusion
+# Precision-Tight Golden Cutoffs: Primary 54.0%-55.2% & High-Precision Hedge 51.8%-53.5%
+# STRICT: 0 Generative LLMs, 0 Qwen3, 0 GPU fine-tuning epochs, 0 60-min CatBoost CPU runs!
+seed: 42
+id_threshold: 713
+
+# Shared Pure Non-LLM Paths (0 LLMs)
+artifacts_dir: artifacts/session1
+artifacts_s4_dir: artifacts/session4
+artifacts_s5_dir: artifacts/session5
+artifacts_s7_dir: artifacts/session7
+artifacts_s10_dir: artifacts/session10
+artifacts_s11_dir: artifacts/session11
+artifacts_s15_dir: artifacts/session15_dm
+artifacts_s16_dir: artifacts/session16_dm
+artifacts_s17_dir: artifacts/session17_dm
+artifacts_s18_dir: artifacts/session18_dm
+artifacts_s19_dir: artifacts/session19_dm
+artifacts_s20_dir: artifacts/session20_fast
+artifacts_s21_dir: artifacts/session21_dm
+embeddings_s5_dir: artifacts/session5/embeddings
+embeddings_s17_dir: artifacts/session17_dm/embeddings
+models_dir: artifacts/session21_dm/models
+models_s4_dir: artifacts/session4/models
+models_s4_final_dir: artifacts/session4/models_final
+models_s5_dir: artifacts/session5/models
+models_s6_dir: artifacts/session6/models
+models_s7_dir: artifacts/session7/models
+models_s8_dir: artifacts/session8/models
+models_s9_dir: artifacts/session9/models
+models_s10_dir: artifacts/session10/models
+models_s11_dir: artifacts/session11/models
+models_s15_dir: artifacts/session15_dm/models
+models_s16_dir: artifacts/session16_dm/models
+models_s17_dir: artifacts/session17_dm/models
+models_s18_dir: artifacts/session18_dm/models
+models_s19_dir: artifacts/session19_dm/models
+models_s21_dir: artifacts/session21_dm/models
+external_enrichment_path: data/external/scholarly_enrichment.parquet
+deep_enrichment_v3_path: data/external/deep_scholarly_v3.parquet
+author_profiles_path: data/external/author_profiles.parquet
+deep_enrichment_v4_path: data/external/deep_scholarly_v4.parquet
+deep_enrichment_v5_path: data/external/deep_scholarly_v5_struct.parquet
+audit_xlsx_s21: reports/tables/session21_pure_dm_tabicl_audit.xlsx
+figures_dir: reports/figures
+report_md: reports/REPORT.md
+report_pdf: reports/REPORT.pdf
+primary_sub_path: submissions/submission.csv
+hedge_sub_path: submissions/submission_hedge.csv
+
+# Immutable Historical Archives
+s13_hedge_archive_path: submissions/archive/session13_hedge_066876.csv
+s16_hedge_archive_path: submissions/archive/session16_hedge_066810.csv
+s18_primary_archive_path: submissions/archive/session18_primary_066615.csv
+s19_primary_archive_path: submissions/archive/session19_primary_066348.csv
+s19_hedge_archive_path: submissions/archive/session19_hedge_066650.csv
+s20_primary_archive_path: submissions/archive/session20_primary_064864.csv
+s20_hedge_archive_path: submissions/archive/session20_hedge_064194.csv
+
+paths:
+  train_path: data/raw/train.csv
+  test_path: data/raw/Test.csv
+  test_fallback_path: data/raw/test.csv
+  sample_sub_path: data/raw/Submission.csv
+  artifacts_dir: artifacts/session1
+  artifacts_s18_dir: artifacts/session18_dm
+  artifacts_s19_dir: artifacts/session19_dm
+  artifacts_s20_dir: artifacts/session20_fast
+  artifacts_s21_dir: artifacts/session21_dm
+  embeddings_s5_dir: artifacts/session5/embeddings
+  embeddings_s17_dir: artifacts/session17_dm/embeddings
+  models_dir: artifacts/session21_dm/models
+  models_s4_dir: artifacts/session4/models
+  models_s7_dir: artifacts/session7/models
+  models_s10_dir: artifacts/session10/models
+  models_s11_dir: artifacts/session11/models
+  models_s15_dir: artifacts/session15_dm/models
+  models_s16_dir: artifacts/session16_dm/models
+  models_s17_dir: artifacts/session17_dm/models
+  models_s18_dir: artifacts/session18_dm/models
+  models_s19_dir: artifacts/session19_dm/models
+  models_s21_dir: artifacts/session21_dm/models
+  audit_xlsx_s21: reports/tables/session21_pure_dm_tabicl_audit.xlsx
+  reports_tables_dir: reports/tables
+  figures_dir: reports/figures
+  report_md: reports/REPORT.md
+  report_pdf: reports/REPORT.pdf
+  submissions_dir: submissions
+  primary_sub_path: submissions/submission.csv
+  hedge_sub_path: submissions/submission_hedge.csv
+
+# WP1: Fast TabICL v2 Fusion Models on Full dm_v11 + DBLP Sub-Block + 4-Layer Graph Diffusion (0 Training!)
+tabicl_s21_models:
+  dm_v11_l1_path: artifacts/session18_dm/dm_v11_features_l1.npz
+  dm_v11_l2_legacy_path: artifacts/session18_dm/dm_v11_features_l2_legacy.npz
+  dm_v11_l2_true_path: artifacts/session18_dm/dm_v11_features_l2_true.npz
+  clean_v20_train_path: artifacts/session20_fast/train_clean_v20.parquet
+  clean_v20_test_path: artifacts/session20_fast/test_clean_v20.parquet
+  l1_repeat_0_only: true
+  use_gpu_if_available: true
+  n_estimators: 8
+  max_corr_prune: 0.97
+  pure_top_k_features: 130
+  stage2_top_k_dm_features: 80
+  subblock_te_m: 3.0
+  subblock_inner_folds: 5
+  multigraph_alphas: [0.15, 0.35, 0.60]
+  multigraph_n_iters: 15
+  multigraph_inner_folds: 5
+  pure_ge713_blend_weight: 0.55
+  reconcile_w_worth: 0.35
+  reconcile_w_gain: 0.25
+  stage2_cached_encoders:
+    - ft_ce_pair_persona_bgem3_v11_v4_3seed
+    - ft_ce_rag_exemplar_bgem3_v12
+    - ft_cross_encoder_persona_bge_v5
+    - ft_bge_large_v5_compact_swa
+    - ft_bge_large_v3
+
+# WP2: Elite S18/S19 + TabICL v2 Fusion & Precision-Tight Golden Cutoffs (54.0%-55.2% Primary, 51.8%-53.5% Hedge)
+optimization_s21_dm:
+  strict_nested_calibration: true
+  use_inner_oof_temp: true
+  decoupled: false
+  calibration_mode: vector_temp_bias
+  vector_bias_l2_grid: [0.001, 0.005, 0.02]
+  use_theorem2_selection: false
+  n_meta_folds: 5
+  n_sim_trials: 1000
+  target_eval_n: 298
+  stage2_weight_cap: 0.35
+  stage2_model_names:
+    - tabicl_v2_stage2_nonllm
+    - lgbm_v12_residual_nonllm
+    - catboost_v12_residual_nonllm
+  max_collinearity_spearman: 0.988
+  candidate_models:
+    - ft_ce_pair_persona_bgem3_v11_v4_3seed
+    - ft_ce_rag_exemplar_bgem3_v12
+    - ft_cross_encoder_persona_bge_v5
+    - ft_bge_large_v5_compact_swa
+    - ft_bge_large_v3
+    - tabicl_v2_pure_dm_v12
+    - lgbm_v12_domain_routed_tabular
+    - catboost_v11_dm_ordinal_struct
+    - dense_v2_ord_compact
+    - resnet_tabular_v9_hdg_loss
+    - tabicl_v2_stage2_nonllm
+    - lgbm_v12_residual_nonllm
+    - catboost_v12_residual_nonllm
+  pool_modes:
+    dm_v13_pure_nonllm_stage1_plus_tabicl:
+      - ft_ce_pair_persona_bgem3_v11_v4_3seed
+      - ft_ce_rag_exemplar_bgem3_v12
+      - ft_cross_encoder_persona_bge_v5
+      - ft_bge_large_v5_compact_swa
+      - ft_bge_large_v3
+      - tabicl_v2_pure_dm_v12
+      - lgbm_v12_domain_routed_tabular
+      - catboost_v11_dm_ordinal_struct
+      - dense_v2_ord_compact
+      - resnet_tabular_v9_hdg_loss
+    dm_v13_pure_nonllm_elite_capped_s2:
+      - ft_ce_pair_persona_bgem3_v11_v4_3seed
+      - ft_ce_rag_exemplar_bgem3_v12
+      - ft_cross_encoder_persona_bge_v5
+      - ft_bge_large_v5_compact_swa
+      - ft_bge_large_v3
+      - tabicl_v2_pure_dm_v12
+      - lgbm_v12_domain_routed_tabular
+      - catboost_v11_dm_ordinal_struct
+      - dense_v2_ord_compact
+      - resnet_tabular_v9_hdg_loss
+      - tabicl_v2_stage2_nonllm
+      - lgbm_v12_residual_nonllm
+      - catboost_v12_residual_nonllm
+  strategies:
+    - caruana_logit_geom_blend
+    - l2_logit_stacker_probs_only
+    - ordinal_logit_meta_stacker
+    - hybrid_ordinal_l2_50_50
+    - hybrid_caruana_l2_logit_50_50
+  caruana:
+    n_steps: 40
+    init_top_k_cross_family: 3
+    do_backward_prune: true
+    loss_weights:
+      nll: 0.55
+      bce: 0.30
+      spearman: 0.15
+  logit_stacker_probs_only:
+    C_grid: [0.005, 0.015, 0.05, 0.15, 0.5]
+  ordinal_logit_meta_stacker:
+    C_grid: [0.005, 0.015, 0.05, 0.15, 0.5]
+    venues: [cav, kr, lics, lpnmr]
+    use_disagreement_features: true
+  lpnmr_year_calibration:
+    enabled: true
+    target_venue: lpnmr
+    reg_lam_grid: [3.0, 6.0, 12.0]
+    require_dual_improvement: true
+  gamma_linear_selection:
+    gamma_grid: [0.0, 0.15, 0.30, 0.50, 0.80]
+    n_inner_sim_trials: 120
+  selection_score_weights:
+    w_l1: 1.0
+    w_p10: 0.50
+    w_l2: 0.60
+    w_cal_ll: -0.40
+    use_l2_true: true
+  test_prior_alignment:
+    delta_oof: 0.0
+    per_venue_shrink_alphas: [0.25, 0.35, 0.50]
+    n_sim_oof_shift: 200
+    bisection_lo: -1.5
+    bisection_hi: 0.5
+    bisection_iters: 60
+    tolerance_pp: 0.15
+  primary_policy:
+    kappa_grid: [1.06, 1.07, 1.08, 1.09, 1.10, 1.11, 1.12, 1.13, 1.14]
+    kept_min_pct: 54.0
+    kept_max_pct: 55.2
+    max_lpnmr_pct: 97.5
+  hedge_policy:
+    kappa_grid: [1.12, 1.13, 1.14, 1.15, 1.16, 1.17, 1.18, 1.19, 1.20, 1.21, 1.22]
+    kept_min_pct: 51.8
+    kept_max_pct: 53.5
+    max_lpnmr_pct: 97.5

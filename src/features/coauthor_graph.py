@@ -22,7 +22,11 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import bmat, csr_matrix, diags
 
-from src.utils.io_cleaner import canonicalize_author, parse_authors_column
+from src.utils.io_cleaner import (
+    canonicalize_author,
+    normalize_str_sequence,
+    parse_authors_column,
+)
 
 if TYPE_CHECKING:
     from src.optimization.cv_splitter import FoldSplit
@@ -32,18 +36,10 @@ _UNREACHABLE_DIST = 99.0
 
 
 def _clean_author_list(raw: Any) -> list[str]:
-    """Return non-empty canonical author strings preserving order."""
-    if not isinstance(raw, (list, tuple)):
-        return []
-    out: list[str] = []
-    seen: set[str] = set()
-    for item in raw:
-        if isinstance(item, str):
-            s = item.strip()
-            if s and s not in seen:
-                seen.add(s)
-                out.append(s)
-    return out
+    """Return non-empty canonical author strings preserving order (handles list/tuple/np.ndarray)."""
+    if isinstance(raw, str):
+        return parse_authors_column(raw)
+    return normalize_str_sequence(raw, dedup=True, lower=False)
 
 
 def merge_recovered_authors_series(df: pd.DataFrame, enr_split: pd.DataFrame) -> pd.Series:
@@ -73,18 +69,7 @@ def merge_recovered_authors_series(df: pd.DataFrame, enr_split: pd.DataFrame) ->
 
     merged: list[list[str]] = []
     for raw_auths, rec_raw in zip(raw_lists, rec_col):
-        rec_items: list[str] = []
-        if isinstance(rec_raw, (list, tuple)):
-            rec_items = [str(x) for x in rec_raw if x]
-        elif rec_raw is not None and not (isinstance(rec_raw, float) and np.isnan(rec_raw)):
-            s = str(rec_raw).strip()
-            if s and s != "[]":
-                try:
-                    parsed = json.loads(s)
-                    if isinstance(parsed, list):
-                        rec_items = [str(x) for x in parsed if x]
-                except json.JSONDecodeError:
-                    rec_items = []
+        rec_items = normalize_str_sequence(rec_raw, dedup=True, lower=False)
 
         combined: list[str] = []
         seen: set[str] = set()

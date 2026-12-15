@@ -34,4 +34,5 @@ Managed with `uv` (`pyproject.toml` + `uv.lock`).
 | `tokenizers` | `0.23.3` |
 | `sentencepiece` | `0.2.3` |
 | `protobuf` | `7.36.2` |
+| `tabicl` | `2.2.1` |
 <!-- AUTO:REQUIREMENTS:END -->

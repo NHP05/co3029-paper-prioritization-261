@@ -1,0 +1,60 @@
+{
+  "name": "catboost_v5_ordinal_deepv3",
+  "family": "pure_tabular_v5",
+  "formulation": "catboost_ordinal_4thresh_5cat_3text",
+  "metrics_l1": {
+    "mean_298": 0.6187054416793152,
+    "std_298": 0.019480239765645547,
+    "p10_298": 0.5931040585823518,
+    "mean_Q": 0.5098164239227337,
+    "mean_R": 0.7880476494651762,
+    "mean_kept_pct": 60.481375838926176,
+    "p90_pub_priv_gap": 0.04997803902325969,
+    "binary_auc": 0.8149605063966303,
+    "spearman_rho": 0.6277020946942002,
+    "logloss_raw": 1.1929205780577006,
+    "logloss_cal": 1.1929044040413779,
+    "temperature": 1.008161053991369
+  },
+  "metrics_l2": {
+    "mean_298": 0.6067482698846663,
+    "std_298": 0.019596635508775592,
+    "p10_298": 0.5815484902113149,
+    "mean_Q": 0.47172064386438284,
+    "mean_R": 0.8514753147214292,
+    "mean_kept_pct": 69.66308724832214,
+    "p90_pub_priv_gap": 0.05071876370573025,
+    "binary_auc": 0.7961876449471458,
+    "spearman_rho": 0.6071227007196025,
+    "logloss_raw": 1.301417084847363,
+    "logloss_cal": 1.2793236520747762,
+    "temperature": 1.3436830473421162
+  },
+  "wall_seconds": 1186.3748,
+  "peak_rss_mb": 1350.414,
+  "params": {
+    "depth": 5,
+    "l2_leaf_reg": 12.0,
+    "learning_rate": 0.04,
+    "iterations": 900,
+    "early_stopping_rounds": 80,
+    "task_type": "GPU",
+    "n_dense_features": 240,
+    "n_cat_features": 5,
+    "n_text_features": 3,
+    "cat_features": [
+      "venue_cat",
+      "sub_venue_cat",
+      "doi_prefix_cat",
+      "springer_isbn_cat",
+      "auth_missing_cat"
+    ],
+    "text_features": [
+      "clean_title",
+      "author_career_topics_summary",
+      "citing_venues_top5"
+    ],
+    "n_block_a_cols": 0
+  },
+  "npz_file": "catboost_v5_ordinal_deepv3.npz"
+}

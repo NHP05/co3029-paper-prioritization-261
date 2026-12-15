@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import subprocess
+from tests.raw_snapshot import assert_raw_snapshot
 
 import numpy as np
 import pandas as pd
@@ -116,13 +116,6 @@ def test_enrichment_parity_gate_and_zero_self_ref_leaks() -> None:
 
 
 def test_raw_data_immutability() -> None:
-    """data/raw/ must have zero uncommitted modifications."""
+    """Detect changed or missing inputs even outside a Git checkout."""
     cfg = load_config("configs/session3.yaml")
-    res = subprocess.run(
-        ["git", "status", "--short", "--", "data/raw/"],
-        cwd=str(cfg.project_root),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert res.stdout.strip() == ""
+    assert_raw_snapshot(cfg.project_root)

@@ -649,7 +649,6 @@ optimization_s11:
     kept_max_pct: 58.5
     max_lpnmr_pct: 97.5
     max_mean_prio: 2.80
-    cav_dnn_max_rank: 65
   hedge_policy:
     channel_mode: "prob_derived"
     decoupled: false
@@ -660,7 +659,6 @@ optimization_s11:
     delta_below_primary_max_pp: 2.2
     max_lpnmr_pct: 97.5
     max_mean_prio: 2.80
-  cav_dnn_monitor_ids: [1747, 1925, 1627, 1837, 1710, 1648, 751]
 
 blending:
   reg_lambda: 0.012

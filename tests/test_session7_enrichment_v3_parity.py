@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import subprocess
+from tests.raw_snapshot import assert_raw_snapshot
 
 import numpy as np
 import pandas as pd
@@ -70,7 +70,7 @@ def test_session7_v3_audit_parity_gate_all_sources() -> None:
 
 
 def test_data_raw_unmodified() -> None:
-    """Confirm data/raw/* files exist, decode cleanly, and have zero git modifications."""
+    """Confirm raw files decode cleanly and match the UTF-8 input release."""
     cfg = load_config("configs/session7.yaml")
     raw_dir = cfg.project_root / "data" / "raw"
     expected_files = {"train.csv", "Test.csv", "Submission.csv"}
@@ -84,13 +84,4 @@ def test_data_raw_unmodified() -> None:
     assert len(train_raw) == 2494
     assert len(test_raw) == 596
 
-    if (cfg.project_root / ".git").exists():
-        proc = subprocess.run(
-            ["git", "status", "--porcelain", "--", "data/raw"],
-            cwd=cfg.project_root,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0
-        assert proc.stdout.strip() == "", f"Unexpected modifications under data/raw: {proc.stdout}"
+    assert_raw_snapshot(cfg.project_root)

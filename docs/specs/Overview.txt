@@ -11,7 +11,7 @@ You will receive 2,494 training papers with existing ratings from 1 to 5, where 
 
 Submit a CSV containing the columns id,priority, with exactly one row for each test paper. Higher priority values mean earlier reading. You may use any finite numeric scale; evaluation uses the resulting order without converting your scores into predicted 1–5 labels.
 
-The competition score combines 60% normalized relevance and 40% normalized coverage, with coverage measured through title similarity across all reading-list lengths. The Public and Private leaderboards each evaluate 298 hidden test papers independently. Final competition ranking uses the Private leaderboard.
+The competition score combines relevance and coverage, with coverage measured through title similarity across all reading-list lengths. The Public and Private leaderboards each evaluate 298 hidden test papers independently. Final competition ranking uses the Private leaderboard.
 
 Your solution must use at least one substantive approach taught in class: classification, regression, clustering, or itemset-based recommendation. Additional techniques are welcome when justified.
 
@@ -21,10 +21,10 @@ For more details, please read the evaluation section and Rules page.
 
 Start
 
-9 days ago
+2 months ago
 Close
 
-2 months to go
+11 hours to go
 Description
 Data
 Training data: 2,494 papers with metadata and an existing Label from 1 to 5. Higher labels indicate higher reading priority.

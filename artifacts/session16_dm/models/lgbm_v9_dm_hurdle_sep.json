@@ -1,0 +1,64 @@
+{
+  "name": "lgbm_v9_dm_hurdle_sep",
+  "family": "gbdt_lgbm_hurdle_v9",
+  "formulation": "hurdle_3seed_dm_v9",
+  "metrics_l1": {
+    "mean_298": 0.6184410831177501,
+    "std_298": 0.019759989917978515,
+    "p10_298": 0.5930372115153777,
+    "mean_Q": 0.5162118212260685,
+    "mean_R": 0.7724939304610181,
+    "mean_kept_pct": 58.318288590604034,
+    "p90_pub_priv_gap": 0.0484290712475593,
+    "binary_auc": 0.8134388064852653,
+    "spearman_rho": 0.626441249002545,
+    "logloss_raw": 1.1898551970115128,
+    "logloss_cal": 1.1881576442574202,
+    "temperature": 0.9184216100512956,
+    "subvenue_aucs": {
+      "overall": 0.81346,
+      "lics_main": 0.73134,
+      "cav_main": 0.79208,
+      "kr_main": 0.81936,
+      "lpnmr_main": 0.86316
+    }
+  },
+  "metrics_l2": {
+    "mean_298": 0.6084772469637133,
+    "std_298": 0.01996888515322991,
+    "p10_298": 0.5819591153639344,
+    "mean_Q": 0.5072238757104025,
+    "mean_R": 0.7616112336418566,
+    "mean_kept_pct": 59.10151006711409,
+    "p90_pub_priv_gap": 0.051476542223614134,
+    "binary_auc": 0.8004416067268548,
+    "spearman_rho": 0.6080698407126488,
+    "logloss_raw": 1.210107538980815,
+    "logloss_cal": 1.2100956389981519,
+    "temperature": 1.006999972752753,
+    "l2_true_mean_298": 0.5888322662865275,
+    "l2_true_binary_auc": 0.7640606902033378,
+    "l2_true_logloss_cal": 1.2534316311124887
+  },
+  "wall_seconds": 122.74,
+  "peak_rss_mb": 0.0,
+  "params": {
+    "w_lt713": 0.5,
+    "seeds": [
+      42,
+      1042,
+      2042
+    ],
+    "learning_rate": 0.025,
+    "num_leaves": 23,
+    "min_child_samples": 26,
+    "subsample": 0.75,
+    "colsample_bytree": 0.36,
+    "reg_alpha": 1.5,
+    "reg_lambda": 12.0,
+    "extra_trees": true,
+    "n_estimators": 1400,
+    "early_stopping_rounds": 80
+  },
+  "npz_file": "lgbm_v9_dm_hurdle_sep.npz"
+}

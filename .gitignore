@@ -15,22 +15,80 @@ pip-delete-this-directory.txt
 .coverage
 htmlcov/
 
-# Logs & Temp
+# Logs, Temp & Local Reference Drafts
+catboost_info/
+/*.log
 logs/*.log
 *.tmp
 *.bak
 scratch/
+Report.pdf
 
-# Large models / local cache & artifacts
-artifacts/
+# Large intermediate artifacts — allowlist ONLY minimal offline replay bundles
+# required for Final #1 (S23 0.66842), Final #2 (S16H 0.66810), and Final Record (S27 LD5)
+/artifacts/*
+!/artifacts/session23_ld1/
+/artifacts/session23_ld1/*
+!/artifacts/session23_ld1/ensemble_summary_s23.json
+!/artifacts/session23_ld1/oof_and_test_predictions_s23.npz
+!/artifacts/session23_ld1/wp1_error_discovery.json
+!/artifacts/session23_ld1/membership_s23.json
+!/artifacts/session23_ld1/splits_10fold_v23.npz
+!/artifacts/session27_ld5/
+/artifacts/session27_ld5/*
+!/artifacts/session27_ld5/ensemble_summary_s27.json
+!/artifacts/session27_ld5/oof_and_test_predictions_s27.npz
+!/artifacts/session27_ld5/grid_s27.csv
+!/artifacts/session16_dm/
+/artifacts/session16_dm/*
+!/artifacts/session16_dm/ensemble_summary.json
+!/artifacts/session16_dm/models/
+/artifacts/session16_dm/models/*
+!/artifacts/session16_dm/models/lgbm_v9_dm_hurdle_sep.*
+!/artifacts/session16_dm/models/lgbm_v9_dm_ordinal.*
+!/artifacts/session16_dm/models/resnet_tabular_v9_hdg_loss.*
+!/artifacts/session16_dm/models/lgbm_v9_residual_nonllm_only.*
+!/artifacts/session15_dm/
+/artifacts/session15_dm/*
+!/artifacts/session15_dm/models/
+/artifacts/session15_dm/models/*
+!/artifacts/session15_dm/models/lgbm_v8_dm_hurdle_sep.*
+!/artifacts/session15_dm/models/lgbm_v8_residual_nonllm_only.*
+!/artifacts/session11/
+/artifacts/session11/*
+!/artifacts/session11/models/
+/artifacts/session11/models/*
+!/artifacts/session11/models/ft_ce_pair_persona_bgem3_v6_3seed.*
+!/artifacts/session10/
+/artifacts/session10/*
+!/artifacts/session10/models/
+/artifacts/session10/models/*
+!/artifacts/session10/models/catboost_v5_ordinal_deepv3.*
+!/artifacts/session10/models/ft_cross_encoder_persona_bge_v5.*
+!/artifacts/session10/models/ft_bge_large_v5_compact_swa.*
+!/artifacts/session7/
+/artifacts/session7/*
+!/artifacts/session7/models/
+/artifacts/session7/models/*
+!/artifacts/session7/models/ft_bge_large_v3.*
+!/artifacts/session4/
+/artifacts/session4/*
+!/artifacts/session4/models/
+/artifacts/session4/models/*
+!/artifacts/session4/models/dense_v2_ord_compact.*
+
+# Transient API/enrichment raw checkpoints (permanent .parquet tables remain tracked)
 data/external/*.cache
 data/external/enrichment_checkpoint.jsonl
 data/external/v3_cache/
+data/external/v4_cache/
+data/external/v5_cache/
+data/external/v22_cache/
 *.safetensors
 *.pt
 *.pth
 
-# Local secrets & external LLM weights
+# Local secrets & external weights
 .env
 .env.*
 llmmodels/

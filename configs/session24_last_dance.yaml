@@ -1,0 +1,17 @@
+session24_last_dance: true
+single_best_submission_only: true
+seed: 42
+stage2_cap: 0.20
+legacy_stage2_gbdt: false
+fold0_guard: 0.780
+full_guard: 0.785
+selection:
+  gamma: [0.0, 0.35, 0.628, 0.80]
+  penalty: [0.0, 0.10, 0.20]
+  alpha: [0.0, 0.15, 0.25]
+  count_range: [325, 332]
+  trials: 1000
+paths:
+  train_path: data/raw/train.csv
+  test_path: data/raw/Test.csv
+  sample_sub_path: data/raw/Submission.csv

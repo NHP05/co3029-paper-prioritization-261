@@ -50,8 +50,12 @@ def _configure_logging(verbose: bool = True) -> logging.Logger:
     return logging.getLogger("main")
 
 
-def _resolve_profile(profile_arg: str, force_cpu_flag: bool = False) -> RuntimeProfile:
-    if force_cpu_flag or profile_arg == "laptop":
+def _resolve_profile(
+    profile_arg: str,
+    force_cpu_flag: bool = False,
+    device_arg: str = "auto",
+) -> RuntimeProfile:
+    if force_cpu_flag or profile_arg in ("laptop", "cpu") or device_arg == "cpu":
         return detect_hardware_profile(force_cpu=True)
     return detect_hardware_profile(force_cpu=False)
 
@@ -83,67 +87,141 @@ def _resolve_config(
     return cfg, cfg_file, raw_yaml
 
 
-def _is_session13_m5_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+def _is_session21_dm_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
     if cfg_file is not None:
         p = Path(cfg_file)
-        if "session13" in p.name.lower():
+        if "session21" in p.name.lower():
             return True
         if raw_yaml is None and p.exists():
             loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
             raw_yaml = loaded if isinstance(loaded, dict) else {}
     ry = raw_yaml or {}
-    return bool("artifacts_s13_dir" in ry or "optimization_s13_m5" in ry or "llm_vocab_m5" in ry)
+    return bool("artifacts_s21_dir" in ry or "optimization_s21_dm" in ry or "tabicl_s21_models" in ry)
 
 
-def _is_session12_5_m5_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
-    if _is_session13_m5_mode(cfg_file, raw_yaml):
+def _is_session20_fast_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if _is_session21_dm_mode(cfg_file, raw_yaml):
         return False
     if cfg_file is not None:
         p = Path(cfg_file)
-        if "session12_5" in p.name.lower():
+        if "session20" in p.name.lower():
             return True
         if raw_yaml is None and p.exists():
             loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
             raw_yaml = loaded if isinstance(loaded, dict) else {}
     ry = raw_yaml or {}
-    return bool("artifacts_s12_5_dir" in ry or "optimization_s12_5_m5" in ry)
+    return bool("artifacts_s20_dir" in ry or "optimization_s20" in ry or "models_s20" in ry)
 
 
-def _is_session12_m5_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
-    if _is_session13_m5_mode(cfg_file, raw_yaml) or _is_session12_5_m5_mode(cfg_file, raw_yaml):
+def _is_session19_dm_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if _is_session21_dm_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session21_dm.yaml"
+        return _run_session21_dm_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+        )
+
+    if _is_session20_fast_mode(cfg_file, raw_yaml):
         return False
     if cfg_file is not None:
         p = Path(cfg_file)
-        if p.name in {
-            "session1.yaml",
-            "session2.yaml",
-            "session3.yaml",
-            "session4.yaml",
-            "session5.yaml",
-            "session6.yaml",
-            "session7.yaml",
-            "session8.yaml",
-            "session9.yaml",
-            "session10.yaml",
-            "session11.yaml",
-        }:
-            return False
-        if "session12" in p.name.lower() or "m5" in p.name.lower():
+        if "session19" in p.name.lower():
             return True
         if raw_yaml is None and p.exists():
             loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
             raw_yaml = loaded if isinstance(loaded, dict) else {}
     ry = raw_yaml or {}
-    return bool(
-        "artifacts_s12_dir" in ry
-        or "optimization_s12_m5" in ry
-        or "llm_qlora_m5" in ry
-    )
+    return bool("artifacts_s19_dir" in ry or "optimization_s19_dm" in ry or "dm_v12_models" in ry)
+
+
+def _is_session18_dm_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if _is_session21_dm_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session21_dm.yaml"
+        return _run_session21_dm_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+        )
+
+    if _is_session20_fast_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session20_fast.yaml"
+        return _run_session20_fast_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+        )
+
+    if _is_session19_dm_mode(cfg_file, raw_yaml):
+        return False
+    if cfg_file is not None:
+        p = Path(cfg_file)
+        if "session18" in p.name.lower():
+            return True
+        if raw_yaml is None and p.exists():
+            loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            raw_yaml = loaded if isinstance(loaded, dict) else {}
+    ry = raw_yaml or {}
+    return bool("artifacts_s18_dir" in ry or "optimization_s18_dm" in ry or "dm_v11_features" in ry)
+
+
+def _is_session17_dm_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if _is_session19_dm_mode(cfg_file, raw_yaml) or _is_session18_dm_mode(cfg_file, raw_yaml):
+        return False
+    if cfg_file is not None:
+        p = Path(cfg_file)
+        if "session17" in p.name.lower():
+            return True
+        if raw_yaml is None and p.exists():
+            loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            raw_yaml = loaded if isinstance(loaded, dict) else {}
+    ry = raw_yaml or {}
+    return bool("artifacts_s17_dir" in ry or "optimization_s17_dm" in ry or "dm_v10_features" in ry)
+
+
+def _is_session16_dm_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if _is_session19_dm_mode(cfg_file, raw_yaml) or _is_session18_dm_mode(cfg_file, raw_yaml) or _is_session17_dm_mode(cfg_file, raw_yaml):
+        return False
+    if cfg_file is not None:
+        p = Path(cfg_file)
+        if "session16" in p.name.lower():
+            return True
+        if raw_yaml is None and p.exists():
+            loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            raw_yaml = loaded if isinstance(loaded, dict) else {}
+    ry = raw_yaml or {}
+    return bool("artifacts_s16_dir" in ry or "optimization_s16_dm" in ry or "dm_v9_features" in ry)
+
+
+def _is_session15_dm_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
+    if (
+        _is_session19_dm_mode(cfg_file, raw_yaml)
+        or _is_session18_dm_mode(cfg_file, raw_yaml)
+        or _is_session17_dm_mode(cfg_file, raw_yaml)
+        or _is_session16_dm_mode(cfg_file, raw_yaml)
+    ):
+        return False
+    if cfg_file is not None:
+        p = Path(cfg_file)
+        if "session15" in p.name.lower():
+            return True
+        if raw_yaml is None and p.exists():
+            loaded = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            raw_yaml = loaded if isinstance(loaded, dict) else {}
+    ry = raw_yaml or {}
+    return bool("artifacts_s15_dir" in ry or "optimization_s15_dm" in ry or "dm_v8_features" in ry)
 
 
 def _is_session11_mode(cfg_file: Path | str | None, raw_yaml: dict[str, Any] | None = None) -> bool:
-    if _is_session12_5_m5_mode(cfg_file, raw_yaml) or _is_session12_m5_mode(cfg_file, raw_yaml):
-        return False
     if cfg_file is not None:
         p = Path(cfg_file)
         if p.name in {
@@ -1402,7 +1480,7 @@ def _run_session11_mode(
     return 0
 
 
-def _run_session12_m5_report_generation(
+def _run_session15_dm_report_generation(
     cfg: ProjectConfig,
     profile: RuntimeProfile,
     logger: logging.Logger,
@@ -1410,23 +1488,23 @@ def _run_session12_m5_report_generation(
     skip_docs: bool = False,
     compile_pdf: bool = True,
 ) -> dict[str, Any]:
-    from scripts.generate_session12_m5_audit_xlsx import generate_session12_m5_audit_workbook
-    from scripts.generate_session12_m5_figures import generate_all_session12_m5_figures
-    from src.optimization.caruana_ensemble import load_session12_m5_settings
+    from scripts.generate_session15_dm_audit_xlsx import generate_session15_dm_audit_workbook
+    from scripts.generate_session15_dm_figures import generate_all_session15_dm_figures
+    from src.optimization.caruana_ensemble import load_session15_dm_settings
 
-    s12_settings = load_session12_m5_settings(cfg, config_path=config_path)
-    s12_dir = Path(s12_settings["artifacts_s12_dir"])
-    ens_path = s12_dir / "ensemble_summary.json"
-    summary_payload: dict[str, Any] = {"session": "session12_m5_llm_qlora"}
+    s15_settings = load_session15_dm_settings(cfg, config_path=config_path)
+    s15_dir = Path(s15_settings["artifacts_s15_dir"])
+    ens_path = s15_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session15_dm_core_breakthrough"}
     if ens_path.exists():
         summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
 
-    with resource_monitor("generate_session12_m5_figures", logger=logger):
-        fig_paths = generate_all_session12_m5_figures(cfg=cfg, config_path=config_path)
-        logger.info("Generated %d Method-5 / Session 12 figures.", len(fig_paths))
+    with resource_monitor("generate_session15_dm_figures", logger=logger):
+        fig_paths = generate_all_session15_dm_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 15 DM figures.", len(fig_paths))
 
-    with resource_monitor("generate_session12_m5_audit_xlsx", logger=logger):
-        xlsx_path, xlsx_info = generate_session12_m5_audit_workbook(
+    with resource_monitor("generate_session15_dm_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session15_dm_audit_workbook(
             cfg=cfg, config_path=config_path, recalculate=True
         )
         logger.info(
@@ -1460,62 +1538,95 @@ def _run_session12_m5_report_generation(
     return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
 
 
-def _run_session12_m5_mode(
+def _run_session21_dm_report_generation(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    skip_docs: bool = False,
+    compile_pdf: bool = True,
+) -> dict[str, Any]:
+    from scripts.generate_session21_audit_xlsx import generate_session21_audit_workbook
+    from scripts.generate_session21_figures import generate_all_session21_figures
+    from src.models.s21_tabicl_fusion_models import load_session21_dm_settings
+
+    s21_settings = load_session21_dm_settings(cfg, config_path=config_path)
+    s21_dir = Path(s21_settings["artifacts_s21_dir"])
+    ens_path = s21_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session21_dm"}
+    if ens_path.exists():
+        summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    with resource_monitor("generate_session21_figures", logger=logger):
+        fig_paths = generate_all_session21_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 21 figures.", len(fig_paths))
+
+    with resource_monitor("generate_session21_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session21_audit_workbook(
+            cfg=cfg, config_path=config_path, recalculate=True
+        )
+        logger.info(
+            "Generated %s (formulas=%s, errors=%s, none=%s)",
+            xlsx_path,
+            xlsx_info.get("formula_count"),
+            xlsx_info.get("error_count"),
+            xlsx_info.get("none_cached_count"),
+        )
+
+    pdf_info: dict[str, Any] = {}
+    if compile_pdf:
+        report_md = cfg.project_root / "reports" / "REPORT.md"
+        if report_md.exists():
+            with resource_monitor("build_report_pdf", logger=logger):
+                pdf_info = build_report_pdf(
+                    md_path=report_md, pdf_path=cfg.project_root / "reports" / "REPORT.pdf"
+                )
+                logger.info(
+                    "Built REPORT.pdf (%s pages, %s chars)",
+                    pdf_info.get("num_pages"),
+                    pdf_info.get("total_chars"),
+                )
+        else:
+            logger.warning("Skipping REPORT.pdf build because %s does not exist.", report_md)
+
+    if not skip_docs:
+        sync_profile = profile if isinstance(profile, RuntimeProfile) else detect_hardware_profile()
+        sync_all_docs(cfg=cfg, summary=summary_payload, profile=sync_profile)
+
+    return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
+
+
+def _run_session21_dm_mode(
     cfg: ProjectConfig,
     profile: RuntimeProfile,
     mode: str,
     logger: logging.Logger,
     skip_docs: bool,
     config_path: str | Path,
-    force_rebuild: bool = False,
 ) -> int:
-    from src.optimization.caruana_ensemble import (
-        load_session12_m5_settings,
-        run_session12_m5_caruana_pipeline,
-    )
-
-    s12_settings = load_session12_m5_settings(cfg, config_path=config_path)
-    s12_dir = Path(s12_settings["artifacts_s12_dir"])
+    from src.models.s21_tabicl_fusion_models import run_session21_wp1_tabicl_models
+    from src.optimization.s21_pure_dm_tabicl_ensemble import run_session21_pure_dm_tabicl_pipeline
 
     if mode == "evaluate":
-        with resource_monitor("session12_m5_caruana_evaluate_only", logger=logger):
-            summary = run_session12_m5_caruana_pipeline(
-                cfg=cfg, profile=profile, config_path=config_path, eval_only=True
+        with resource_monitor("session21_dm_evaluate_only", logger=logger):
+            summary = run_session21_pure_dm_tabicl_pipeline(
+                cfg=cfg,
+                config_path=config_path,
+                finalize_submissions=False,
             )
+        p = summary["primary_submission"]
+        h = summary["hedge_submission"]
         print(
-            f"Method-5 / Session 12 Evaluate complete | "
-            f"calibration_source={summary['calibration_source']} | "
-            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
-            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
-            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
-            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
-            f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
-            f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
-            f"alpha*={summary['selected_alpha']:.2f} | "
-            f"gate_passed={summary['gate_passed']}"
+            f"Session 21 Pure Non-LLM + TabICL v2 Evaluate complete (0 LLMs, 0 fine-tuning) | "
+            f"primary={p['pool']}/{p['strategy']} (L1={p['l1_final']['mean_298']:.5f}, AUC={p['l1_final']['binary_auc']:.5f}, "
+            f"CalLL={p['l1_final']['cal_ll']:.5f}, L2_true={p['l2_true_final']['mean_298']:.5f}, kept={p['forensics']['kept_pct']:.2f}%) | "
+            f"hedge={h['pool']}/{h['strategy']} (L1={h['l1_final']['mean_298']:.5f}, AUC={h['l1_final']['binary_auc']:.5f}, "
+            f"CalLL={h['l1_final']['cal_ll']:.5f}, L2_true={h['l2_true_final']['mean_298']:.5f}, kept={h['forensics']['kept_pct']:.2f}%)"
         )
         return 0
 
     if mode == "report":
-        eval_only_flag = (s12_dir / "optimization_log.json").exists()
-        with resource_monitor("session12_m5_caruana_pipeline", logger=logger):
-            summary = run_session12_m5_caruana_pipeline(
-                cfg=cfg,
-                profile=profile,
-                config_path=config_path,
-                eval_only=eval_only_flag,
-            )
-        print(
-            f"Method-5 / Session 12 Report pipeline complete | "
-            f"calibration_source={summary['calibration_source']} | "
-            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
-            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
-            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
-            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
-            f"alpha*={summary['selected_alpha']:.2f} | "
-            f"gate_passed={summary['gate_passed']}"
-        )
-        _run_session12_m5_report_generation(
+        _run_session21_dm_report_generation(
             cfg=cfg,
             profile=profile,
             logger=logger,
@@ -1525,38 +1636,22 @@ def _run_session12_m5_mode(
         )
         return 0
 
-    # --mode train / full
-    _ensure_session1_cache(cfg, profile, logger, force_rebuild=force_rebuild)
-    if profile.use_gpu:
-        from src.models.llm_qlora_ranker import train_or_load_session12_all_llms
-
-        with resource_monitor("session12_m5_wp2_llm_qlora", logger=logger):
-            train_or_load_session12_all_llms(
-                cfg=cfg,
-                profile=profile,
-                config_path=config_path,
-                force_retrain=bool(force_rebuild),
-            )
-    else:
-        logger.info("CPU/Laptop profile: using cached M5 LLM .npz/.json artifacts without loading LLM weights.")
-
-    with resource_monitor("session12_m5_wp3_caruana_train", logger=logger):
-        summary = run_session12_m5_caruana_pipeline(
-            cfg=cfg, profile=profile, config_path=config_path, eval_only=False
+    with resource_monitor("session21_dm_wp1_tabicl", logger=logger):
+        run_session21_wp1_tabicl_models(cfg=cfg, config_path=config_path)
+    with resource_monitor("session21_dm_wp2_fusion", logger=logger):
+        summary = run_session21_pure_dm_tabicl_pipeline(
+            cfg=cfg,
+            config_path=config_path,
+            finalize_submissions=(mode == "full"),
         )
+    p = summary["primary_submission"]
+    h = summary["hedge_submission"]
     print(
-        f"Method-5 / Session 12 {mode.capitalize()} complete | "
-        f"calibration_source={summary['calibration_source']} | "
-        f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
-        f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
-        f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
-        f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
-        f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
-        f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
-        f"alpha*={summary['selected_alpha']:.2f} | "
-        f"gate_passed={summary['gate_passed']}"
+        f"Session 21 Pure Non-LLM + TabICL v2 {mode.capitalize()} complete (0 LLMs, 0 fine-tuning) | "
+        f"primary_L1={p['l1_final']['mean_298']:.5f} (AUC={p['l1_final']['binary_auc']:.5f}, kept={p['forensics']['kept_pct']:.2f}%) | "
+        f"hedge_L1={h['l1_final']['mean_298']:.5f} (AUC={h['l1_final']['binary_auc']:.5f}, kept={h['forensics']['kept_pct']:.2f}%)"
     )
-    _run_session12_m5_report_generation(
+    _run_session21_dm_report_generation(
         cfg=cfg,
         profile=profile,
         logger=logger,
@@ -1567,7 +1662,192 @@ def _run_session12_m5_mode(
     return 0
 
 
-def _run_session12_5_m5_mode(
+def _run_session20_fast_report_generation(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    skip_docs: bool = False,
+    compile_pdf: bool = True,
+) -> dict[str, Any]:
+    from scripts.generate_session20_audit_xlsx import generate_session20_audit_workbook
+    from scripts.generate_session20_figures import generate_all_session20_figures
+    from src.features.s20_clean10f_pipeline import load_session20_settings
+
+    s20_settings = load_session20_settings(cfg, config_path=config_path)
+    s20_dir = Path(s20_settings["artifacts_s20_dir"])
+    ens_path = s20_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session20_fast"}
+    if ens_path.exists():
+        summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    with resource_monitor("generate_session20_figures", logger=logger):
+        fig_paths = generate_all_session20_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 20 figures.", len(fig_paths))
+
+    with resource_monitor("generate_session20_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session20_audit_workbook(
+            cfg=cfg, config_path=config_path, recalculate=True
+        )
+        logger.info(
+            "Generated %s (formulas=%s, errors=%s, none=%s)",
+            xlsx_path,
+            xlsx_info.get("formula_count"),
+            xlsx_info.get("error_count"),
+            xlsx_info.get("none_cached_count"),
+        )
+
+    pdf_info: dict[str, Any] = {}
+    if compile_pdf:
+        report_md = cfg.project_root / "reports" / "REPORT.md"
+        if report_md.exists():
+            with resource_monitor("build_report_pdf", logger=logger):
+                pdf_info = build_report_pdf(
+                    md_path=report_md, pdf_path=cfg.project_root / "reports" / "REPORT.pdf"
+                )
+                logger.info(
+                    "Built REPORT.pdf (%s pages, %s chars)",
+                    pdf_info.get("num_pages"),
+                    pdf_info.get("total_chars"),
+                )
+        else:
+            logger.warning("Skipping REPORT.pdf build because %s does not exist.", report_md)
+
+    if not skip_docs:
+        sync_profile = profile if isinstance(profile, RuntimeProfile) else detect_hardware_profile()
+        sync_all_docs(cfg=cfg, summary=summary_payload, profile=sync_profile)
+
+    return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
+
+
+def _run_session20_fast_mode(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    mode: str,
+    logger: logging.Logger,
+    skip_docs: bool,
+    config_path: str | Path,
+) -> int:
+    from src.features.s20_clean10f_pipeline import run_wp1_clean10f_pipeline
+    raise RuntimeError('Session 20 zero-ft models were superseded by Session 23 (configs/session23_ld1.yaml).')
+    from src.optimization.s20_clean10f_ensemble import run_session20_clean10f_ensemble
+
+    if mode == "evaluate":
+        with resource_monitor("session20_fast_evaluate_only", logger=logger):
+            summary = run_session20_clean10f_ensemble(
+                cfg=cfg,
+                config_path=config_path,
+                finalize_submissions=False,
+            )
+        p = summary["primary_submission"]
+        h = summary["hedge_submission"]
+        print(
+            f"Session 20 Fast Zero-FT Evaluate complete (0 LLMs, 0 fine-tuning) | "
+            f"primary={p['branch']} (10F_298={p['l1_10f']['mean_298']:.5f}, AUC={p['l1_10f']['binary_auc']:.5f}, "
+            f"CalLL={p['l1_10f']['cal_ll']:.5f}, L2_true={p['l2_true']['mean_298']:.5f}, kept={p['forensics']['kept_pct']:.2f}%) | "
+            f"hedge={h['branch']} (10F_298={h['l1_10f']['mean_298']:.5f}, AUC={h['l1_10f']['binary_auc']:.5f}, "
+            f"CalLL={h['l1_10f']['cal_ll']:.5f}, L2_true={h['l2_true']['mean_298']:.5f}, kept={h['forensics']['kept_pct']:.2f}%)"
+        )
+        return 0
+
+    if mode == "report":
+        _run_session20_fast_report_generation(
+            cfg=cfg,
+            profile=profile,
+            logger=logger,
+            config_path=config_path,
+            skip_docs=skip_docs,
+            compile_pdf=True,
+        )
+        return 0
+
+    with resource_monitor("session20_fast_wp1_clean10f", logger=logger):
+        run_wp1_clean10f_pipeline(cfg=cfg, config_path=config_path)
+    with resource_monitor("session20_fast_wp2_6models", logger=logger):
+        run_wp2_all_6_models(cfg=cfg, config_path=config_path)
+    with resource_monitor("session20_fast_wp3_ensemble", logger=logger):
+        summary = run_session20_clean10f_ensemble(
+            cfg=cfg,
+            config_path=config_path,
+            finalize_submissions=(mode == "full"),
+        )
+    p = summary["primary_submission"]
+    h = summary["hedge_submission"]
+    print(
+        f"Session 20 Fast Zero-FT {mode.capitalize()} complete (0 LLMs, 0 fine-tuning) | "
+        f"primary_10F_298={p['l1_10f']['mean_298']:.5f} (AUC={p['l1_10f']['binary_auc']:.5f}, kept={p['forensics']['kept_pct']:.2f}%) | "
+        f"hedge_10F_298={h['l1_10f']['mean_298']:.5f} (AUC={h['l1_10f']['binary_auc']:.5f}, kept={h['forensics']['kept_pct']:.2f}%)"
+    )
+    _run_session20_fast_report_generation(
+        cfg=cfg,
+        profile=profile,
+        logger=logger,
+        config_path=config_path,
+        skip_docs=skip_docs,
+        compile_pdf=(mode == "full"),
+    )
+    return 0
+
+
+def _run_session19_dm_report_generation(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    skip_docs: bool = False,
+    compile_pdf: bool = True,
+) -> dict[str, Any]:
+    from scripts.generate_session19_dm_audit_xlsx import generate_session19_dm_audit_workbook
+    from scripts.generate_session19_dm_figures import generate_all_session19_dm_figures
+    from src.optimization.caruana_ensemble import load_session19_dm_settings
+
+    s19_settings = load_session19_dm_settings(cfg, config_path=config_path)
+    s19_dir = Path(s19_settings["artifacts_s19_dir"])
+    ens_path = s19_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session19_pure_dm_v12_zero_llm"}
+    if ens_path.exists():
+        summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    with resource_monitor("generate_session19_dm_figures", logger=logger):
+        fig_paths = generate_all_session19_dm_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 19 Pure DM v12 figures.", len(fig_paths))
+
+    with resource_monitor("generate_session19_dm_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session19_dm_audit_workbook(
+            cfg=cfg, config_path=config_path, recalculate=True
+        )
+        logger.info(
+            "Generated %s (formulas=%s, errors=%s, none=%s)",
+            xlsx_path,
+            xlsx_info.get("formula_count"),
+            xlsx_info.get("error_count"),
+            xlsx_info.get("none_cached_count"),
+        )
+
+    pdf_info: dict[str, Any] = {}
+    if compile_pdf:
+        report_md = cfg.project_root / "reports" / "REPORT.md"
+        if report_md.exists():
+            with resource_monitor("build_report_pdf", logger=logger):
+                pdf_info = build_report_pdf(
+                    md_path=report_md, pdf_path=cfg.project_root / "reports" / "REPORT.pdf"
+                )
+                logger.info(
+                    "Built REPORT.pdf (%s pages, %s chars)",
+                    pdf_info.get("num_pages"),
+                    pdf_info.get("total_chars"),
+                )
+        else:
+            logger.warning("Skipping REPORT.pdf build because %s does not exist.", report_md)
+
+    if not skip_docs:
+        sync_profile = profile if isinstance(profile, RuntimeProfile) else detect_hardware_profile()
+        sync_all_docs(cfg=cfg, summary=summary_payload, profile=sync_profile)
+
+    return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
+
+
+def _run_session19_dm_mode(
     cfg: ProjectConfig,
     profile: RuntimeProfile,
     mode: str,
@@ -1576,97 +1856,104 @@ def _run_session12_5_m5_mode(
     config_path: str | Path,
 ) -> int:
     from src.optimization.caruana_ensemble import (
-        load_session12_5_m5_settings,
-        run_session12_5_m5_caruana_pipeline,
+        load_session19_dm_settings,
+        run_session19_dm_caruana_pipeline,
     )
 
-    s12_5 = load_session12_5_m5_settings(cfg, config_path=config_path)
-    s12_5_dir = Path(s12_5["artifacts_s12_5_dir"])
+    s19_settings = load_session19_dm_settings(cfg, config_path=config_path)
+    s19_dir = Path(s19_settings["artifacts_s19_dir"])
+
+    prev_finalized = False
+    ens_summary_p = s19_dir / "ensemble_summary.json"
+    if ens_summary_p.exists():
+        try:
+            prev_finalized = bool(json.loads(ens_summary_p.read_text(encoding="utf-8")).get("finalized_submissions", False))
+        except Exception:
+            prev_finalized = False
 
     if mode == "evaluate":
-        with resource_monitor("session12_5_m5_caruana_evaluate_only", logger=logger):
-            summary = run_session12_5_m5_caruana_pipeline(
+        with resource_monitor("session19_dm_caruana_evaluate_only", logger=logger):
+            summary = run_session19_dm_caruana_pipeline(
                 cfg=cfg,
                 profile=profile,
                 config_path=config_path,
                 eval_only=True,
+                allow_below_benchmark=prev_finalized,
             )
+        l2t = summary.get("layer2_true_author_ensemble", {}) or {}
         print(
-            f"Method-5 / Session 12.5 Evaluate complete | "
-            f"calibration_source={summary['calibration_source']} | "
-            f"calibration_mode={summary.get('calibration_mode')} | "
+            f"Session 19 Pure DM v12 Evaluate complete (0 LLMs) | "
+            f"gamma*={summary.get('primary_selection_gamma', 0.0):.2f} | "
             f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
             f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
-            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+            f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
             f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
-            f"q_gap_100={summary.get('exp_actual_q_gap_at_100pct', 0.0):.5f} | "
             f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
             f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+            f"hedge_branch={summary.get('hedge_branch_selected', '')} | "
             f"alpha*={summary['selected_alpha']:.2f} | "
             f"gate_passed={summary['gate_passed']}"
         )
         return 0
 
     if mode == "report":
-        eval_only_flag = (s12_5_dir / "optimization_log.json").exists()
-        with resource_monitor("session12_5_m5_caruana_pipeline", logger=logger):
-            summary = run_session12_5_m5_caruana_pipeline(
+        eval_only_flag = (s19_dir / "optimization_log.json").exists()
+        with resource_monitor("session19_dm_caruana_pipeline", logger=logger):
+            summary = run_session19_dm_caruana_pipeline(
                 cfg=cfg,
                 profile=profile,
                 config_path=config_path,
                 eval_only=eval_only_flag,
+                allow_below_benchmark=prev_finalized,
             )
+        l2t = summary.get("layer2_true_author_ensemble", {}) or {}
         print(
-            f"Method-5 / Session 12.5 Report pipeline complete | "
-            f"calibration_mode={summary.get('calibration_mode')} | "
+            f"Session 19 Pure DM v12 Report pipeline complete (0 LLMs) | "
+            f"gamma*={summary.get('primary_selection_gamma', 0.0):.2f} | "
             f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
             f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
-            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+            f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
             f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
-            f"q_gap_100={summary.get('exp_actual_q_gap_at_100pct', 0.0):.5f} | "
             f"alpha*={summary['selected_alpha']:.2f} | "
             f"gate_passed={summary['gate_passed']}"
         )
-        s12_base_cfg = cfg.project_root / "configs" / "session12_m5.yaml"
-        _run_session12_m5_report_generation(
-            cfg=load_config(s12_base_cfg) if s12_base_cfg.exists() else cfg,
-            profile=profile,
-            logger=logger,
-            config_path=s12_base_cfg if s12_base_cfg.exists() else config_path,
-            skip_docs=skip_docs,
-            compile_pdf=True,
+        _run_session19_dm_report_generation(
+            cfg=cfg, profile=profile, logger=logger, config_path=config_path, skip_docs=skip_docs, compile_pdf=True
         )
         return 0
 
-    # --mode train / full (CPU-only from cached S12 LLM artifacts, 0 GPU retraining)
-    with resource_monitor("session12_5_m5_caruana_train", logger=logger):
-        summary = run_session12_5_m5_caruana_pipeline(
+    logger.info("Session 19 100%% Pure Non-LLM Data Mining v12 pipeline (0 Generative LLMs).")
+    with resource_monitor("session19_dm_caruana_train", logger=logger):
+        summary = run_session19_dm_caruana_pipeline(
             cfg=cfg, profile=profile, config_path=config_path, eval_only=False
         )
+    l2t = summary.get("layer2_true_author_ensemble", {}) or {}
     print(
-        f"Method-5 / Session 12.5 {mode.capitalize()} complete | "
-        f"calibration_mode={summary.get('calibration_mode')} | "
+        f"Session 19 Pure DM v12 {mode.capitalize()} complete (0 LLMs) | "
+        f"gamma*={summary.get('primary_selection_gamma', 0.0):.2f} | "
         f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
         f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
-        f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+        f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
         f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
-        f"q_gap_100={summary.get('exp_actual_q_gap_at_100pct', 0.0):.5f} | "
+        f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+        f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+        f"hedge_branch={summary.get('hedge_branch_selected', '')} | "
         f"alpha*={summary['selected_alpha']:.2f} | "
         f"gate_passed={summary['gate_passed']}"
     )
-    s12_base_cfg = cfg.project_root / "configs" / "session12_m5.yaml"
-    _run_session12_m5_report_generation(
-        cfg=load_config(s12_base_cfg) if s12_base_cfg.exists() else cfg,
-        profile=profile,
-        logger=logger,
-        config_path=s12_base_cfg if s12_base_cfg.exists() else config_path,
-        skip_docs=skip_docs,
-        compile_pdf=(mode == "full"),
+    _run_session19_dm_report_generation(
+        cfg=cfg, profile=profile, logger=logger, config_path=config_path, skip_docs=skip_docs, compile_pdf=(mode == "full")
     )
     return 0
 
 
-def _run_session13_m5_report_generation(
+def _run_session18_dm_report_generation(
     cfg: ProjectConfig,
     profile: RuntimeProfile,
     logger: logging.Logger,
@@ -1674,23 +1961,23 @@ def _run_session13_m5_report_generation(
     skip_docs: bool = False,
     compile_pdf: bool = True,
 ) -> dict[str, Any]:
-    from scripts.generate_session13_m5_audit_xlsx import generate_session13_m5_audit_workbook
-    from scripts.generate_session13_m5_figures import generate_all_session13_m5_figures
-    from src.optimization.caruana_ensemble import load_session13_m5_settings
+    from scripts.generate_session18_dm_audit_xlsx import generate_session18_dm_audit_workbook
+    from scripts.generate_session18_dm_figures import generate_all_session18_dm_figures
+    from src.optimization.caruana_ensemble import load_session18_dm_settings
 
-    s13_settings = load_session13_m5_settings(cfg, config_path=config_path)
-    s13_dir = Path(s13_settings["artifacts_s13_dir"])
-    ens_path = s13_dir / "ensemble_summary.json"
-    summary_payload: dict[str, Any] = {"session": "session13_m5_vocab_logit_llm"}
+    s18_settings = load_session18_dm_settings(cfg, config_path=config_path)
+    s18_dir = Path(s18_settings["artifacts_s18_dir"])
+    ens_path = s18_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session18_pure_dm_v11_zero_llm"}
     if ens_path.exists():
         summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
 
-    with resource_monitor("generate_session13_m5_figures", logger=logger):
-        fig_paths = generate_all_session13_m5_figures(cfg=cfg, config_path=config_path)
-        logger.info("Generated %d Method-5 / Session 13 figures.", len(fig_paths))
+    with resource_monitor("generate_session18_dm_figures", logger=logger):
+        fig_paths = generate_all_session18_dm_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 18 Pure DM v11 figures.", len(fig_paths))
 
-    with resource_monitor("generate_session13_m5_audit_xlsx", logger=logger):
-        xlsx_path, xlsx_info = generate_session13_m5_audit_workbook(
+    with resource_monitor("generate_session18_dm_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session18_dm_audit_workbook(
             cfg=cfg, config_path=config_path, recalculate=True
         )
         logger.info(
@@ -1724,34 +2011,48 @@ def _run_session13_m5_report_generation(
     return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
 
 
-def _run_session13_m5_mode(
+def _run_session18_dm_mode(
     cfg: ProjectConfig,
     profile: RuntimeProfile,
     mode: str,
     logger: logging.Logger,
     skip_docs: bool,
     config_path: str | Path,
-    force_rebuild: bool = False,
 ) -> int:
     from src.optimization.caruana_ensemble import (
-        load_session13_m5_settings,
-        run_session13_m5_caruana_pipeline,
+        load_session18_dm_settings,
+        run_session18_dm_caruana_pipeline,
     )
 
-    s13_settings = load_session13_m5_settings(cfg, config_path=config_path)
-    s13_dir = Path(s13_settings["artifacts_s13_dir"])
+    s18_settings = load_session18_dm_settings(cfg, config_path=config_path)
+    s18_dir = Path(s18_settings["artifacts_s18_dir"])
+
+    prev_finalized = False
+    ens_summary_p = s18_dir / "ensemble_summary.json"
+    if ens_summary_p.exists():
+        try:
+            prev_finalized = bool(json.loads(ens_summary_p.read_text(encoding="utf-8")).get("finalized_submissions", False))
+        except Exception:
+            prev_finalized = False
 
     if mode == "evaluate":
-        with resource_monitor("session13_m5_caruana_evaluate_only", logger=logger):
-            summary = run_session13_m5_caruana_pipeline(
-                cfg=cfg, profile=profile, config_path=config_path, eval_only=True
+        with resource_monitor("session18_dm_caruana_evaluate_only", logger=logger):
+            summary = run_session18_dm_caruana_pipeline(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                eval_only=True,
+                allow_below_benchmark=prev_finalized,
             )
+        l2t = summary.get("layer2_true_author_ensemble", {}) or {}
         print(
-            f"Method-5 / Session 13 Evaluate complete | "
-            f"calibration_mode={summary.get('calibration_mode')} | "
+            f"Session 18 Pure DM v11 Evaluate complete (0 LLMs) | "
+            f"gamma*={summary.get('primary_selection_gamma', 0.0):.2f} | "
             f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
             f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
-            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+            f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
             f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
             f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
             f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
@@ -1761,25 +2062,340 @@ def _run_session13_m5_mode(
         return 0
 
     if mode == "report":
-        eval_only_flag = (s13_dir / "optimization_log.json").exists()
-        with resource_monitor("session13_m5_caruana_pipeline", logger=logger):
-            summary = run_session13_m5_caruana_pipeline(
+        eval_only_flag = (s18_dir / "optimization_log.json").exists()
+        with resource_monitor("session18_dm_caruana_pipeline", logger=logger):
+            summary = run_session18_dm_caruana_pipeline(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                eval_only=eval_only_flag,
+                allow_below_benchmark=prev_finalized,
+            )
+        l2t = summary.get("layer2_true_author_ensemble", {}) or {}
+        print(
+            f"Session 18 Pure DM v11 Report pipeline complete (0 LLMs) | "
+            f"gamma*={summary.get('primary_selection_gamma', 0.0):.2f} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+            f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        _run_session18_dm_report_generation(
+            cfg=cfg, profile=profile, logger=logger, config_path=config_path, skip_docs=skip_docs, compile_pdf=True
+        )
+        return 0
+
+    logger.info("Session 18 100%% Pure Non-LLM Data Mining v11 pipeline (0 Generative LLMs).")
+    with resource_monitor("session18_dm_caruana_train", logger=logger):
+        summary = run_session18_dm_caruana_pipeline(
+            cfg=cfg, profile=profile, config_path=config_path, eval_only=False
+        )
+    l2t = summary.get("layer2_true_author_ensemble", {}) or {}
+    print(
+        f"Session 18 Pure DM v11 {mode.capitalize()} complete (0 LLMs) | "
+        f"gamma*={summary.get('primary_selection_gamma', 0.0):.2f} | "
+        f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+        f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+        f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+        f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
+        f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+        f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+        f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+        f"alpha*={summary['selected_alpha']:.2f} | "
+        f"gate_passed={summary['gate_passed']}"
+    )
+    _run_session18_dm_report_generation(
+        cfg=cfg, profile=profile, logger=logger, config_path=config_path, skip_docs=skip_docs, compile_pdf=(mode == "full")
+    )
+    return 0
+
+
+def _run_session17_dm_report_generation(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    skip_docs: bool = False,
+    compile_pdf: bool = True,
+) -> dict[str, Any]:
+    from scripts.generate_session17_dm_audit_xlsx import generate_session17_dm_audit_workbook
+    from scripts.generate_session17_dm_figures import generate_all_session17_dm_figures
+    from src.optimization.caruana_ensemble import load_session17_dm_settings
+
+    s17_settings = load_session17_dm_settings(cfg, config_path=config_path)
+    s17_dir = Path(s17_settings["artifacts_s17_dir"])
+    ens_path = s17_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session17_dm_v10_richv4_encoders"}
+    if ens_path.exists():
+        summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    with resource_monitor("generate_session17_dm_figures", logger=logger):
+        fig_paths = generate_all_session17_dm_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 17 DM figures.", len(fig_paths))
+
+    with resource_monitor("generate_session17_dm_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session17_dm_audit_workbook(
+            cfg=cfg, config_path=config_path, recalculate=True
+        )
+        logger.info(
+            "Generated %s (formulas=%s, errors=%s, none=%s)",
+            xlsx_path,
+            xlsx_info.get("formula_count"),
+            xlsx_info.get("error_count"),
+            xlsx_info.get("none_cached_count"),
+        )
+
+    pdf_info: dict[str, Any] = {}
+    if compile_pdf:
+        report_md = cfg.project_root / "reports" / "REPORT.md"
+        if report_md.exists():
+            with resource_monitor("build_report_pdf", logger=logger):
+                pdf_info = build_report_pdf(
+                    md_path=report_md, pdf_path=cfg.project_root / "reports" / "REPORT.pdf"
+                )
+                logger.info(
+                    "Built REPORT.pdf (%s pages, %s chars)",
+                    pdf_info.get("num_pages"),
+                    pdf_info.get("total_chars"),
+                )
+        else:
+            logger.warning("Skipping REPORT.pdf build because %s does not exist.", report_md)
+
+    if not skip_docs:
+        sync_profile = profile if isinstance(profile, RuntimeProfile) else detect_hardware_profile()
+        sync_all_docs(cfg=cfg, summary=summary_payload, profile=sync_profile)
+
+    return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
+
+
+def _run_session17_dm_mode(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    mode: str,
+    logger: logging.Logger,
+    skip_docs: bool,
+    config_path: str | Path,
+) -> int:
+    from src.optimization.caruana_ensemble import (
+        load_session17_dm_settings,
+        run_session17_dm_caruana_pipeline,
+    )
+
+    s17_settings = load_session17_dm_settings(cfg, config_path=config_path)
+    s17_dir = Path(s17_settings["artifacts_s17_dir"])
+
+    prev_finalized = False
+    ens_summary_p = s17_dir / "ensemble_summary.json"
+    if ens_summary_p.exists():
+        try:
+            prev_finalized = bool(json.loads(ens_summary_p.read_text(encoding="utf-8")).get("finalized_submissions", False))
+        except Exception:
+            prev_finalized = False
+
+    if mode == "evaluate":
+        with resource_monitor("session17_dm_caruana_evaluate_only", logger=logger):
+            summary = run_session17_dm_caruana_pipeline(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                eval_only=True,
+                allow_below_benchmark=prev_finalized,
+            )
+        l2t = summary.get("layer2_true_author_ensemble", {}) or {}
+        print(
+            f"Session 17 DM v10 Evaluate complete | "
+            f"calibration_mode={summary.get('calibration_mode')} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+            f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+            f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        return 0
+
+    if mode == "report":
+        eval_only_flag = (s17_dir / "optimization_log.json").exists()
+        with resource_monitor("session17_dm_caruana_pipeline", logger=logger):
+            summary = run_session17_dm_caruana_pipeline(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                eval_only=eval_only_flag,
+                allow_below_benchmark=prev_finalized,
+            )
+        l2t = summary.get("layer2_true_author_ensemble", {}) or {}
+        print(
+            f"Session 17 DM v10 Report pipeline complete | "
+            f"calibration_mode={summary.get('calibration_mode')} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+            f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        _run_session17_dm_report_generation(
+            cfg=cfg, profile=profile, logger=logger, config_path=config_path, skip_docs=skip_docs, compile_pdf=True
+        )
+        return 0
+
+    logger.info("Session 17 Data Mining v10 + rich_v4 Non-LLM Encoders pipeline (0 LLM training hours).")
+    with resource_monitor("session17_dm_caruana_train", logger=logger):
+        summary = run_session17_dm_caruana_pipeline(
+            cfg=cfg, profile=profile, config_path=config_path, eval_only=False
+        )
+    l2t = summary.get("layer2_true_author_ensemble", {}) or {}
+    print(
+        f"Session 17 DM v10 {mode.capitalize()} complete | "
+        f"calibration_mode={summary.get('calibration_mode')} | "
+        f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+        f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+        f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+        f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
+        f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+        f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+        f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+        f"alpha*={summary['selected_alpha']:.2f} | "
+        f"gate_passed={summary['gate_passed']}"
+    )
+    _run_session17_dm_report_generation(
+        cfg=cfg, profile=profile, logger=logger, config_path=config_path, skip_docs=skip_docs, compile_pdf=(mode == "full")
+    )
+    return 0
+
+
+def _run_session16_dm_report_generation(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    logger: logging.Logger,
+    config_path: str | Path,
+    skip_docs: bool = False,
+    compile_pdf: bool = True,
+) -> dict[str, Any]:
+    from scripts.generate_session16_dm_audit_xlsx import generate_session16_dm_audit_workbook
+    from scripts.generate_session16_dm_figures import generate_all_session16_dm_figures
+    from src.optimization.caruana_ensemble import load_session16_dm_settings
+
+    s16_settings = load_session16_dm_settings(cfg, config_path=config_path)
+    s16_dir = Path(s16_settings["artifacts_s16_dir"])
+    ens_path = s16_dir / "ensemble_summary.json"
+    summary_payload: dict[str, Any] = {"session": "session16_dm_v9_labs_and_hdg_meta"}
+    if ens_path.exists():
+        summary_payload["ensemble"] = json.loads(ens_path.read_text(encoding="utf-8"))
+
+    with resource_monitor("generate_session16_dm_figures", logger=logger):
+        fig_paths = generate_all_session16_dm_figures(cfg=cfg, config_path=config_path)
+        logger.info("Generated %d Session 16 DM figures.", len(fig_paths))
+
+    with resource_monitor("generate_session16_dm_audit_xlsx", logger=logger):
+        xlsx_path, xlsx_info = generate_session16_dm_audit_workbook(
+            cfg=cfg, config_path=config_path, recalculate=True
+        )
+        logger.info(
+            "Generated %s (formulas=%s, errors=%s, none=%s)",
+            xlsx_path,
+            xlsx_info.get("formula_count"),
+            xlsx_info.get("error_count"),
+            xlsx_info.get("none_cached_count"),
+        )
+
+    pdf_info: dict[str, Any] = {}
+    if compile_pdf:
+        report_md = cfg.project_root / "reports" / "REPORT.md"
+        if report_md.exists():
+            with resource_monitor("build_report_pdf", logger=logger):
+                pdf_info = build_report_pdf(
+                    md_path=report_md, pdf_path=cfg.project_root / "reports" / "REPORT.pdf"
+                )
+                logger.info(
+                    "Built REPORT.pdf (%s pages, %s chars)",
+                    pdf_info.get("num_pages"),
+                    pdf_info.get("total_chars"),
+                )
+        else:
+            logger.warning("Skipping REPORT.pdf build because %s does not exist.", report_md)
+
+    if not skip_docs:
+        sync_profile = profile if isinstance(profile, RuntimeProfile) else detect_hardware_profile()
+        sync_all_docs(cfg=cfg, summary=summary_payload, profile=sync_profile)
+
+    return {"figures": [str(p) for p in fig_paths], "xlsx": xlsx_info, "pdf": pdf_info}
+
+
+def _run_session16_dm_mode(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    mode: str,
+    logger: logging.Logger,
+    skip_docs: bool,
+    config_path: str | Path,
+) -> int:
+    from src.optimization.caruana_ensemble import (
+        load_session16_dm_settings,
+        run_session16_dm_caruana_pipeline,
+    )
+
+    s16_settings = load_session16_dm_settings(cfg, config_path=config_path)
+    s16_dir = Path(s16_settings["artifacts_s16_dir"])
+
+    if mode == "evaluate":
+        with resource_monitor("session16_dm_caruana_evaluate_only", logger=logger):
+            summary = run_session16_dm_caruana_pipeline(
+                cfg=cfg, profile=profile, config_path=config_path, eval_only=True
+            )
+        l2t = summary.get("layer2_true_author_ensemble", {}) or {}
+        print(
+            f"Session 16 DM v9 Evaluate complete | "
+            f"calibration_mode={summary.get('calibration_mode')} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+            f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+            f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        return 0
+
+    if mode == "report":
+        eval_only_flag = (s16_dir / "optimization_log.json").exists()
+        with resource_monitor("session16_dm_caruana_pipeline", logger=logger):
+            summary = run_session16_dm_caruana_pipeline(
                 cfg=cfg,
                 profile=profile,
                 config_path=config_path,
                 eval_only=eval_only_flag,
             )
+        l2t = summary.get("layer2_true_author_ensemble", {}) or {}
         print(
-            f"Method-5 / Session 13 Report pipeline complete | "
+            f"Session 16 DM v9 Report pipeline complete | "
             f"calibration_mode={summary.get('calibration_mode')} | "
             f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
             f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
-            f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+            f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
             f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
             f"alpha*={summary['selected_alpha']:.2f} | "
             f"gate_passed={summary['gate_passed']}"
         )
-        _run_session13_m5_report_generation(
+        _run_session16_dm_report_generation(
             cfg=cfg,
             profile=profile,
             logger=logger,
@@ -1789,43 +2405,27 @@ def _run_session13_m5_mode(
         )
         return 0
 
-    # --mode train / full
-    _ensure_session1_cache(cfg, profile, logger, force_rebuild=force_rebuild)
-    if profile.use_gpu:
-        from src.models.llm_vocab_logit_ranker import (
-            build_wp2_s13_comparison,
-            train_or_load_session13_all_llms,
-        )
-
-        with resource_monitor("session13_m5_wp2_vocab_logit_llms", logger=logger):
-            train_or_load_session13_all_llms(
-                cfg=cfg,
-                profile=profile,
-                config_path=config_path,
-                force_retrain=bool(force_rebuild),
-                include_nemotron_seed2=True,
-            )
-            build_wp2_s13_comparison(cfg=cfg, config_path=config_path)
-    else:
-        logger.info("CPU/Laptop profile: using cached M5-S13 .npz/.json artifacts without touching ../llmmodels.")
-
-    with resource_monitor("session13_m5_wp3_caruana_train", logger=logger):
-        summary = run_session13_m5_caruana_pipeline(
+    logger.info("Session 16 Data Mining v9 meta-ensemble & metric-direct post-processing (0 LLM GPU hours).")
+    with resource_monitor("session16_dm_caruana_train", logger=logger):
+        summary = run_session16_dm_caruana_pipeline(
             cfg=cfg, profile=profile, config_path=config_path, eval_only=False
         )
+    l2t = summary.get("layer2_true_author_ensemble", {}) or {}
     print(
-        f"Method-5 / Session 13 {mode.capitalize()} complete | "
+        f"Session 16 DM v9 {mode.capitalize()} complete | "
         f"calibration_mode={summary.get('calibration_mode')} | "
         f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
         f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
-        f"l2={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+        f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
         f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
         f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
         f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
         f"alpha*={summary['selected_alpha']:.2f} | "
         f"gate_passed={summary['gate_passed']}"
     )
-    _run_session13_m5_report_generation(
+    _run_session16_dm_report_generation(
         cfg=cfg,
         profile=profile,
         logger=logger,
@@ -1834,6 +2434,108 @@ def _run_session13_m5_mode(
         compile_pdf=(mode == "full"),
     )
     return 0
+
+
+def _run_session15_dm_mode(
+    cfg: ProjectConfig,
+    profile: RuntimeProfile,
+    mode: str,
+    logger: logging.Logger,
+    skip_docs: bool,
+    config_path: str | Path,
+) -> int:
+    from src.optimization.caruana_ensemble import (
+        load_session15_dm_settings,
+        run_session15_dm_caruana_pipeline,
+    )
+
+    s15_settings = load_session15_dm_settings(cfg, config_path=config_path)
+    s15_dir = Path(s15_settings["artifacts_s15_dir"])
+
+    if mode == "evaluate":
+        with resource_monitor("session15_dm_caruana_evaluate_only", logger=logger):
+            summary = run_session15_dm_caruana_pipeline(
+                cfg=cfg, profile=profile, config_path=config_path, eval_only=True
+            )
+        l2t = summary.get("layer2_true_author_ensemble", {}) or {}
+        print(
+            f"Session 15 DM v8 Evaluate complete | "
+            f"calibration_mode={summary.get('calibration_mode')} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+            f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+            f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        return 0
+
+    if mode == "report":
+        eval_only_flag = (s15_dir / "optimization_log.json").exists()
+        with resource_monitor("session15_dm_caruana_pipeline", logger=logger):
+            summary = run_session15_dm_caruana_pipeline(
+                cfg=cfg,
+                profile=profile,
+                config_path=config_path,
+                eval_only=eval_only_flag,
+            )
+        l2t = summary.get("layer2_true_author_ensemble", {}) or {}
+        print(
+            f"Session 15 DM v8 Report pipeline complete | "
+            f"calibration_mode={summary.get('calibration_mode')} | "
+            f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+            f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+            f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+            f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+            f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
+            f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+            f"alpha*={summary['selected_alpha']:.2f} | "
+            f"gate_passed={summary['gate_passed']}"
+        )
+        _run_session15_dm_report_generation(
+            cfg=cfg,
+            profile=profile,
+            logger=logger,
+            config_path=config_path,
+            skip_docs=skip_docs,
+            compile_pdf=True,
+        )
+        return 0
+
+    logger.info("Session 15 Data Mining v8 meta-ensemble & clean A/B evaluation (0 LLM GPU hours).")
+    with resource_monitor("session15_dm_caruana_train", logger=logger):
+        summary = run_session15_dm_caruana_pipeline(
+            cfg=cfg, profile=profile, config_path=config_path, eval_only=False
+        )
+    l2t = summary.get("layer2_true_author_ensemble", {}) or {}
+    print(
+        f"Session 15 DM v8 {mode.capitalize()} complete | "
+        f"calibration_mode={summary.get('calibration_mode')} | "
+        f"nested_primary={summary['nested_primary']['mean_298']:.5f} | "
+        f"nested_hedge={summary['nested_hedge']['mean_298']:.5f} | "
+        f"l2_leg={summary['layer2_ensemble']['mean_298']:.5f} | "
+        f"l2_true={l2t.get('mean_298', 0.0):.5f} | "
+        f"lpnmr={summary['nested_primary'].get('subvenue_lpnmr_main', 0.0):.4f} | "
+        f"cal_ll={summary['nested_primary']['logloss_cal']:.5f} | "
+        f"test_kept={summary['forensic_primary']['test_kept_pct']:.2f}% | "
+        f"hedge_kept={summary['forensic_hedge']['test_kept_pct']:.2f}% | "
+        f"alpha*={summary['selected_alpha']:.2f} | "
+        f"gate_passed={summary['gate_passed']}"
+    )
+    _run_session15_dm_report_generation(
+        cfg=cfg,
+        profile=profile,
+        logger=logger,
+        config_path=config_path,
+        skip_docs=skip_docs,
+        compile_pdf=(mode == "full"),
+    )
+    return 0
+
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1846,25 +2548,67 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--profile",
-        choices=["auto", "laptop", "pc"],
+        choices=["auto", "laptop", "pc", "cpu", "gpu"],
         default="auto",
-        help="Hardware runtime profile (laptop forces CPU; auto/pc uses CUDA GPU if available).",
+        help="Hardware runtime profile (laptop/cpu forces CPU; auto/pc/gpu uses CUDA GPU if available).",
+    )
+    parser.add_argument(
+        "--device",
+        choices=["auto", "cpu", "cuda"],
+        default="auto",
+        help="Optional explicit device override (auto detects CUDA availability at runtime).",
     )
     parser.add_argument("--seed", type=int, default=42, help="Global deterministic random seed.")
     parser.add_argument("--config", type=str, default=None, help="Path to YAML config file.")
+    parser.add_argument(
+        "--output",
+        type=str,
+        default=None,
+        help="Optional output CSV path for evaluate/replay modes (defaults to config-defined destination).",
+    )
     parser.add_argument(
         "--force-cpu",
         "--cpu",
         dest="force_cpu",
         action="store_true",
-        help="Alias for --profile laptop (force CPU execution).",
+        help="Alias for --profile cpu (force CPU execution).",
     )
     parser.add_argument("--force-rebuild", action="store_true", help="Force rebuild feature/OOF caches.")
-    parser.add_argument("--skip-docs", action="store_true", help="Skip README/Uptodate/requirement sync.")
+    parser.add_argument("--skip-docs", action="store_true", help="Skip documentation sync hook.")
     args = parser.parse_args(argv)
 
+    if args.config and Path(args.config).stem == "session27_ld5":
+        from src.session27.pipeline import run
+        return run(args)
+
+    if args.config and Path(args.config).stem == "session26_ld4":
+        from src.session26.pipeline import run
+        return run(args)
+
+    if args.config and Path(args.config).stem == "session25_ld3":
+        from src.session25.pipeline import run
+        return run(args)
+
+    if args.config and Path(args.config).stem == "session24_last_dance":
+        from src.session24.pipeline import run
+        return run(args)
+
+    if args.config and Path(args.config).stem == "session23_ld1":
+        from src.session23.pipeline import run
+        return run(args)
+
+    if args.config and Path(args.config).stem == "session16_dm" and args.mode == "evaluate":
+        from src.optimization.s16_hedge_replay import replay_s16_hedge
+
+        replay_s16_hedge(
+            config_path=args.config,
+            output_path=args.output,
+            seed=int(args.seed),
+        )
+        return 0
+
     logger = _configure_logging(verbose=True)
-    profile = _resolve_profile(args.profile, force_cpu_flag=args.force_cpu)
+    profile = _resolve_profile(args.profile, force_cpu_flag=args.force_cpu, device_arg=args.device)
     cfg, cfg_file, raw_yaml = _resolve_config(args.mode, args.config, seed=args.seed)
     set_global_determinism(cfg.seed, use_gpu=profile.use_gpu)
     _print_hardware_banner(profile, cfg.seed, args.mode)
@@ -1872,21 +2616,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == "session1":
         return _run_session1_mode(cfg=cfg, profile=profile, logger=logger, skip_docs=args.skip_docs)
 
-    if _is_session13_m5_mode(cfg_file, raw_yaml):
-        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session13_m5.yaml"
-        return _run_session13_m5_mode(
-            cfg=cfg,
-            profile=profile,
-            mode=args.mode,
-            logger=logger,
-            skip_docs=args.skip_docs,
-            config_path=cfg_path_str,
-            force_rebuild=args.force_rebuild,
-        )
-
-    if _is_session12_5_m5_mode(cfg_file, raw_yaml):
-        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session12_5_m5.yaml"
-        return _run_session12_5_m5_mode(
+    if _is_session21_dm_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session21_dm.yaml"
+        return _run_session21_dm_mode(
             cfg=cfg,
             profile=profile,
             mode=args.mode,
@@ -1895,16 +2627,70 @@ def main(argv: list[str] | None = None) -> int:
             config_path=cfg_path_str,
         )
 
-    if _is_session12_m5_mode(cfg_file, raw_yaml):
-        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session12_m5.yaml"
-        return _run_session12_m5_mode(
+    if _is_session20_fast_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session20_fast.yaml"
+        return _run_session20_fast_mode(
             cfg=cfg,
             profile=profile,
             mode=args.mode,
             logger=logger,
             skip_docs=args.skip_docs,
             config_path=cfg_path_str,
-            force_rebuild=args.force_rebuild,
+        )
+
+    if _is_session19_dm_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session19_dm.yaml"
+        return _run_session19_dm_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+        )
+
+    if _is_session18_dm_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session18_dm.yaml"
+        return _run_session18_dm_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+        )
+
+    if _is_session17_dm_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session17_dm.yaml"
+        return _run_session17_dm_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+        )
+
+    if _is_session16_dm_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session16_dm.yaml"
+        return _run_session16_dm_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
+        )
+
+    if _is_session15_dm_mode(cfg_file, raw_yaml):
+        cfg_path_str = str(cfg_file) if cfg_file is not None else "configs/session15_dm.yaml"
+        return _run_session15_dm_mode(
+            cfg=cfg,
+            profile=profile,
+            mode=args.mode,
+            logger=logger,
+            skip_docs=args.skip_docs,
+            config_path=cfg_path_str,
         )
 
     if _is_session11_mode(cfg_file, raw_yaml):

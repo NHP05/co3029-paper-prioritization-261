@@ -1,5 +1,4 @@
 Dataset Description
-Dataset Description
 This dataset contains 3,090 research papers for a personalized recommendation task. Your goal is to identify papers worth reading and prioritize stronger recommendations in the reading order.
 
 Each paper includes bibliographic metadata. The training data also provides a rating reflecting one researcher’s reading preferences.

@@ -102,6 +102,99 @@ def fit_vector_calibration(
     return float(1.0 / inv_t_opt), b_opt
 
 
+def _apply_temperature_and_venue_bias(
+    probs: np.ndarray,
+    temperature: float = 1.0,
+    class_bias: np.ndarray | Sequence[float] | None = None,
+    venues: Sequence[str] | np.ndarray | None = None,
+    venue_worth_bias: dict[str, float] | None = None,
+) -> np.ndarray:
+    """Apply temperature scaling, global 5-class bias, and optional per-venue P(y>1) logit bias."""
+    p_clip = np.clip(np.asarray(probs, dtype=np.float64), 1e-12, 1.0)
+    logits = np.log(p_clip) / float(temperature)
+    if class_bias is not None:
+        b = np.asarray(list(class_bias), dtype=np.float64)
+        if b.shape != (5,):
+            raise ValueError(f"Expected class_bias shape (5,), got {b.shape}.")
+        logits = logits + (b - float(np.mean(b)))[None, :]
+    if venues is not None and venue_worth_bias:
+        v_arr = np.asarray([str(v).strip().lower() for v in venues], dtype=object)
+        if len(v_arr) != logits.shape[0]:
+            raise ValueError("venues length must match probs rows.")
+        for v_key, dv in venue_worth_bias.items():
+            if abs(float(dv)) > 1e-12:
+                m = v_arr == str(v_key).strip().lower()
+                if np.any(m):
+                    logits[m, 1:] += float(dv)
+    logits -= np.max(logits, axis=1, keepdims=True)
+    exp_l = np.exp(logits)
+    return exp_l / np.sum(exp_l, axis=1, keepdims=True)
+
+
+def fit_vector_venue_calibration(
+    oof_probs_ge713: np.ndarray,
+    y_true_ge713: np.ndarray,
+    venues_ge713: Sequence[str] | np.ndarray,
+    *,
+    bias_l2: float = 0.005,
+    venue_l2: float = 0.20,
+    venue_order: Sequence[str] = ("cav", "kr", "lics", "lpnmr"),
+) -> tuple[float, np.ndarray, dict[str, float]]:
+    """Fit scalar T, zero-sum 5-class bias b, and L2-regularized per-venue worth logit offsets d_v."""
+    probs = np.clip(np.asarray(oof_probs_ge713, dtype=np.float64), 1e-12, 1.0)
+    probs /= np.sum(probs, axis=1, keepdims=True)
+    y_idx = np.asarray(y_true_ge713, dtype=np.int64) - 1
+    v_arr = np.asarray([str(v).strip().lower() for v in venues_ge713], dtype=object)
+    v_list = [str(v).strip().lower() for v in venue_order]
+    n_v = len(v_list)
+    v_masks = [v_arr == vk for vk in v_list]
+
+    log_p = np.log(probs)
+    n_rows = float(len(y_idx))
+    y_onehot = np.zeros_like(probs, dtype=np.float64)
+    y_onehot[np.arange(len(y_idx)), y_idx] = 1.0
+    l2_b = float(bias_l2)
+    l2_v = float(venue_l2)
+
+    def _obj(params: np.ndarray) -> tuple[float, np.ndarray]:
+        inv_t = float(params[0])
+        b = np.asarray(params[1:6], dtype=np.float64)
+        b_c = b - float(np.mean(b))
+        d_v = np.asarray(params[6 : 6 + n_v], dtype=np.float64)
+
+        logits = inv_t * log_p + b_c[None, :]
+        for j, m in enumerate(v_masks):
+            if np.any(m):
+                logits[m, 1:] += d_v[j]
+        logits -= np.max(logits, axis=1, keepdims=True)
+        exp_l = np.exp(logits)
+        p_hat = exp_l / np.sum(exp_l, axis=1, keepdims=True)
+
+        chosen = np.clip(p_hat[np.arange(len(y_idx)), y_idx], 1e-12, 1.0)
+        nll = float(-np.mean(np.log(chosen)))
+        reg = l2_b * float(np.sum(b_c ** 2)) + l2_v * float(np.sum(d_v ** 2))
+
+        diff = p_hat - y_onehot
+        grad = np.zeros(6 + n_v, dtype=np.float64)
+        grad[0] = float(np.sum(diff * log_p) / n_rows)
+        gb = (np.sum(diff, axis=0) / n_rows) + (2.0 * l2_b * b_c)
+        grad[1:6] = gb - float(np.mean(gb))
+        for j, m in enumerate(v_masks):
+            g_vj = float(np.sum(diff[m, 1:]) / n_rows) if np.any(m) else 0.0
+            grad[6 + j] = g_vj + 2.0 * l2_v * d_v[j]
+        return nll + reg, grad
+
+    x0 = np.zeros(6 + n_v, dtype=np.float64)
+    x0[0] = 1.0
+    bounds = [(0.25, 4.0)] + [(-2.0, 2.0)] * 5 + [(-0.75, 0.75)] * n_v
+    res = minimize(_obj, x0=x0, jac=True, method="L-BFGS-B", bounds=bounds)
+    inv_t_opt = float(np.clip(res.x[0], 0.25, 4.0))
+    b_opt = np.asarray(res.x[1:6], dtype=np.float64)
+    b_opt = b_opt - float(np.mean(b_opt))
+    dv_map = {vk: float(res.x[6 + j]) for j, vk in enumerate(v_list)}
+    return float(1.0 / inv_t_opt), b_opt, dv_map
+
+
 class OptimalPriorityPostProcessor:
     """Metric-optimal selector and ranker for the reading-priority harmonic mean.
 
@@ -121,6 +214,7 @@ class OptimalPriorityPostProcessor:
         q_weight_kappa: float = 1.0,
         gamma_scale: float = 1.0,
         use_theorem2_selection: bool | None = None,
+        selection_gamma: float = 0.0,
     ) -> None:
         self.target_eval_n = int(target_eval_n)
         self.decoupled = bool(decoupled)
@@ -129,10 +223,13 @@ class OptimalPriorityPostProcessor:
         )
         self.q_weight_kappa = float(q_weight_kappa)
         self.gamma_scale = float(gamma_scale)
+        self.selection_gamma = float(selection_gamma)
         if self.q_weight_kappa <= 0.0:
             raise ValueError(f"q_weight_kappa must be > 0, got {self.q_weight_kappa}.")
         if self.gamma_scale <= 0.0:
             raise ValueError(f"gamma_scale must be > 0, got {self.gamma_scale}.")
+        if self.selection_gamma < 0.0:
+            raise ValueError(f"selection_gamma must be >= 0, got {self.selection_gamma}.")
         self.temperature_: float = 1.0
         self.temperature_probs_: float = 1.0
         self.class_bias_: np.ndarray = np.zeros(5, dtype=np.float64)
@@ -495,6 +592,30 @@ class OptimalPriorityPostProcessor:
             best_sel = self._coordinate_ascent_refine(
                 best_sel, mu_s, p_s, w_all, w_cumsum, total_p
             )
+        elif self.selection_gamma > 1e-12:
+            # Linear Gamma Selection (NO free Coordinate Ascent): select exact best prefix
+            # ordered by U = mu + selection_gamma * p, while ALWAYS ranking kept items by mu (Theorem 1).
+            u_vals = mu_s + (self.selection_gamma * self.gamma_scale) * p_s
+            u_order = np.lexsort((np.arange(m_elig), -p_s, -mu_s, -u_vals))
+            entry = np.empty(m_elig, dtype=np.int64)
+            entry[u_order] = np.arange(m_elig, dtype=np.int64)
+
+            best_score = -1.0
+            best_k_cnt = 1
+            chunk = 128
+            for start_k in range(1, m_elig + 1, chunk):
+                ks = np.arange(start_k, min(m_elig + 1, start_k + chunk), dtype=np.int64)
+                mask = entry[None, :] < ks[:, None]
+                pos = np.maximum(np.cumsum(mask, axis=1) - 1, 0)
+                w_mat = np.where(mask, w_all[pos], 0.0)
+                q_ks = (w_mat @ mu_s) / np.maximum(w_cumsum[ks - 1], 1e-15)
+                r_ks = (mask.astype(np.float64) @ p_s) / total_p
+                sc_ks = self._score_from_qr(q_ks, r_ks)
+                loc_best = int(np.argmax(sc_ks))
+                if float(sc_ks[loc_best]) > best_score:
+                    best_score = float(sc_ks[loc_best])
+                    best_k_cnt = int(ks[loc_best])
+            best_sel = entry < best_k_cnt
         else:
             # Pure mu-prefix Hedge Mode: evaluate all exact prefix cutoffs k=1..m_elig in O(m_elig)
             q_k = np.cumsum(w_all[:m_elig] * mu_s) / np.maximum(w_cumsum[:m_elig], 1e-15)

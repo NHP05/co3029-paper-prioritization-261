@@ -195,33 +195,14 @@ def _resolve_enrichment_splits(
 
 
 def _safe_json_list(raw: Any, *, lower: bool = False) -> list[str]:
-    """Parse a JSON list string into deduplicated non-empty strings."""
-    if raw is None or (isinstance(raw, float) and np.isnan(raw)):
-        return []
-    if isinstance(raw, (list, tuple)):
-        items = raw
-    else:
-        s = str(raw).strip()
-        if not s or s == "[]":
+    """Parse a list/tuple/np.ndarray/JSON-list string into deduplicated non-empty strings."""
+    from src.utils.io_cleaner import normalize_str_sequence
+
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s or s == "[]" or not s.startswith("["):
             return []
-        try:
-            items = json.loads(s)
-        except json.JSONDecodeError:
-            return []
-        if not isinstance(items, list):
-            return []
-    out: list[str] = []
-    seen: set[str] = set()
-    for it in items:
-        if it is None:
-            continue
-        val = str(it).strip()
-        if lower:
-            val = val.lower()
-        if val and val not in seen:
-            seen.add(val)
-            out.append(val)
-    return out
+    return normalize_str_sequence(raw, dedup=True, lower=lower)
 
 
 def _normalize_canonical_ref(ref: str) -> str:
