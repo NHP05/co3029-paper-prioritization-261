@@ -17,35 +17,38 @@
 \end{tikzpicture}
 
 \begin{center}
-  \vspace*{0.2cm}
+  \vspace*{0.25cm}
   {\fontsize{13}{16}\selectfont\bfseries ĐẠI HỌC QUỐC GIA THÀNH PHỐ HỒ CHÍ MINH}\\[4pt]
   {\fontsize{13}{16}\selectfont\bfseries TRƯỜNG ĐẠI HỌC BÁCH KHOA}\\[4pt]
   {\fontsize{12}{15}\selectfont\bfseries KHOA KHOA HỌC VÀ KỸ THUẬT MÁY TÍNH}
 
-  \vspace{0.9cm}
-  \includegraphics[width=4.5cm]{hcmut.png}
+  \vspace{0.85cm}
+  \includegraphics[width=4.3cm]{hcmut.png}
 
-  \vspace{0.9cm}
-  {\fontsize{18}{22}\selectfont\bfseries BÁO CÁO BÀI TẬP LỚN}\\[0.5cm]
+  \vspace{0.85cm}
+  {\fontsize{18}{22}\selectfont\bfseries BÁO CÁO BÀI TẬP LỚN}\\[0.45cm]
   {\fontsize{13}{16}\selectfont\bfseries MÔN HỌC}\\[4pt]
   {\fontsize{15}{18}\selectfont\bfseries \CourseName}
 
-  \vspace{0.7cm}
-  \noindent\textcolor{hcmutRule}{\rule{0.34\textwidth}{1.5pt}}\hspace{0.4cm}%
+  \vspace{0.65cm}
+  \noindent\textcolor{hcmutRule}{\rule{0.31\textwidth}{1.5pt}}\hspace{0.35cm}%
   {\fontsize{13}{16}\selectfont\bfseries ĐỀ TÀI}%
-  \hspace{0.4cm}\textcolor{hcmutRule}{\rule{0.34\textwidth}{1.5pt}}
+  \hspace{0.35cm}\textcolor{hcmutRule}{\rule{0.31\textwidth}{1.5pt}}
 
-  \vspace{0.5cm}
-  {\fontsize{14.5}{20}\selectfont\bfseries\color{hcmutDark}
+  \vspace{0.45cm}
+  \begin{minipage}{0.90\textwidth}
+  \centering
+  {\fontsize{14}{19.5}\selectfont\bfseries\color{hcmutDark}
     XÂY DỰNG HỆ THỐNG XẾP HẠNG ƯU TIÊN ĐỌC BÀI BÁO KHOA HỌC:\\
     TỪ KHAI PHÁ DỮ LIỆU ĐA TRỤ CỘT ĐẾN TỐI ƯU HÓA TRỰC TIẾP\\
     HARMONICDCG@298
   }
+  \end{minipage}
 
-  \vspace{0.45cm}
-  \noindent\textcolor{hcmutRule}{\rule{\textwidth}{1.5pt}}
+  \vspace{0.4cm}
+  \noindent\textcolor{hcmutRule}{\rule{0.92\textwidth}{1.5pt}}
 
-  \vspace{1.2cm}
+  \vspace{1.05cm}
   \begin{tabular}{@{}r@{\hspace{0.4cm}}l@{}}
     \textbf{Giảng viên hướng dẫn:} & \InstructorName \\[5pt]
     \textbf{Lớp:} & \ClassName \\[5pt]
@@ -62,17 +65,19 @@
 \setcounter{page}{1}
 
 % ==============================================================================
-% TRANG 1: DANH SACH THANH VIEN
+% TRANG 1: DANH SACH THANH VIEN (2 THANH VIEN, EXACT \textwidth = 17.0cm)
 % ==============================================================================
 \begin{center}
   {\Large\bfseries\color{hcmutDark} DANH SÁCH THÀNH VIÊN}
 \end{center}
-\vspace{0.3cm}
+\vspace{0.25cm}
 
 \begin{table}[H]
 \centering
+\small
+\setlength{\tabcolsep}{4pt}
 \renewcommand{\arraystretch}{1.35}
-\begin{tabular}{|c|c|l|p{7.6cm}|c|}
+\begin{tabularx}{\textwidth}{|C{0.9cm}|C{2.1cm}|L{3.5cm}|Y|C{1.6cm}|}
 \hline
 \textbf{STT} & \textbf{MSSV} & \textbf{Họ và tên} & \textbf{Công việc đảm nhiệm} & \textbf{Đóng góp} \\
 \hline
@@ -80,9 +85,9 @@
 Khảo sát dữ liệu, xây dựng đường ống làm sạch đối xứng (RTF/UTF-8, tiêu đề phi-bài-báo, nhóm trùng lặp), làm giàu siêu dữ liệu công khai đối xứng (OpenAlex, Semantic Scholar, CrossRef, arXiv, TOC), khai phá 4 trụ cột CO3029 (Phân cụm, Luật kết hợp FP-Growth, Đồ thị thực thể tác giả/trích dẫn, Phân lớp/Hồi quy) và kiểm định chống rò rỉ đa tầng. & 100\% \\
 \hline
 2 & \MemberTwoID & \MemberTwoName &
-Thiết kế kiến trúc mô hình phi-LLM (GBDT đa mục tiêu, Kernel Ridge/SVR, ResNet bảng, TabICL v2, bộ mã hóa ngữ nghĩa $\le 568\text{M}$), hiệu chuẩn nhiệt độ/độ lệch lồng nhau, tối ưu trực tiếp hậu xử lý $\text{HarmonicDCG@298}$, phân tích sai số, kiểm thử tái lập CPU ngoại tuyến (\texttt{pytest}), đóng gói mã nguồn GitHub và hoàn thiện báo cáo. & 100\% \\
+Thiết kế kiến trúc mô hình phi-LLM (GBDT đa mục tiêu, Kernel Ridge/SVR, ResNet bảng, TabICL v2, bộ mã hóa ngữ nghĩa $\le 568\text{M}$), hiệu chuẩn nhiệt độ/độ lệch lồng nhau, tối ưu trực tiếp hậu xử lý $\text{HarmonicDCG@298}$, hậu kiểm Private LB, phân tích sai số, kiểm thử tái lập CPU ngoại tuyến (\texttt{pytest}), đóng gói mã nguồn GitHub và hoàn thiện báo cáo. & 100\% \\
 \hline
-\end{tabular}
+\end{tabularx}
 \end{table}
 
 \clearpage
@@ -100,13 +105,13 @@ Thiết kế kiến trúc mô hình phi-LLM (GBDT đa mục tiêu, Kernel Ridge/
 \section*{TÓM TẮT}
 \addcontentsline{toc}{section}{TÓM TẮT}
 
-Các nhà nghiên cứu trong các lĩnh vực giao thoa giữa Lập trình Logic, Biểu diễn Tri thức và Kiểm chứng Hình thức phải sàng lọc hàng trăm bài báo mỗi năm từ nhiều kỷ yếu hội nghị khác nhau (\texttt{CAV}, \texttt{KR}, \texttt{LICS}, \texttt{LPNMR}). Bài toán xếp hạng ưu tiên đọc bài báo khoa học của học phần Khai phá Dữ liệu (\CourseCode) yêu cầu gán một giá trị ưu tiên không âm (\texttt{id,priority}) cho 596 bài kiểm tra nhằm tối đa hóa độ đo $\text{HarmonicDCG@298}$ --- trung bình điều hòa giữa độ phù hợp có trọng số vị trí ($Q$) và độ phủ bài đáng đọc ($R$) trên hai nửa kiểm tra ẩn độc lập (298 bài Public và 298 bài Private). Phân tích lý thuyết cho thấy việc khuyến nghị toàn bộ bài báo chỉ đạt cận Oracle Keep-All là $0{,}58039$, trong khi cắt lọc chính xác các bài không đáng đọc ($\text{Label}=1$) nâng cận trên lên $0{,}75498$ ($+0{,}17460$), biến bài toán trở thành sự kết hợp chặt chẽ giữa xếp hạng độ lợi kỳ vọng và quyết định chọn tập con tối ưu Bayes.
+Các nhà nghiên cứu tại vùng giao thoa giữa Lập trình Logic, Biểu diễn Tri thức và Kiểm chứng Hình thức phải sàng lọc hàng trăm bài báo mỗi năm từ nhiều kỷ yếu hội nghị (\texttt{CAV}, \texttt{KR}, \texttt{LICS}, \texttt{LPNMR}). Bài toán xếp hạng ưu tiên đọc bài báo khoa học của học phần Khai phá Dữ liệu (\CourseCode) yêu cầu gán giá trị ưu tiên không âm (\texttt{id,priority}) cho 596 bài kiểm tra nhằm tối đa hóa độ đo $\text{HarmonicDCG@298}$ --- trung bình điều hòa giữa độ phù hợp có trọng số vị trí ($Q$) và độ phủ bài đáng đọc ($R$) trên hai nửa kiểm tra ẩn độc lập (298 bài Public và 298 bài Private). Phân tích lý thuyết trên 1.000 phép mô phỏng chia đôi cho thấy chiến lược giữ toàn bộ bài (\textit{Oracle Keep-All}) chỉ đạt $0{,}58039$, trong khi loại bỏ chính xác mọi bài nhãn 1 (\textit{Oracle Exact Cut}) đạt $0{,}75498$ ($+0{,}17460$), biến bài toán thành sự kết hợp chặt chẽ giữa xếp hạng độ lợi kỳ vọng và chọn tập con tối ưu Bayes.
 
-Báo cáo trình bày một hệ thống khai phá dữ liệu hoàn chỉnh, \textbf{100\% không sử dụng mô hình ngôn ngữ sinh (0-LLM)}, \textbf{0 gọi API trực tuyến khi suy luận} và \textbf{tái lập chính xác từng byte SHA-256 trên CPU ngoại tuyến}. Hệ thống tích hợp thực chất cả bốn trụ cột thuật toán của môn học --- \textbf{Khai phá tập phổ biến \& luật kết hợp (FP-Growth CARs)}, \textbf{Phân cụm (Spherical K-Means \& đa nguyên mẫu ngữ nghĩa)}, \textbf{Phân lớp}, và \textbf{Hồi quy/Học xếp hạng (Learning-to-Rank)} --- kết hợp khai phá đồ thị đồng tác giả/trích dẫn theo định danh thực thể OpenAlex, làm giàu siêu dữ liệu công khai đối xứng (kiểm soát chênh lệch Train--Test $\le 2{,}4$ điểm phần trăm), và đánh giá chống rò rỉ nghiêm ngặt ở ba tầng kiểm định chéo (\texttt{L1 5x5}, \texttt{L2\_true\_author\_group} tách hoàn toàn thành phần liên thông tác giả, và \texttt{Strict 10-Fold}, đạt bất biến nhiễu nhãn $\Delta_{\text{OOF}} = 0{,}0$).
+Báo cáo trình bày hệ thống khai phá dữ liệu hoàn chỉnh tích hợp thực chất cả bốn trụ cột học phần --- \textbf{Khai phá tập phổ biến \& luật kết hợp (FP-Growth CARs)}, \textbf{Phân cụm (Spherical K-Means \& đa nguyên mẫu ngữ nghĩa)}, \textbf{Phân lớp}, và \textbf{Hồi quy/Học xếp hạng (Learning-to-Rank)} --- kết hợp khai phá đồ thị thực thể đồng tác giả/phòng thí nghiệm OpenAlex, làm giàu siêu dữ liệu công khai đối xứng (chênh lệch độ phủ Train--Test $|\Delta| \le 2{,}63\text{pp}$), và kiểm định chéo chống rò rỉ ba tầng (\texttt{L1 5x5}, \texttt{L2\_true\_author\_group} tách 0\% trùng tác giả, và \texttt{Strict 10-Fold}, đạt bất biến nhiễu nhãn $\Delta_{\text{OOF}} = 0{,}0$). Kho mã nguồn bàn giao trên GitHub thuần \textbf{100\% không dùng mô hình ngôn ngữ sinh (0-LLM)}, \textbf{0 gọi API}, không hardcode phần cứng hay mã ID, và tái lập chính xác từng byte SHA-256 trên CPU ngoại tuyến với 93/93 ca kiểm thử \texttt{pytest} đạt.
 
-Qua 27 phiên thực nghiệm có kiểm chứng (từ mức nền \texttt{S1 = 0{,}60953} đến chuỗi tối ưu cuối), chúng tôi phát hiện sáu đặc tính miền cốt lõi bao gồm sự dịch chuyển phân bố tại mốc \texttt{id = 713}, 73/73 tiêu đề phi-bài-báo đều có nhãn 1, lỗi đọc mảng PyArrow \texttt{np.ndarray} xóa trắng tác giả, hiện tượng đảo chiều mã hóa đích LOO (LOO Target-Encoding Inversion), dịch chuyển tiên nghiệm theo cặp \texttt{(venue, year)}, và vùng vàng ngưỡng cắt $K \in [325, 332]$. Để phòng ngừa phương sai chia đôi 298 bài trên Private LB, chúng tôi chốt hai bản nộp thuần 0-LLM trực giao nhau ở 41 quyết định biên ($r_{\text{Spearman}} = 0{,}96196$): \textbf{Bản chốt \#1 (\texttt{Session 23 LD1}, Public LB \texttt{0{,}66842}, giữ 332/596 bài)} và \textbf{Bản chốt \#2 (\texttt{Session 16 Hedge}, Public LB \texttt{0{,}66810}, giữ 327/596 bài)}. Toàn bộ 93 ca kiểm thử tự động và lệnh tái lập CPU ngoại tuyến đều đạt 100\%.
+Qua 27 phiên thực nghiệm (89 lượt nộp trên Kaggle), nhóm đạt kết quả chính thức trên Private Leaderboard là \textbf{Hạng \#18} với điểm được tính cuối cùng \textbf{0{,}64226} (từ bản đối chứng lịch sử \texttt{S13 Hedge} đạt Public 0{,}66876; trong khi hai đường ống thuần 0-LLM tái lập CPU ngoại tuyến đạt Private \textbf{0{,}63971} ở \texttt{S16 Hedge} [Public 0{,}66810] và \textbf{0{,}63549} ở \texttt{S23 LD1} [Public 0{,}66842]). Quan trọng hơn, hậu kiểm Private LB trên 41 mốc thực nghiệm chứng minh một phát hiện khoa học then chốt: trong tầng điểm cao ($\text{Public} \ge 0{,}660$, $n=29$), tương quan giữa Public LB và Private LB chỉ là $\rho = 0{,}1924$ (chênh lệch trung bình $+0{,}02333$), trong khi tầng kiểm định tách tác giả thật \code{L2\_true\_author\_group} đạt tương quan $\rho = 0{,}5760$ với Private LB --- \textbf{mạnh gấp 3{,}0 lần Public LB}, khẳng định giá trị thực chứng của giao thức đánh giá chống rò rỉ tác giả.
 
 \vspace{0.3cm}
-\noindent\textbf{Từ khóa:} Khai phá dữ liệu khoa học, Xếp hạng ưu tiên đọc bài báo, HarmonicDCG@298, FP-Growth CARs, Khai phá đồ thị thực thể, Hiệu chuẩn xác suất lồng nhau, Tối ưu quyết định Bayes, Tái lập ngoại tuyến.
+\noindent\textbf{Từ khóa:} Khai phá dữ liệu khoa học, Xếp hạng ưu tiên đọc bài báo, HarmonicDCG@298, FP-Growth CARs, Đồ thị thực thể tác giả, Kiểm định tách tác giả \texttt{L2\_true}, Hậu kiểm Shake-up Private LB, Tái lập CPU ngoại tuyến.
 
 \clearpage

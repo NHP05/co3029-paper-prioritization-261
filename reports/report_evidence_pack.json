@@ -5818,5 +5818,469 @@
       "Clean end-to-end 0-LLM CO3029 architecture diagram (TikZ/vector) showing all 4 pillars feeding Final #1 (S23) and Final #2 (S16H).",
       "Final S1->S27 Public LB trajectory figure (updating S24's 24-session figure to include S25 0.66270, S26 0.66563, S27 0.66524 and highlighting Final #1 S23 & Final #2 S16H)."
     ]
+  },
+  "official_private_lb_audit": {
+    "final_private_rank": 18,
+    "rank_delta_vs_public": -2,
+    "public_rank_before_reveal": 16,
+    "total_kaggle_submissions": 89,
+    "final_counted_private_score": 0.64226,
+    "selected_3_slots": [
+      {
+        "slot": "Selected #1 (Counted Final -> Rank #18)",
+        "session": "S13 Hedge",
+        "is_0llm_in_clean_repo": false,
+        "kept_count": 325,
+        "kept_pct": 54.53,
+        "public_lb": 0.66876,
+        "private_lb": 0.64226,
+        "gap": 0.0265
+      },
+      {
+        "slot": "Selected #2 (0-LLM Hedge)",
+        "session": "S16 Hedge",
+        "is_0llm_in_clean_repo": true,
+        "kept_count": 327,
+        "kept_pct": 54.87,
+        "public_lb": 0.6681,
+        "private_lb": 0.63971,
+        "gap": 0.02839
+      },
+      {
+        "slot": "Selected #3 (0-LLM Primary)",
+        "session": "S23 LD1",
+        "is_0llm_in_clean_repo": true,
+        "kept_count": 332,
+        "kept_pct": 55.7,
+        "public_lb": 0.66842,
+        "private_lb": 0.63549,
+        "gap": 0.03293
+      }
+    ],
+    "shakeup_statistics": {
+      "n_milestones": 41,
+      "mean_public": 0.65932,
+      "mean_private": 0.63598,
+      "mean_gap_pub_minus_priv": 0.02333,
+      "std_gap": 0.00725,
+      "spearman_all_pub_priv": 0.6315,
+      "high_tier_n_pub_ge_0660": 29,
+      "spearman_high_tier_pub_priv": 0.1924,
+      "spearman_cv_l1_priv_n22": 0.179,
+      "spearman_cv_l2_true_priv_n17": 0.576,
+      "l2_true_vs_public_correlation_ratio": 3.0
+    },
+    "milestones_41": [
+      {
+        "session": "S2 Primary",
+        "pub": 0.63234,
+        "priv": 0.62275,
+        "is_0llm": true,
+        "kept_pct": 60.07,
+        "selected": null,
+        "note": "7-family classical ML baseline",
+        "gap_pub_minus_priv": 0.00959
+      },
+      {
+        "session": "S2 Hedge",
+        "pub": 0.63457,
+        "priv": 0.62862,
+        "is_0llm": true,
+        "kept_pct": 58.56,
+        "selected": null,
+        "note": "Classical ML hedge",
+        "gap_pub_minus_priv": 0.00595
+      },
+      {
+        "session": "S4 Primary",
+        "pub": 0.64299,
+        "priv": 0.62913,
+        "is_0llm": true,
+        "kept_pct": 59.56,
+        "selected": null,
+        "note": "Scholarly v2 + Dense MLP",
+        "gap_pub_minus_priv": 0.01386
+      },
+      {
+        "session": "S4 Hedge",
+        "pub": 0.64702,
+        "priv": 0.62993,
+        "is_0llm": true,
+        "kept_pct": 57.89,
+        "selected": null,
+        "note": "Scholarly v2 hedge",
+        "gap_pub_minus_priv": 0.01709
+      },
+      {
+        "session": "S6 Primary",
+        "pub": 0.64975,
+        "priv": 0.63048,
+        "is_0llm": true,
+        "kept_pct": 58.39,
+        "selected": null,
+        "note": "Frozen embeddings + Nested cal",
+        "gap_pub_minus_priv": 0.01927
+      },
+      {
+        "session": "S6 Hedge",
+        "pub": 0.65023,
+        "priv": 0.62961,
+        "is_0llm": true,
+        "kept_pct": 57.21,
+        "selected": null,
+        "note": "Frozen embeddings hedge",
+        "gap_pub_minus_priv": 0.02062
+      },
+      {
+        "session": "S8 Primary",
+        "pub": 0.64504,
+        "priv": 0.62958,
+        "is_0llm": true,
+        "kept_pct": 58.05,
+        "selected": null,
+        "note": "Full-2494 bridge + FT BGE v3",
+        "gap_pub_minus_priv": 0.01546
+      },
+      {
+        "session": "S8 Hedge",
+        "pub": 0.65108,
+        "priv": 0.62819,
+        "is_0llm": true,
+        "kept_pct": 56.71,
+        "selected": null,
+        "note": "Full-2494 hedge",
+        "gap_pub_minus_priv": 0.02289
+      },
+      {
+        "session": "S9 Primary",
+        "pub": 0.65492,
+        "priv": 0.63648,
+        "is_0llm": true,
+        "kept_pct": 56.04,
+        "selected": null,
+        "note": "SWA-Lite + Caruana + Vector cal",
+        "gap_pub_minus_priv": 0.01844
+      },
+      {
+        "session": "S9 Hedge",
+        "pub": 0.65481,
+        "priv": 0.63054,
+        "is_0llm": true,
+        "kept_pct": 55.2,
+        "selected": null,
+        "note": "S9 hedge",
+        "gap_pub_minus_priv": 0.02427
+      },
+      {
+        "session": "S10 Primary",
+        "pub": 0.6637,
+        "priv": 0.64072,
+        "is_0llm": true,
+        "kept_pct": 57.72,
+        "selected": null,
+        "note": "k=1.00, Pure Tab v5 + CE Persona",
+        "gap_pub_minus_priv": 0.02298
+      },
+      {
+        "session": "S10 Hedge",
+        "pub": 0.66528,
+        "priv": 0.63292,
+        "is_0llm": true,
+        "kept_pct": 55.87,
+        "selected": null,
+        "note": "k=1.06 tighter cutoff",
+        "gap_pub_minus_priv": 0.03236
+      },
+      {
+        "session": "S11 Primary",
+        "pub": 0.6642,
+        "priv": 0.6382,
+        "is_0llm": true,
+        "kept_pct": 58.22,
+        "selected": null,
+        "note": "3-seed BGE-M3 CE",
+        "gap_pub_minus_priv": 0.026
+      },
+      {
+        "session": "S11 Hedge",
+        "pub": 0.66183,
+        "priv": 0.6303,
+        "is_0llm": true,
+        "kept_pct": 56.88,
+        "selected": null,
+        "note": "S11 hedge",
+        "gap_pub_minus_priv": 0.03153
+      },
+      {
+        "session": "S12.5 Hedge",
+        "pub": 0.66293,
+        "priv": 0.64202,
+        "is_0llm": false,
+        "kept_pct": 55.03,
+        "selected": null,
+        "note": "Historical LLM pilot (purged S18)",
+        "gap_pub_minus_priv": 0.02091
+      },
+      {
+        "session": "S13 Hedge",
+        "pub": 0.66876,
+        "priv": 0.64226,
+        "is_0llm": false,
+        "kept_pct": 54.53,
+        "selected": "Selected #1 (Counted -> Rank #18)",
+        "note": "Historical 2-LLM Vocab-Logit (purged S18)",
+        "gap_pub_minus_priv": 0.0265
+      },
+      {
+        "session": "S13 Primary",
+        "pub": 0.66553,
+        "priv": 0.63845,
+        "is_0llm": false,
+        "kept_pct": 56.04,
+        "selected": null,
+        "note": "Historical 2-LLM primary",
+        "gap_pub_minus_priv": 0.02708
+      },
+      {
+        "session": "S14 Hedge",
+        "pub": 0.66601,
+        "priv": 0.6479,
+        "is_0llm": false,
+        "kept_pct": 54.53,
+        "selected": null,
+        "note": "Best Unselected Overall Private (4-LLM, purged S18)",
+        "gap_pub_minus_priv": 0.01811
+      },
+      {
+        "session": "S14 Primary",
+        "pub": 0.66324,
+        "priv": 0.64776,
+        "is_0llm": false,
+        "kept_pct": 55.87,
+        "selected": null,
+        "note": "4-LLM primary (purged S18)",
+        "gap_pub_minus_priv": 0.01548
+      },
+      {
+        "session": "S14.5 Primary",
+        "pub": 0.66201,
+        "priv": 0.64536,
+        "is_0llm": false,
+        "kept_pct": 54.7,
+        "selected": null,
+        "note": "Compact LLM + LPNMR route",
+        "gap_pub_minus_priv": 0.01665
+      },
+      {
+        "session": "S14.5 Hedge",
+        "pub": 0.66509,
+        "priv": 0.64258,
+        "is_0llm": false,
+        "kept_pct": 54.36,
+        "selected": null,
+        "note": "Compact LLM hedge",
+        "gap_pub_minus_priv": 0.02251
+      },
+      {
+        "session": "S15 Primary",
+        "pub": 0.66302,
+        "priv": 0.64578,
+        "is_0llm": false,
+        "kept_pct": 53.69,
+        "selected": null,
+        "note": "Author np.ndarray fix + LLM",
+        "gap_pub_minus_priv": 0.01724
+      },
+      {
+        "session": "S15 Hedge",
+        "pub": 0.66291,
+        "priv": 0.63955,
+        "is_0llm": true,
+        "kept_pct": 53.02,
+        "selected": null,
+        "note": "0-LLM DM v8 (kappa=1.12 over-tight)",
+        "gap_pub_minus_priv": 0.02336
+      },
+      {
+        "session": "S16 Primary",
+        "pub": 0.66574,
+        "priv": 0.6437,
+        "is_0llm": false,
+        "kept_pct": 55.87,
+        "selected": null,
+        "note": "DM v9 + 2-LLM",
+        "gap_pub_minus_priv": 0.02204
+      },
+      {
+        "session": "S16 Hedge",
+        "pub": 0.6681,
+        "priv": 0.63971,
+        "is_0llm": true,
+        "kept_pct": 54.87,
+        "selected": "Selected #2 (0-LLM Hedge, Offline CPU)",
+        "note": "Pure 0-LLM DM v9 (OpenAlex v4 Labs + Cited Titles + ResNet)",
+        "gap_pub_minus_priv": 0.02839
+      },
+      {
+        "session": "S17 Primary",
+        "pub": 0.66537,
+        "priv": 0.63812,
+        "is_0llm": true,
+        "kept_pct": 55.03,
+        "selected": null,
+        "note": "rich_v4 encoders + dense ref emb",
+        "gap_pub_minus_priv": 0.02725
+      },
+      {
+        "session": "S17 Hedge",
+        "pub": 0.66265,
+        "priv": 0.6329,
+        "is_0llm": true,
+        "kept_pct": 54.36,
+        "selected": null,
+        "note": "S17 0-LLM hedge",
+        "gap_pub_minus_priv": 0.02975
+      },
+      {
+        "session": "S18 Primary",
+        "pub": 0.66615,
+        "priv": 0.64335,
+        "is_0llm": true,
+        "kept_pct": 55.87,
+        "selected": null,
+        "note": "Best Unselected 0-LLM Private (gamma=0.80, +0.01189 vs S18H)",
+        "gap_pub_minus_priv": 0.0228
+      },
+      {
+        "session": "S18 Hedge",
+        "pub": 0.66394,
+        "priv": 0.63146,
+        "is_0llm": true,
+        "kept_pct": 54.7,
+        "selected": null,
+        "note": "mu_prefix baseline (gamma=0.0)",
+        "gap_pub_minus_priv": 0.03248
+      },
+      {
+        "session": "S19 Primary",
+        "pub": 0.66348,
+        "priv": 0.64202,
+        "is_0llm": true,
+        "kept_pct": 59.4,
+        "selected": null,
+        "note": "0-LLM 0% Stage-2, L2_true=0.63012",
+        "gap_pub_minus_priv": 0.02146
+      },
+      {
+        "session": "S19 Hedge",
+        "pub": 0.6665,
+        "priv": 0.64074,
+        "is_0llm": true,
+        "kept_pct": 62.25,
+        "selected": null,
+        "note": "0-LLM RAG CE + LPNMR year offset, L2_true=0.63176",
+        "gap_pub_minus_priv": 0.02576
+      },
+      {
+        "session": "S20 Primary",
+        "pub": 0.64864,
+        "priv": 0.63237,
+        "is_0llm": true,
+        "kept_pct": 54.87,
+        "selected": null,
+        "note": "Zero-FT + CE control",
+        "gap_pub_minus_priv": 0.01627
+      },
+      {
+        "session": "S20 Hedge",
+        "pub": 0.64194,
+        "priv": 0.6331,
+        "is_0llm": true,
+        "kept_pct": 54.53,
+        "selected": null,
+        "note": "Pure Zero-FT control",
+        "gap_pub_minus_priv": 0.00884
+      },
+      {
+        "session": "S21 Primary",
+        "pub": 0.66732,
+        "priv": 0.63609,
+        "is_0llm": true,
+        "kept_pct": 54.53,
+        "selected": null,
+        "note": "TabICL v2 + S18/19 (K=325)",
+        "gap_pub_minus_priv": 0.03123
+      },
+      {
+        "session": "S21 Hedge",
+        "pub": 0.66537,
+        "priv": 0.63154,
+        "is_0llm": true,
+        "kept_pct": 53.36,
+        "selected": null,
+        "note": "TabICL v2 tighter (K=318)",
+        "gap_pub_minus_priv": 0.03383
+      },
+      {
+        "session": "S22 API",
+        "pub": 0.66224,
+        "priv": 0.63319,
+        "is_0llm": false,
+        "kept_pct": 55.03,
+        "selected": null,
+        "note": "Abandoned Gemini API experiment",
+        "gap_pub_minus_priv": 0.02905
+      },
+      {
+        "session": "S23 LD1",
+        "pub": 0.66842,
+        "priv": 0.63549,
+        "is_0llm": true,
+        "kept_pct": 55.7,
+        "selected": "Selected #3 (0-LLM Primary, Live submission.csv)",
+        "note": "Strict 10F + LOO-inversion fix + MC Exact HDG (K=332)",
+        "gap_pub_minus_priv": 0.03293
+      },
+      {
+        "session": "S24 LD2",
+        "pub": 0.66528,
+        "priv": 0.63441,
+        "is_0llm": true,
+        "kept_pct": 54.87,
+        "selected": null,
+        "note": "0-LLM LLRD + 3-world fusion",
+        "gap_pub_minus_priv": 0.03087
+      },
+      {
+        "session": "S25 LD3",
+        "pub": 0.6627,
+        "priv": 0.62899,
+        "is_0llm": true,
+        "kept_pct": 55.03,
+        "selected": null,
+        "note": "SPECTER2 overfit (worst of S10-S27 on BOTH Pub & Priv)",
+        "gap_pub_minus_priv": 0.03371
+      },
+      {
+        "session": "S26 LD4",
+        "pub": 0.66563,
+        "priv": 0.63369,
+        "is_0llm": true,
+        "kept_pct": 55.54,
+        "selected": null,
+        "note": "0-SPECTER2 Trio (+0.00470 Priv recovery)",
+        "gap_pub_minus_priv": 0.03194
+      },
+      {
+        "session": "S27 LD5",
+        "pub": 0.66524,
+        "priv": 0.63532,
+        "is_0llm": true,
+        "kept_pct": 55.03,
+        "selected": null,
+        "note": "0-S21P Pure Duo 40/60 (K=328, +0.00633 Priv vs S25)",
+        "gap_pub_minus_priv": 0.02992
+      }
+    ]
   }
 }

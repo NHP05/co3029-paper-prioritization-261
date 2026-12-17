@@ -1,8 +1,8 @@
 """Generate 4 publication-grade 300-DPI PNG figures for the CO3029 Overleaf LaTeX final report.
 
-All numbers are computed directly from data/raw/, data/external/*_audit.json,
-reports/report_evidence_pack.json, artifacts/, and immutable submissions/archive/*.csv.
-Zero fabricated values, zero hardcoded absolute paths.
+Includes full post-competition Public vs Private LB trajectory, shake-up correlation
+diagnostic (L2_true rho=0.576 vs Public rho=0.192), per-venue AUC, orthogonality,
+OOF error anatomy, and prior-shift calibration. Zero fabricated values, zero hardcoded paths.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ def _configure_style() -> None:
             "axes.linewidth": 0.9,
             "xtick.labelsize": 9.8,
             "ytick.labelsize": 9.8,
-            "legend.fontsize": 9.2,
+            "legend.fontsize": 9.0,
             "figure.facecolor": "white",
             "axes.facecolor": "white",
             "savefig.facecolor": "white",
@@ -77,7 +77,6 @@ def build_fig1_eda_regime_shift(root: Path, out_dir: Path) -> None:
     lt_df = tr_df[tr_df["id"] < 713]
     ge_df = tr_df[tr_df["id"] >= 713]
 
-    # Left panel: Label 1..5 stacked proportions & worth rate across regimes and venues
     groups = [
         ("id < 713\n(n=713)", lt_df),
         ("id >= 713\n(n=1,781)", ge_df),
@@ -87,7 +86,7 @@ def build_fig1_eda_regime_shift(root: Path, out_dir: Path) -> None:
         ("LPNMR\n(n=116)", ge_df[ge_df["venue"] == "lpnmr"]),
     ]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.4, 5.2), gridspec_kw={"width_ratios": [1.08, 1.0]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.4), gridspec_kw={"width_ratios": [1.08, 1.0]})
 
     x = np.arange(len(groups))
     bottom = np.zeros(len(groups))
@@ -96,21 +95,19 @@ def build_fig1_eda_regime_shift(root: Path, out_dir: Path) -> None:
         ax1.bar(x, vals, bottom=bottom, width=0.58, color=PALETTE_5[lbl_idx], edgecolor="white", linewidth=0.6, label=f"Nhãn {lbl}")
         bottom += vals
 
-    # Annotate worth rate (Label > 1) cleanly above each bar
     for i, (_, g) in enumerate(groups):
         wr = 100.0 * float((g["Label"] > 1).mean())
-        ax1.text(i, 102.5, f"y>1:\n{wr:.1f}%", ha="center", va="bottom", fontsize=8.8, fontweight="bold", color=NAVY)
+        ax1.text(i, 102.2, f"y>1:\n{wr:.1f}%", ha="center", va="bottom", fontsize=8.8, fontweight="bold", color=NAVY)
 
     ax1.axvline(1.5, color=SLATE, linestyle=":", linewidth=1.2)
     ax1.set_xticks(x)
     ax1.set_xticklabels([g[0] for g in groups], fontsize=9.2)
-    ax1.set_ylim(0, 118)
+    ax1.set_ylim(0, 120)
     ax1.set_ylabel("Tỷ lệ phân bố nhãn (%)")
     ax1.set_title("(a) Phân bố nhãn 1–5 và tỷ lệ bài đáng đọc (y > 1)")
-    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=5, frameon=False)
+    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=5, frameon=False)
     _style_ax(ax1, "y")
 
-    # Right panel: Train ge713 vs Test Enrichment Parity & Venue Share Parity
     e2 = json.loads((root / "data/external/enrichment_audit.json").read_text(encoding="utf-8"))
     e3 = json.loads((root / "data/external/deep_enrichment_v3_audit.json").read_text(encoding="utf-8"))
     e4 = json.loads((root / "data/external/deep_scholarly_v4_audit.json").read_text(encoding="utf-8"))
@@ -142,138 +139,128 @@ def build_fig1_eda_regime_shift(root: Path, out_dir: Path) -> None:
     ax2.set_yticks(y_pos)
     ax2.set_yticklabels([m[0] for m in metrics_parity], fontsize=9.4)
     ax2.invert_yaxis()
-    ax2.set_xlim(0, 118)
+    ax2.set_xlim(0, 122)
     ax2.set_xlabel("Độ phủ dữ liệu làm giàu đối xứng (%)")
     ax2.set_title("(b) Kiểm định đối xứng làm giàu Train vs Test (mọi |Δ| ≤ 2.4pp)")
-    ax2.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2, frameon=False)
+    ax2.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2, frameon=False)
     _style_ax(ax2, "x")
 
-    fig.tight_layout(rect=[0, 0.06, 1, 1])
-    fig.savefig(out_dir / "fig1_eda_regime_shift.png", dpi=300)
+    fig.tight_layout()
+    fig.savefig(out_dir / "fig1_eda_regime_shift.png", dpi=300, bbox_inches="tight", pad_inches=0.14)
     plt.close(fig)
 
 
-def build_fig2_trajectory_and_cutoff(root: Path, out_dir: Path) -> None:
+def build_fig2_public_private_shakeup(root: Path, out_dir: Path) -> None:
+    """Upgraded 2-panel Public vs Private LB trajectory (S2->S27) and L2_true Shake-Up diagnostic."""
     pack = json.loads((root / "reports/report_evidence_pack.json").read_text(encoding="utf-8"))
-    evo = pack["experiment_evolution_s1_to_s27"]
+    audit = pack["official_private_lb_audit"]
+    ms = audit["milestones_41"]
+    stats = audit["shakeup_statistics"]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.4), gridspec_kw={"width_ratios": [1.22, 1.0]})
-
-    # Left panel: S1 -> S27 trajectory
-    labels = [e["session"] for e in evo]
-    scores = [float(e["public_lb"]) for e in evo]
-    xs = np.arange(len(evo))
-
-    # Plot 0-LLM backbone trajectory line
-    nonllm_idx = [i for i, e in enumerate(evo) if e["is_0llm"]]
-    llm_idx = [i for i, e in enumerate(evo) if (not e["is_0llm"]) and e["session"] != "S22"]
-    api_idx = [i for i, e in enumerate(evo) if e["session"] == "S22"]
-
-    ax1.plot([xs[i] for i in nonllm_idx], [scores[i] for i in nonllm_idx], color=BLUE, linewidth=1.8, alpha=0.85, zorder=2, label="Chuỗi 0-LLM thuần Data Mining")
-    ax1.scatter([xs[i] for i in nonllm_idx], [scores[i] for i in nonllm_idx], color=BLUE, s=42, zorder=3)
-    ax1.scatter([xs[i] for i in llm_idx], [scores[i] for i in llm_idx], facecolors="none", edgecolors=AMBER, marker="D", s=58, linewidths=1.7, zorder=4, label="Đối chứng LLM lịch sử (đã xóa ở S18)")
-    ax1.scatter([xs[i] for i in api_idx], [scores[i] for i in api_idx], color=CRIMSON, marker="X", s=68, zorder=4, label="Thử nghiệm API bị loại (S22)")
-
-    # Highlight Final #1 (S23 LD1) and Final #2 (S16H)
-    idx_s23 = labels.index("S23 LD1")
-    idx_s16 = labels.index("S16H")
-    ax1.scatter([idx_s23], [scores[idx_s23]], color=TEAL, edgecolor=NAVY, marker="*", s=240, linewidth=1.0, zorder=6, label="Chốt #1: S23 LD1 (0.66842)")
-    ax1.scatter([idx_s16], [scores[idx_s16]], color=AMBER, edgecolor=NAVY, marker="*", s=240, linewidth=1.0, zorder=6, label="Chốt #2: S16H (0.66810)")
-
-    # Non-overlapping annotations
-    annots = [
-        (labels.index("S1"), "S1\n0.60953", (6, 4)),
-        (labels.index("S10H"), "S10H\n0.66528", (-26, 8)),
-        (labels.index("S13H"), "S13H (LLM)\n0.66876", (-22, 8)),
-        (idx_s16, "Final #2: S16H\n0.66810", (-26, 10)),
-        (labels.index("S20P"), "S20 (0-FT)\n0.64864", (-28, -22)),
-        (idx_s23, "Final #1: S23\n0.66842", (-30, 10)),
-        (labels.index("S25 LD3"), "S25 (SPECTER2)\n0.66270", (-38, -24)),
-        (labels.index("S27 LD5"), "S27\n0.66524", (-22, -22)),
+    # Pick representative chronological milestones (1 per session, preferring primary/selected/notable)
+    rep_names = [
+        "S2 Hedge", "S4 Hedge", "S6 Hedge", "S8 Hedge", "S9 Primary",
+        "S10 Primary", "S11 Primary", "S12.5 Hedge", "S13 Hedge",
+        "S14 Hedge", "S14.5 Primary", "S15 Primary", "S16 Hedge",
+        "S17 Primary", "S18 Primary", "S19 Primary", "S20 Primary",
+        "S21 Primary", "S22 API", "S23 LD1", "S24 LD2",
+        "S25 LD3", "S26 LD4", "S27 LD5",
     ]
-    for idx_a, txt, offset in annots:
+    by_name = {m["session"]: m for m in ms}
+    rep = [by_name[n] for n in rep_names]
+    xs = np.arange(len(rep))
+    pubs = np.array([m["pub"] for m in rep])
+    prvs = np.array([m["priv"] for m in rep])
+    short_lbl = [
+        n.replace(" Primary", "P").replace(" Hedge", "H").replace(" LD", "\nLD").replace(" API", "\nAPI")
+        for n in rep_names
+    ]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14.0, 5.6), gridspec_kw={"width_ratios": [1.45, 0.95]})
+
+    # Left panel: Dual Public vs Private curves + shaded gap
+    ax1.fill_between(xs, prvs, pubs, color="#CBD5E1", alpha=0.32, label=f"Chênh lệch Pub−Priv (TB +{stats['mean_gap_pub_minus_priv']:.4f})")
+    ax1.plot(xs, pubs, color=BLUE, linewidth=2.0, marker="o", markersize=4.5, label="Public LB (298 bài)")
+    ax1.plot(xs, prvs, color=TEAL, linewidth=2.1, marker="s", markersize=4.5, label="Private LB (298 bài)")
+
+    # Highlight 3 selected slots + best unselected overall + best unselected 0-LLM + S25 dip
+    idx_s13 = rep_names.index("S13 Hedge")
+    idx_s14 = rep_names.index("S14 Hedge")
+    idx_s16 = rep_names.index("S16 Hedge")
+    idx_s18 = rep_names.index("S18 Primary")
+    idx_s23 = rep_names.index("S23 LD1")
+    idx_s25 = rep_names.index("S25 LD3")
+
+    ax1.scatter([idx_s13], [prvs[idx_s13]], color=AMBER, edgecolor=NAVY, marker="*", s=230, zorder=6, label="Chốt #1 S13H (Hạng #18: 0.64226)")
+    ax1.scatter([idx_s16], [prvs[idx_s16]], color=TEAL, edgecolor=NAVY, marker="*", s=210, zorder=6, label="Chốt #2 S16H (0-LLM: 0.63971)")
+    ax1.scatter([idx_s23], [prvs[idx_s23]], color=BLUE, edgecolor=NAVY, marker="*", s=210, zorder=6, label="Chốt #3 S23 (0-LLM: 0.63549)")
+    ax1.scatter([idx_s14, idx_s18], [prvs[idx_s14], prvs[idx_s18]], facecolors="none", edgecolors=NAVY, marker="D", s=72, linewidths=1.7, zorder=6, label="Đỉnh Private chưa chọn (S14H/S18P)")
+    ax1.scatter([idx_s25], [prvs[idx_s25]], color=CRIMSON, marker="X", s=85, zorder=6)
+
+    annots = [
+        (idx_s13, pubs[idx_s13], "S13H Pub\n0.66876", (-26, 8), NAVY),
+        (idx_s14, prvs[idx_s14], "S14H (4-LLM)\n0.64790", (-18, 12), NAVY),
+        (idx_s16, prvs[idx_s16], "S16H\n0.63971", (-18, -26), TEAL),
+        (idx_s18, prvs[idx_s18], "S18P (0-LLM)\n0.64335", (4, 11), NAVY),
+        (idx_s23, pubs[idx_s23], "S23 Pub\n0.66842", (-24, 8), BLUE),
+        (idx_s23, prvs[idx_s23], "S23 Priv\n0.63549", (-24, -25), BLUE),
+        (idx_s25, prvs[idx_s25], "S25 SPECTER2\n0.62899", (-34, -23), CRIMSON),
+    ]
+    for xi, yi, txt, off, col in annots:
         ax1.annotate(
-            txt,
-            (xs[idx_a], scores[idx_a]),
-            xytext=offset,
-            textcoords="offset points",
-            fontsize=8.2,
-            fontweight="bold" if idx_a in (idx_s16, idx_s23) else "normal",
-            color=NAVY,
+            txt, (xi, yi), xytext=off, textcoords="offset points",
+            fontsize=7.9, fontweight="bold", color=col,
             arrowprops={"arrowstyle": "-", "color": SLATE, "lw": 0.7},
         )
 
     ax1.set_xticks(xs[::2])
-    ax1.set_xticklabels([labels[i] for i in xs[::2]], rotation=35, ha="right", fontsize=8.6)
-    ax1.set_ylim(0.604, 0.677)
-    ax1.set_ylabel("Kaggle Public LB (HarmonicDCG@298)")
-    ax1.set_title("(a) Tiến trình thực nghiệm S1 → S27 (Public LB)")
-    ax1.legend(loc="lower right", frameon=True, framealpha=0.92, edgecolor=LIGHT_GRID, fontsize=8.3)
+    ax1.set_xticklabels([short_lbl[i] for i in xs[::2]], rotation=35, ha="right", fontsize=8.3)
+    ax1.set_ylim(0.618, 0.677)
+    ax1.set_ylabel("HarmonicDCG@298 (Public & Private LB)")
+    ax1.set_title("(a) Quỹ đạo Public vs Private LB (S2 → S27, 89 lượt nộp, Hạng #18)")
+    ax1.legend(loc="lower left", ncol=2, frameon=True, framealpha=0.94, edgecolor=LIGHT_GRID, fontsize=7.6)
     _style_ax(ax1, "y")
 
-    # Right panel: Q vs R iso-HarmonicDCG tradeoff & golden band K=325..332
-    q_grid = np.linspace(0.42, 0.72, 200)
-    r_grid = np.linspace(0.62, 1.00, 200)
-    Q_m, R_m = np.meshgrid(q_grid, r_grid)
-    H_m = 2 * Q_m * R_m / (Q_m + R_m)
-    cs = ax2.contour(Q_m, R_m, H_m, levels=[0.58, 0.60, 0.62, 0.63, 0.64, 0.68, 0.72, 0.755], colors="#CBD5E1", linewidths=0.9)
-    ax2.clabel(cs, fmt="%.3f", fontsize=8.0, colors=SLATE)
+    # Right panel: High-tier (Public >= 0.660) Generalization Correlation Proof
+    corr_labels = [
+        "CV L1\n(5x5 lặp)\n(n=22)",
+        "Public LB\n(298 bài)\n(n=29)",
+        "CV L2_true\n(tách tác giả)\n(n=17)",
+    ]
+    corr_vals = [
+        float(stats["spearman_cv_l1_priv_n22"]),
+        float(stats["spearman_high_tier_pub_priv"]),
+        float(stats["spearman_cv_l2_true_priv_n17"]),
+    ]
+    colors_c = ["#94A3B8", AMBER, TEAL]
+    x_c = np.arange(len(corr_labels))
+    bars = ax2.bar(x_c, corr_vals, width=0.52, color=colors_c, edgecolor=NAVY, linewidth=0.9)
 
-    # Compute real OOF (Q, R) sweep curve for S23 unified from K=260 to K=420 (kept 43.6%..70.5%)
-    with np.load(root / "artifacts/session23_ld1/oof_and_test_predictions_s23.npz") as z23:
-        oof = z23["mixed_unified"]
-        y_ge = z23["y_ge"]
-        fzm = z23["force_zero_ge"]
-    from src.session23.decision import samples as s23_samples
-    idx_s = s23_samples(len(y_ge), 400)
-    p, g = oof[:, 0], oof[:, 1]
-    mu = p * g
-    half = idx_s.reshape(-1, 298)
-    ix = np.take_along_axis(half, np.argsort(-mu[half], axis=1, kind="stable"), axis=1).reshape(-1, 596)
-    z0 = fzm[ix]
-    truth = y_ge[ix].reshape(-1, 298)
-    u = np.where(z0, -np.inf, (mu + 0.80 * p)[ix])
-    ord_u = np.argsort(np.argsort(-u, axis=1, kind="stable"), axis=1)
-    disc = np.r_[0.0, 1.0 / np.log2(2.0 + np.arange(298))]
+    for b, v in zip(bars, corr_vals):
+        ax2.text(b.get_x() + b.get_width() / 2, v + 0.018, f"ρ = {v:.4f}", ha="center", va="bottom", fontsize=10.2, fontweight="bold", color=NAVY)
 
-    ks_curve = [270, 290, 310, 325, 328, 332, 350, 371, 410, 580]
-    qs_c, rs_c = [], []
-    for k_val in ks_curve:
-        keep = (ord_u < k_val).reshape(-1, 298)
-        w = disc[keep.cumsum(1, dtype=np.int16)] * keep
-        qv = (w * ((truth - 1) * 0.25)).sum(1) / w.sum(1).clip(min=1e-8)
-        rv = (keep & (truth > 1)).sum(1) / (truth > 1).sum(1).clip(min=1)
-        qs_c.append(float(qv.mean()))
-        rs_c.append(float(rv.mean()))
-
-    ax2.plot(qs_c, rs_c, color=BLUE, linewidth=2.0, marker="o", markersize=4.5, label="Đường đánh đổi Q–R của S23 (K=270..580)")
-
-    # Highlight specific operating points
-    s23_q = pack["error_analysis_and_ablations"]["s23_component_metrics"]["mixed_unified_winner"]["Q"]
-    s23_r = pack["error_analysis_and_ablations"]["s23_component_metrics"]["mixed_unified_winner"]["R"]
-    s16_sum = json.loads((root / "artifacts/session16_dm/ensemble_summary.json").read_text(encoding="utf-8"))
-    s16_q = float(s16_sum["nested_hedge"]["mean_Q"])
-    s16_r = float(s16_sum["nested_hedge"]["mean_R"])
-
-    ax2.scatter([s23_q], [s23_r], color=TEAL, edgecolor=NAVY, marker="*", s=220, zorder=6, label=f"S23 LD1 (K=332, Q={s23_q:.3f}, R={s23_r:.3f})")
-    ax2.scatter([s16_q], [s16_r], color=AMBER, edgecolor=NAVY, marker="*", s=220, zorder=6, label=f"S16H (K=327, Q={s16_q:.3f}, R={s16_r:.3f})")
-    # Oracle points
-    ax2.scatter([0.4088], [1.000], color=SLATE, marker="s", s=55, zorder=5)
-    ax2.scatter([0.6064], [1.000], color=NAVY, marker="^", s=70, zorder=5)
-    ax2.annotate("Oracle Cut\n(HDG=0.755)", (0.6064, 0.996), xytext=(8, -22), textcoords="offset points", fontsize=8.3, fontweight="bold", color=NAVY)
-    ax2.annotate("K=371 (62.3%)\npha loãng Q", (qs_c[ks_curve.index(371)], rs_c[ks_curve.index(371)]), xytext=(-72, -16), textcoords="offset points", fontsize=8.2, color=CRIMSON, arrowprops={"arrowstyle": "->", "color": CRIMSON, "lw": 0.8})
-    ax2.annotate("Vùng vàng\nK=325..332", (s16_q, s16_r), xytext=(14, -22), textcoords="offset points", fontsize=8.4, fontweight="bold", color=TEAL, arrowprops={"arrowstyle": "->", "color": TEAL, "lw": 0.9})
-
-    ax2.set_xlim(0.43, 0.67)
-    ax2.set_ylim(0.64, 1.015)
-    ax2.set_xlabel("Độ phù hợp có trọng số vị trí Q (Relevance)")
-    ax2.set_ylabel("Độ phủ bài đáng đọc R (Coverage / Recall)")
-    ax2.set_title("(b) Đánh đổi Relevance (Q) – Coverage (R) theo ngưỡng cắt K")
-    ax2.legend(loc="lower left", frameon=True, framealpha=0.92, edgecolor=LIGHT_GRID, fontsize=8.3)
-    _style_ax(ax2, "both")
+    ax2.annotate(
+        "Gấp 3,0× Public LB\n(tổng quát hóa tác giả mới)",
+        xy=(2, corr_vals[2]), xytext=(0.45, 0.56),
+        fontsize=9.0, fontweight="bold", color=TEAL,
+        bbox={"boxstyle": "round,pad=0.35", "facecolor": "#F0FDFA", "edgecolor": TEAL},
+        arrowprops={"arrowstyle": "->", "color": TEAL, "lw": 1.3},
+    )
+    ax2.text(
+        0.50, 0.87,
+        f"Tầng cao (Public ≥ 0.660, n=29)\nChênh lệch TB: +{stats['mean_gap_pub_minus_priv']:.4f} (±{stats['std_gap']:.4f})\nTương quan toàn cục (n=41): ρ = {stats['spearman_all_pub_priv']:.4f}",
+        transform=ax2.transAxes, ha="center", va="top", fontsize=8.6, color=NAVY,
+        bbox={"boxstyle": "round,pad=0.38", "facecolor": "#F8FAFC", "edgecolor": "#CBD5E1"},
+    )
+    ax2.set_xticks(x_c)
+    ax2.set_xticklabels(corr_labels, fontsize=9.4, fontweight="bold")
+    ax2.set_ylim(0.0, 0.78)
+    ax2.set_ylabel("Tương quan Spearman ρ với Private LB")
+    ax2.set_title("(b) Kiểm định Shake-Up: L2_true dự báo Private tốt hơn 3×")
+    _style_ax(ax2, "y")
 
     fig.tight_layout()
-    fig.savefig(out_dir / "fig2_s1_to_s27_trajectory.png", dpi=300)
+    fig.savefig(out_dir / "fig2_s1_to_s27_trajectory.png", dpi=300, bbox_inches="tight", pad_inches=0.14)
     plt.close(fig)
 
 
@@ -290,7 +277,7 @@ def build_fig3_orthogonality_and_venues(root: Path, out_dir: Path) -> None:
         s16_vauc = {v: float(roc_auc_score(y_ge[v_ge == v] > 1, oof16[v_ge == v, 0])) for v in ("cav", "kr", "lics", "lpnmr")}
         s16_all = float(roc_auc_score(y_ge > 1, oof16[:, 0]))
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.4, 5.2), gridspec_kw={"width_ratios": [1.05, 1.0]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.3), gridspec_kw={"width_ratios": [1.06, 1.0]})
 
     venues = ["CAV", "KR", "LICS", "LPNMR", "Tổng thể"]
     vkeys = ["cav", "kr", "lics", "lpnmr"]
@@ -301,23 +288,22 @@ def build_fig3_orthogonality_and_venues(root: Path, out_dir: Path) -> None:
     x = np.arange(len(venues))
     w = 0.25
     b1 = ax1.bar(x - w, v_strict, width=w, color="#94A3B8", label="S23 Strict 10-Fold")
-    b2 = ax1.bar(x, v_mixed, width=w, color=TEAL, label="Final #1: S23 Mixed Unified")
-    b3 = ax1.bar(x + w, v_s16h, width=w, color=AMBER, label="Final #2: S16 Hedge (12 mô hình)")
+    b2 = ax1.bar(x, v_mixed, width=w, color=TEAL, label="S23 Mixed Unified (Priv 0.63549)")
+    b3 = ax1.bar(x + w, v_s16h, width=w, color=AMBER, label="S16 Hedge 0-LLM (Priv 0.63971)")
 
     for bars in (b1, b2, b3):
         for bar in bars:
             val = bar.get_height()
-            ax1.text(bar.get_x() + bar.get_width() / 2, val + 0.006, f"{val:.3f}", ha="center", va="bottom", fontsize=7.6, rotation=90, color=NAVY)
+            ax1.text(bar.get_x() + bar.get_width() / 2, val + 0.007, f"{val:.3f}", ha="center", va="bottom", fontsize=7.6, rotation=90, color=NAVY)
 
     ax1.set_xticks(x)
     ax1.set_xticklabels(venues, fontweight="bold")
-    ax1.set_ylim(0.60, 1.03)
+    ax1.set_ylim(0.60, 1.04)
     ax1.set_ylabel("Binary ROC-AUC (y > 1)")
     ax1.set_title("(a) So sánh Binary AUC theo từng hội nghị (id >= 713)")
-    ax1.legend(loc="lower right", frameon=True, framealpha=0.92, edgecolor=LIGHT_GRID, fontsize=8.5)
+    ax1.legend(loc="lower right", frameon=True, framealpha=0.93, edgecolor=LIGHT_GRID, fontsize=8.4)
     _style_ax(ax1, "y")
 
-    # Right panel: Scatter S23 vs S16H priorities on 596 test papers
     df23 = pd.read_csv(root / "submissions/archive/session23_ld1_066842.csv")
     df16 = pd.read_csv(root / "submissions/archive/session16_hedge_066810.csv")
     p23 = df23["priority"].to_numpy()
@@ -346,14 +332,14 @@ def build_fig3_orthogonality_and_venues(root: Path, out_dir: Path) -> None:
     )
     ax2.set_xlim(-0.35, lim)
     ax2.set_ylim(-0.35, lim)
-    ax2.set_xlabel("Điểm ưu tiên Final #1: S23 LD1 (0.66842)")
-    ax2.set_ylabel("Điểm ưu tiên Final #2: S16 Hedge (0.66810)")
-    ax2.set_title("(b) Tính trực giao giữa 2 bản chốt Private LB (n = 596)")
+    ax2.set_xlabel("Điểm ưu tiên S23 LD1 (Pub 0.66842 | Priv 0.63549)")
+    ax2.set_ylabel("Điểm ưu tiên S16 Hedge (Pub 0.66810 | Priv 0.63971)")
+    ax2.set_title("(b) Tính trực giao giữa 2 nhánh 0-LLM tái lập (n = 596)")
     ax2.legend(loc="lower right", frameon=True, framealpha=0.93, edgecolor=LIGHT_GRID, fontsize=8.3)
     _style_ax(ax2, "both")
 
     fig.tight_layout()
-    fig.savefig(out_dir / "fig3_final_pair_orthogonality_and_venues.png", dpi=300)
+    fig.savefig(out_dir / "fig3_final_pair_orthogonality_and_venues.png", dpi=300, bbox_inches="tight", pad_inches=0.14)
     plt.close(fig)
 
 
@@ -363,9 +349,8 @@ def build_fig4_error_and_calibration(root: Path, out_dir: Path) -> None:
         y_ge = z23["y_ge"]
         p_w = oof23[:, 0]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.4, 5.2), gridspec_kw={"width_ratios": [1.08, 1.0]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.3), gridspec_kw={"width_ratios": [1.08, 1.0]})
 
-    # Left panel: OOF P(worth) distribution by true Label 1..5 (boxplots + highlighted FP/FN tails)
     data_by_lbl = [p_w[y_ge == lbl] for lbl in [1, 2, 3, 4, 5]]
     bp = ax1.boxplot(
         data_by_lbl,
@@ -395,11 +380,10 @@ def build_fig4_error_and_calibration(root: Path, out_dir: Path) -> None:
     ax1.set_xticklabels([f"Nhãn {i}\n(n={int((y_ge==i).sum())})" for i in [1, 2, 3, 4, 5]])
     ax1.set_ylim(-0.02, 1.04)
     ax1.set_ylabel("Xác suất dự đoán P(y > 1) ngoài mẫu (OOF)")
-    ax1.set_title("(a) Giải phẫu sai số OOF của Final #1 (S23) theo nhãn thực")
+    ax1.set_title("(a) Giải phẫu sai số OOF của S23 theo nhãn thực")
     ax1.legend(loc="lower right", frameon=True, framealpha=0.93, edgecolor=LIGHT_GRID, fontsize=8.3)
     _style_ax(ax1, "y")
 
-    # Right panel: Per-venue expected (venue, year) Test target vs Raw vs Shrunk-Aligned (S16H alpha=0.50)
     cfg = load_config(root / "configs/session16_dm.yaml")
     raw_tr, raw_te, _ = load_raw_datasets(cfg)
     tr_df = clean_dataframe(raw_tr, is_train=True, id_threshold=713)
@@ -431,19 +415,19 @@ def build_fig4_error_and_calibration(root: Path, out_dir: Path) -> None:
 
     for i in range(len(vkeys)):
         drift = a_pct[i] - t_pct[i]
-        ax2.text(i + w, a_pct[i] + 1.2, f"{drift:+.2f}pp", ha="center", va="bottom", fontsize=8.3, fontweight="bold", color=TEAL)
-        ax2.text(i - w, t_pct[i] + 1.2, f"{t_pct[i]:.1f}%", ha="center", va="bottom", fontsize=7.8, color=NAVY)
+        ax2.text(i + w, a_pct[i] + 1.4, f"{drift:+.2f}pp", ha="center", va="bottom", fontsize=8.3, fontweight="bold", color=TEAL)
+        ax2.text(i - w, t_pct[i] + 1.4, f"{t_pct[i]:.1f}%", ha="center", va="bottom", fontsize=7.8, color=NAVY)
 
     ax2.set_xticks(x)
     ax2.set_xticklabels(vlabels, fontweight="bold")
-    ax2.set_ylim(0, 102)
+    ax2.set_ylim(0, 104)
     ax2.set_ylabel("Tỷ lệ kỳ vọng bài đáng đọc trên Test (%)")
     ax2.set_title("(b) Kiểm soát dịch chuyển tiên nghiệm theo hội nghị (max |Δ| = 0.79pp)")
     ax2.legend(loc="upper left", frameon=True, framealpha=0.93, edgecolor=LIGHT_GRID, fontsize=8.3)
     _style_ax(ax2, "y")
 
     fig.tight_layout()
-    fig.savefig(out_dir / "fig4_error_analysis_and_calibration.png", dpi=300)
+    fig.savefig(out_dir / "fig4_error_analysis_and_calibration.png", dpi=300, bbox_inches="tight", pad_inches=0.14)
     plt.close(fig)
 
 
@@ -460,13 +444,15 @@ def main() -> None:
     shutil.copy2(logo_src, overleaf_dir / "hcmut.png")
 
     build_fig1_eda_regime_shift(root, fig_dir)
-    build_fig2_trajectory_and_cutoff(root, fig_dir)
+    build_fig2_public_private_shakeup(root, fig_dir)
     build_fig3_orthogonality_and_venues(root, fig_dir)
     build_fig4_error_and_calibration(root, fig_dir)
 
+    from PIL import Image
     for p in sorted(fig_dir.glob("*.png")):
-        print(f"Generated {p.relative_to(root)} ({p.stat().st_size / 1024:.1f} KB)")
-    print(f"Copied logo -> {(overleaf_dir / 'hcmut.png').relative_to(root)}")
+        with Image.open(p) as im:
+            print(f"Generated {p.relative_to(root)} | {im.size[0]}x{im.size[1]}px | dpi={im.info.get('dpi')} | {p.stat().st_size / 1024:.1f} KB")
+    print(f"Logo intact -> {(overleaf_dir / 'hcmut.png').relative_to(root)}")
 
 
 if __name__ == "__main__":

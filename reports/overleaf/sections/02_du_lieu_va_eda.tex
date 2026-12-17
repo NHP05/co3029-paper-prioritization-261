@@ -3,14 +3,15 @@
 
 \subsection{Tổng quan tập dữ liệu và phân bố nhãn theo chế độ miền}
 
-Toàn bộ kho bài báo thô gồm $3{,}090$ bản ghi ($2{,}494$ dòng huấn luyện và $596$ dòng kiểm tra), có mã băm bất biến được kiểm chứng tự động qua \texttt{tests/raw\_snapshot.py}. Phân tích phân bố theo trục \texttt{id}, hội nghị (\texttt{venue}), năm (\texttt{year}) và nhãn thứ bậc (\texttt{Label}) bộc lộ một ranh giới phân vùng sắc nét tại \texttt{id = 713}, tóm tắt chi tiết tại Bảng~\ref{tab:eda_summary} và Bảng~\ref{tab:venue_dist}.
+Toàn bộ kho bài báo thô gồm $3{,}090$ bản ghi ($2{,}494$ dòng huấn luyện và $596$ dòng kiểm tra), có mã băm bất biến được kiểm chứng tự động qua \code{tests/raw\_snapshot.py}. Phân tích phân bố theo trục \texttt{id}, hội nghị (\texttt{venue}), năm (\texttt{year}) và nhãn thứ bậc (\texttt{Label}) bộc lộ một ranh giới phân vùng sắc nét tại \texttt{id = 713}, tóm tắt chi tiết tại Bảng~\ref{tab:eda_summary} và Bảng~\ref{tab:venue_dist}.
 
 \begin{table}[H]
 \centering
 \caption{Thống kê tổng quan phân vùng tập huấn luyện và tập kiểm tra từ \texttt{data/raw/}.}
 \label{tab:eda_summary}
-\small
-\begin{tabular}{lrrrrrrr}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{Y r r r r r r r}
 \toprule
 \textbf{Tập con dữ liệu} & \textbf{Số bài} & \textbf{L1} & \textbf{L2} & \textbf{L3} & \textbf{L4} & \textbf{L5} & \textbf{Tỷ lệ $y>1$} \\
 \midrule
@@ -20,15 +21,16 @@ Train miền cũ (\texttt{id < 713}: \texttt{iclp, kr}) & 713 & 180 & 143 & 121 
 \midrule
 \textbf{Test ẩn nhãn (\texttt{Test.csv}, 2016--2025)} & \textbf{596} & --- & --- & --- & --- & --- & \textit{ẩn nhãn} \\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{table}
 
 \begin{table}[H]
 \centering
 \caption{Phân bố theo hội nghị giữa miền cũ (\texttt{id < 713}), miền đích (\texttt{id >= 713}) và tập kiểm tra.}
 \label{tab:venue_dist}
-\small
-\begin{tabular}{lrrrrrr}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{Y r r r r r r}
 \toprule
 \textbf{Hội nghị} & \textbf{Train \texttt{<713}} & \textbf{Train \texttt{>=713}} & \textbf{Tỷ trọng \texttt{>=713}} & \textbf{Tỷ lệ $y>1$ (\texttt{>=713})} & \textbf{Test (596)} & \textbf{Tỷ trọng Test} \\
 \midrule
@@ -40,45 +42,46 @@ Train miền cũ (\texttt{id < 713}: \texttt{iclp, kr}) & 713 & 180 & 143 & 121 
 \midrule
 \textbf{Tổng} & \textbf{713} & \textbf{1{,}781} & \textbf{100{,}00\%} & \textbf{59{,}40\%} & \textbf{596} & \textbf{100{,}00\%} \\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{table}
 
 Ba đặc trưng phân bố nổi bật được xác lập từ hai bảng trên:
 \begin{enumerate}
-  \item \textbf{Dịch chuyển chế độ (\textit{Regime Shift}) tại \texttt{id = 713}:} Toàn bộ 456 bài \texttt{iclp} chỉ nằm ở \texttt{id < 713} và hoàn toàn vắng mặt ở tập kiểm tra; tỷ lệ bài đáng đọc ở miền cũ là $74{,}75\%$ (với tới $20{,}34\%$ bài nhãn 5), cao hơn hẳn miền đích \texttt{id >= 713} ($59{,}40\%$, chỉ $7{,}13\%$ bài nhãn 5). Ngược lại, tỷ trọng 4 hội nghị (\texttt{cav}, \texttt{lics}, \texttt{kr}, \texttt{lpnmr}) và khoảng năm xuất bản ($2016$--$2025$) giữa \texttt{Train >= 713} và \texttt{Test} gần như khớp nhau hoàn toàn (chênh lệch lớn nhất chỉ $2{,}66$ điểm phần trăm ở \texttt{kr}).
+  \item \textbf{Dịch chuyển chế độ (\textit{Regime Shift}) tại \texttt{id = 713}:} Toàn bộ 456 bài \texttt{iclp} chỉ nằm ở \texttt{id < 713} và hoàn toàn vắng mặt ở tập kiểm tra; tỷ lệ bài đáng đọc ở miền cũ là $74{,}75\%$ (với $20{,}34\%$ bài nhãn 5), cao hơn hẳn miền đích \texttt{id >= 713} ($59{,}40\%$, chỉ $7{,}13\%$ bài nhãn 5). Ngược lại, tỷ trọng 4 hội nghị (\texttt{cav}, \texttt{lics}, \texttt{kr}, \texttt{lpnmr}) và khoảng năm xuất bản ($2016$--$2025$) giữa \texttt{Train >= 713} và \texttt{Test} gần như khớp nhau hoàn toàn (chênh lệch lớn nhất chỉ $2{,}66$ điểm phần trăm ở \texttt{kr}).
   \item \textbf{Mất cân bằng nhãn thứ bậc theo từng hội nghị:} \texttt{LPNMR} có tỷ lệ đáng đọc rất cao ($81{,}90\%$), tiếp đến là \texttt{KR} ($71{,}78\%$), trong khi \texttt{CAV} ($54{,}34\%$) và \texttt{LICS} ($52{,}32\%$) gần như cân bằng $50/50$ và tập trung dày đặc các bài nhãn $2$ sát biên.
-  \item \textbf{Chất lượng dữ liệu, giá trị khuyết và bản ghi đặc biệt:} Trường \texttt{doi} đầy đủ $100\%$ ($0$ giá trị khuyết ở cả Train và Test), nhưng trường \texttt{authors} bị khuyết ở $192/2{,}494$ bài Train ($124$ bài thuộc \texttt{id >= 713}) và $41/596$ bài Test. Có $7$ cặp trùng lặp không tầm thường trong \texttt{id >= 713} ($1{,}774$ nhóm duy nhất trên $1{,}781$ bài). Đặc biệt, kiểm toán văn bản phát hiện \textbf{$73/73$ ($100\%$)} bản ghi tiêu đề phi-bài-báo (lời nói đầu, ban tổ chức, mục lục, bài giảng mời không có nội dung khoa học đầy đủ) trong tập huấn luyện đều mang nhãn $\text{Label} = 1$, tương ứng với \textbf{$16/596$} bản ghi tương tự trong tập kiểm tra.
+  \item \textbf{Chất lượng dữ liệu, giá trị khuyết và bản ghi đặc biệt:} Trường \texttt{doi} đầy đủ $100\%$ ($0$ giá trị khuyết ở cả Train và Test), nhưng trường \texttt{authors} bị khuyết ở $192/2{,}494$ bài Train ($124$ bài thuộc \texttt{id >= 713}) và $41/596$ bài Test. Có $7$ cặp trùng lặp không tầm thường trong \texttt{id >= 713} ($1{,}774$ nhóm duy nhất trên $1{,}781$ bài). Đặc biệt, kiểm toán văn bản phát hiện \textbf{$73/73$ ($100\%$)} bản ghi tiêu đề phi-bài-báo (lời nói đầu, ban tổ chức, mục lục, trang đầu mục) trong tập huấn luyện đều mang nhãn $\text{Label} = 1$, tương ứng với \textbf{$16/596$} bản ghi tương tự trong tập kiểm tra.
 \end{enumerate}
 
 \subsection{Quy trình làm sạch đối xứng (\texttt{src/utils/io\_cleaner.py})}
 
 Kiểm tra mã hóa tệp thô cho thấy hai sai lệch định dạng nguy hiểm nếu không được chuẩn hóa đối xứng giữa Train và Test: (i) \texttt{train.csv} chứa $42$ tiêu đề dính thực thể HTML (\texttt{\&apos;}, \texttt{\&quot;}, \texttt{\&amp;}) trong khi bản \texttt{Test.csv} UTF-8 chứa $0$ thực thể; ngược lại (ii) \texttt{Test.csv} bị mất khoảng trắng sau dấu phẩy trên $34$ tiêu đề và $470/596$ ($78{,}9\%$) chuỗi tác giả (dạng \texttt{Algorithms,Implementation,and}), nếu không vá sẽ phá hỏng phép tách từ TF-IDF và nhận dạng tên tác giả trên tập kiểm tra.
 
-Đường ống làm sạch trong \texttt{src/utils/io\_cleaner.py} áp dụng \textbf{hoàn toàn đối xứng} trên cả Train và Test:
+Đường ống làm sạch trong \code{src/utils/io\_cleaner.py} áp dụng \textbf{hoàn toàn đối xứng} trên cả Train và Test:
 \begin{itemize}
   \item Giải mã an toàn cả tệp UTF-8 chuẩn lẫn tệp bọc RTF lịch sử; bỏ qua mọi cột phụ không tồn tại đồng thời ở hai tập; giữ nguyên bất biến dữ liệu gốc trong \texttt{data/raw/}.
-  \item Áp dụng \texttt{html.unescape} hai lần kết hợp biểu thức chính quy \texttt{re.sub(r",(?=\textbackslash S)", ", ", text)} để khôi phục đồng nhất định dạng dấu phẩy và thực thể HTML về $0$ sai lệch.
-  \item Chuẩn hóa danh sách tác giả và gán mã nhóm trùng lặp \texttt{duplicate\_group} dựa trên chuẩn hóa tiêu đề/DOI nhằm ngăn chặn tuyệt đối trùng lặp rò rỉ giữa tập huấn luyện và tập kiểm định.
-  \item Gắn cờ nhị phân tổng quát \texttt{is\_non\_paper\_header} dựa trên tập biểu thức chính quy miền kỷ yếu (ví dụ: \textit{Preface}, \textit{Front Matter}, \textit{Table of Contents}, \textit{Organizing Committee}, \textit{Author Index}), đạt độ chính xác $73/73$ nhãn 1 trên Train và xác định $16/596$ dòng tiêu đề đầu mục trên Test mà \textbf{không hardcode bất kỳ mã ID nào}.
+  \item Áp dụng \code{html.unescape} hai lần kết hợp biểu thức chính quy \texttt{re.sub(r",(?=\textbackslash S)", ", ", text)} để khôi phục đồng nhất định dạng dấu phẩy và thực thể HTML về $0$ sai lệch.
+  \item Chuẩn hóa danh sách tác giả an toàn với \code{normalize\_str\_sequence()} và gán mã nhóm trùng lặp \code{duplicate\_group} dựa trên chuẩn hóa tiêu đề/DOI nhằm ngăn chặn trùng lặp rò rỉ giữa tập huấn luyện và tập kiểm định.
+  \item Gắn cờ nhị phân tổng quát \code{is\_non\_paper\_header} dựa trên tập biểu thức chính quy miền kỷ yếu (\textit{Preface}, \textit{Front Matter}, \textit{Table of Contents}, \textit{Organizing Committee}, \textit{Author Index}), đạt độ chính xác $73/73$ nhãn 1 trên Train và xác định $16/596$ dòng tiêu đề đầu mục trên Test mà \textbf{không hardcode bất kỳ mã ID nào}.
 \end{itemize}
 
 \subsection{Làm giàu siêu dữ liệu công khai đối xứng và kiểm định độ tương đồng}
 
 Do dữ liệu gốc chỉ cung cấp tiêu đề ngắn (trung bình $\approx 8{,}5$ từ), hội nghị, năm, tác giả và DOI, mô hình thuần tiêu đề dễ nhầm lẫn các bài có thuật ngữ chung chung. Tuân thủ nghiêm ngặt \texttt{Rules.txt} Mục 7, chúng tôi xây dựng kho làm giàu học thuật đối xứng trên toàn bộ $3{,}090$ bản ghi (\texttt{Train + Test} xử lý bằng cùng một hàm phi-nhãn, lưu vĩnh viễn dưới dạng bảng \texttt{.parquet} trong \texttt{data/external/} để suy luận ngoại tuyến 100\%):
 \begin{enumerate}
-  \item \textbf{OpenAlex API (CC0) \cite{priem2022openalex} \& Semantic Scholar Academic Graph (ODC-BY) \cite{kinney2023s2}:} Truy xuất tóm tắt (\textit{abstract}), tóm tắt ngắn (\textit{TLDR}), danh sách tài liệu tham khảo (\textit{references}), các hội nghị được trích dẫn/trích dẫn lại, hồ sơ tác giả chuẩn hóa theo mã thực thể \texttt{author\_oa\_id}, cơ sở/phòng thí nghiệm (\texttt{institutions}, \texttt{country\_codes}), chỉ số ảnh hưởng chuẩn hóa lĩnh vực (\texttt{FWCI}), từ khóa, khái niệm khoa học, tiêu đề các bài được trích dẫn (\texttt{cited\_titles\_concat}), và số trang kỷ yếu (\texttt{biblio page\_count}).
+  \item \textbf{OpenAlex API (CC0) \cite{priem2022openalex} \& Semantic Scholar Academic Graph (ODC-BY) \cite{kinney2023s2}:} Truy xuất tóm tắt (\textit{abstract}), tóm tắt ngắn (\textit{TLDR}), danh sách tài liệu tham khảo (\textit{references}), các hội nghị được trích dẫn/trích dẫn lại, hồ sơ tác giả chuẩn hóa theo mã thực thể \code{author\_oa\_id}, cơ sở/phòng thí nghiệm (\texttt{institutions}, \code{country\_codes}), chỉ số ảnh hưởng chuẩn hóa lĩnh vực (\texttt{FWCI}), từ khóa, khái niệm khoa học, tiêu đề các bài được trích dẫn (\code{cited\_titles\_concat}), và số trang kỷ yếu (\texttt{biblio page\_count}).
   \item \textbf{CrossRef, OpenCitations \& arXiv API (công khai):} Bổ sung phân giải DOI, mạng trích dẫn và danh mục chuyên ngành arXiv (\texttt{cs.LO}, \texttt{cs.AI}, \texttt{cs.FL}, \texttt{cs.PL}, \texttt{cs.LG}, \texttt{cs.SE}).
-  \item \textbf{Mục lục kỷ yếu chính thức (Springer LNCS \& KR Proceedings):} Trích xuất tên chuyên mục/phiên báo cáo chính thức (\texttt{official\_section\_name}) lưu tại \texttt{data/external/dblp\_official\_tracks\_v22.parquet} (tôn trọng nghiêm ngặt cơ chế chống bot HTTP 202 của DBLP, không vượt rào).
+  \item \textbf{Mục lục kỷ yếu chính thức (Springer LNCS \& KR Proceedings):} Trích xuất tên chuyên mục/phiên báo cáo chính thức (\code{official\_section\_name}) lưu tại \code{data/external/dblp\_official\_tracks\_v22.parquet} (tôn trọng nghiêm ngặt cơ chế chống bot HTTP 202 của DBLP, không vượt rào).
 \end{enumerate}
 
-Hình~\ref{fig:eda_regime} và Bảng~\ref{tab:enrichment_parity} chứng minh mọi nguồn làm giàu đều vượt qua \textbf{Cổng đối xứng Train--Test ($|\Delta| \le 3{,}0$ điểm phần trăm)}, đảm bảo hoàn toàn không tạo ra độ lệch phân phối nhân tạo giữa tập huấn luyện và tập kiểm tra.
+Hình~\ref{fig:eda_regime} và Bảng~\ref{tab:enrichment_parity} chứng minh mọi nguồn làm giàu đều vượt qua \textbf{Cổng đối xứng Train--Test ($|\Delta| \le 3{,}0$ điểm phần trăm)}, đảm bảo không tạo ra độ lệch phân phối nhân tạo giữa tập huấn luyện và tập kiểm tra.
 
 \begin{table}[H]
 \centering
 \caption{Kiểm định độ phủ đối xứng làm giàu dữ liệu công khai giữa Train (\texttt{id >= 713}) và Test.}
 \label{tab:enrichment_parity}
-\small
-\begin{tabular}{llrrr}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{Y L{4.2cm} r r r}
 \toprule
 \textbf{Nhóm tín hiệu làm giàu} & \textbf{Nguồn công khai} & \textbf{Train \texttt{>=713}} & \textbf{Test (596)} & \textbf{$|\Delta|$ (pp)} \\
 \midrule
@@ -92,12 +95,12 @@ Số trang kỷ yếu (\texttt{v5}) & OpenAlex Biblio & 84{,}17\% & 84{,}40\% & 
 Mục lục chuyên mục chính thức & Springer LNCS / KR TOC & 44{,}24\% & 46{,}64\% & 2{,}40 \\
 Chuyên mục arXiv (\texttt{v5}) & arXiv API & 41{,}83\% & 44{,}46\% & 2{,}63 \\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{table}
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{figures/fig1_eda_regime_shift.png}
+  \includegraphics[width=0.96\textwidth, height=0.38\textheight, keepaspectratio]{figures/fig1_eda_regime_shift.png}
   \caption{Phân bố nhãn 1--5 theo chế độ miền/hội nghị (trái) và kiểm định đối xứng độ phủ làm giàu giữa Train \texttt{id>=713} với Test (phải; mọi nguồn đều đạt $|\Delta| \le 2{,}63$ điểm phần trăm).}
   \label{fig:eda_regime}
 \end{figure}

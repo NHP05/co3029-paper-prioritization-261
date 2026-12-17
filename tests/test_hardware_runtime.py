@@ -21,7 +21,7 @@ def test_detect_hardware_profile_gpu_and_cpu() -> None:
     """Hardware profile returns valid fields for both auto-detect and force_cpu."""
     prof = detect_hardware_profile(force_cpu=False)
     assert isinstance(prof, RuntimeProfile)
-    assert prof.profile_name in {"desktop_gpu", "laptop_cpu", "workstation_cpu"}
+    assert prof.profile_name in {"desktop_gpu", "laptop_cpu", "multicore_cpu"}
     assert prof.physical_cores >= 1
     assert prof.logical_cores >= prof.physical_cores
     assert prof.total_ram_gb > 0.0

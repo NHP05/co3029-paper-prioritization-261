@@ -3,58 +3,69 @@
 
 \subsection{Thông tin nộp bài chính thức và xác thực mã băm (\texttt{Rules.txt} Mục 5)}
 
-Bảng~\ref{tab:deliverables} tập hợp đầy đủ mọi định danh bắt buộc để ban giảng huấn kiểm tra mã nguồn, tái lập tệp nộp và đối chiếu kết quả trên Kaggle. Nếu kho GitHub được đặt ở chế độ riêng tư trong giai đoạn chấm điểm, nhóm đã/sẽ cấp quyền đọc cho giảng viên tại địa chỉ \texttt{tuvn@hcmut.edu.vn} theo đúng quy định \texttt{Rules.txt} Mục 5.
+Bảng~\ref{tab:deliverables} tập hợp đầy đủ mọi định danh bắt buộc để ban giảng huấn kiểm tra mã nguồn, đối chiếu kết quả chính thức trên Kaggle (Hạng \#18 Private LB, $89$ lượt nộp) và tái lập từng byte SHA-256 cho cả hai đường ống thuần 0-LLM trên CPU ngoại tuyến. Nếu kho GitHub được đặt ở chế độ riêng tư trong giai đoạn chấm điểm, nhóm đã/sẽ cấp quyền đọc cho giảng viên tại địa chỉ \texttt{tuvn@hcmut.edu.vn} theo đúng quy định \texttt{Rules.txt} Mục 5.
 
 \begin{table}[H]
 \centering
-\caption{Bảng tổng hợp thông tin định danh kho mã, hai bản nộp Private LB và mã băm SHA-256.}
+\caption{Bảng tổng hợp định danh kho mã, kết quả chính thức Kaggle và mã băm SHA-256 xác thực.}
 \label{tab:deliverables}
-\small
-\begin{tabularx}{\textwidth}{>{\bfseries}p{4.1cm}X}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{L{3.9cm} Y}
 \toprule
 \textbf{Hạng mục} & \textbf{Giá trị xác thực} \\
 \midrule
-Nhóm Kaggle & \KaggleTeamName \\
-Kho mã nguồn GitHub & \url{\GitRepoURL} (nhánh chính: \texttt{\GitBranchName}) \\
-Mã commit đóng băng mã nguồn & \texttt{\GitCodeCommit} \\
-Mã commit cuối nhánh \texttt{main} & \texttt{\GitFinalCommit} \\
-Bản chốt \#1 (Primary, Live) & \textbf{Session 23 LD1} --- Public LB \textbf{0{,}66842} --- Giữ 332/596 (55{,}70\%)\\
- & Tệp: \texttt{submissions/submission.csv} \& \texttt{submissions/archive/session23\_ld1\_066842.csv}\\
- & SHA-256: \texttt{\scriptsize 2181ccd4cb25614bcc03bd6b170cdaa0c8f625aac111e6c8515d12b6f2efcf17} \\
-Bản chốt \#2 (Orthogonal Hedge) & \textbf{Session 16 Hedge} --- Public LB \textbf{0{,}66810} --- Giữ 327/596 (54{,}87\%)\\
- & Tệp: \texttt{submissions/archive/session16\_hedge\_066810.csv}\\
- & SHA-256: \texttt{\scriptsize 91d20d8051e3213c9149c6ba1b3026ae1baed47da8b2f5aa83c5bac923f26681} \\
-Môi trường \& Hạt giống & Python 3.12 (\texttt{uv.lock} khóa cứng), \texttt{seed = 42}, 0-LLM, 0-API \\
-Kiểm thử tự động (\texttt{pytest}) & \textbf{93/93 ca kiểm thử PASS} (bao gồm chống rò rỉ, không hardcode, tái lập CPU ngoại tuyến) \\
+\textbf{Nhóm Kaggle} & \KaggleTeamName \\
+\textbf{Kết quả Private LB chính thức} & \textbf{Hạng \#18} (giảm 2 bậc từ Public \#16) $|$ Điểm tính hạng: \textbf{0{,}64226} $|$ Tổng số lượt nộp: \textbf{89} \\
+\textbf{Kho mã nguồn GitHub} & \url{\GitRepoURL} (nhánh chính: \texttt{\GitBranchName}) \\
+\textbf{Commit đóng băng mã lõi} & \hash{\GitCodeCommit} \\
+\textbf{Commit cuối nhánh \texttt{main}} & \hash{\GitFinalCommit} \\
+\midrule
+\textbf{Suất chọn \#1 (Tính hạng \#18)} &
+\textbf{Session 13 Hedge} (đối chứng lịch sử 2-LLM, đã gỡ bỏ trọng số LLM ở S18) --- Public \textbf{0{,}66876} $|$ Private \textbf{0{,}64226} $|$ Giữ 325/596 (54{,}53\%)\newline
+Lưu trữ đối chứng: \code{submissions/archive/session13\_hedge\_066876.csv} \\
+\midrule
+\textbf{Suất chọn \#2 (0-LLM Hedge)} &
+\textbf{Session 16 Hedge} (100\% 0-LLM, tái lập CPU ngoại tuyến) --- Public \textbf{0{,}66810} $|$ Private \textbf{0{,}63971} $|$ Giữ 327/596 (54{,}87\%)\newline
+Tệp: \code{submissions/archive/session16\_hedge\_066810.csv}\newline
+SHA-256: \hash{91d20d8051e3213c9149c6ba1b3026ae1baed47da8b2f5aa83c5bac923f26681} \\
+\midrule
+\textbf{Suất chọn \#3 (0-LLM Live)} &
+\textbf{Session 23 LD1} (100\% 0-LLM, tái lập CPU ngoại tuyến) --- Public \textbf{0{,}66842} $|$ Private \textbf{0{,}63549} $|$ Giữ 332/596 (55{,}70\%)\newline
+Tệp: \code{submissions/submission.csv} và \code{submissions/archive/session23\_ld1\_066842.csv}\newline
+SHA-256: \hash{2181ccd4cb25614bcc03bd6b170cdaa0c8f625aac111e6c8515d12b6f2efcf17} \\
+\midrule
+\textbf{Môi trường \& Hạt giống} & Python 3.12 (\code{uv.lock} khóa cứng phiên bản), \texttt{seed = 42}, 0-LLM, 0-API \\
+\textbf{Kiểm thử tự động (\texttt{pytest})} & \textbf{93/93 ca kiểm thử PASS} (chống rò rỉ, không hardcode, tái lập CPU ngoại tuyến) \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \subsection{Hướng dẫn tái lập chính xác trên CPU ngoại tuyến}
 
-Từ bản sao sạch của kho GitHub trên máy tính bất kỳ (không cần GPU, không cần kết nối mạng, không cần khóa API), toàn bộ môi trường và hai bản nộp Private LB được tái lập và kiểm chứng từng byte SHA-256 bằng các lệnh sau (Windows PowerShell):
+Từ bản sao sạch của kho GitHub trên bất kỳ máy tính tiêu chuẩn nào (Linux, macOS hoặc Windows; không cần GPU, không cần kết nối mạng và không cần khóa API), toàn bộ môi trường và hai đường ống 0-LLM được tái lập và kiểm chứng từng byte SHA-256 bằng các lệnh sau (ví dụ với môi trường POSIX \texttt{bash}; trên PowerShell đặt biến môi trường bằng \texttt{\$env:VAR="..."} và kiểm tra mã băm bằng \texttt{Get-FileHash -Algorithm SHA256}):
 
-\begin{lstlisting}[language=bash, caption={Lệnh cài đặt môi trường và tái lập CPU ngoại tuyến hai bản nộp chốt Private LB.}]
+\begin{lstlisting}[language=bash, caption={Lệnh cài đặt môi trường và tái lập CPU ngoại tuyến hai đường ống 0-LLM (khớp 100\% SHA-256).}]
 # 1. Cai dat moi truong khoa cung tu uv.lock
 uv sync --frozen
 
-# 2. Khoa mang & GPU, tai lap Ban chot #1 (Session 23 LD1 - 0.66842) -> submissions/submission.csv
-$env:HF_HUB_OFFLINE="1"; $env:CUDA_VISIBLE_DEVICES="-1"
-$env:OPENAI_API_KEY=""; $env:GOOGLE_API_KEY=""; $env:GEMINI_API_KEY=""
-uv run --offline --no-sync python main.py --mode evaluate --config configs/session23_ld1.yaml --profile cpu --seed 42
-Get-FileHash submissions/submission.csv -Algorithm SHA256
-# Ky vong: 2181CCD4CB25614BCC03BD6B170CDAA0C8F625AAC111E6C8515D12B6F2EFCF17
+# 2. Khoa mang & GPU, tai lap Suat #3 (Session 23 LD1 - Live submission.csv)
+HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES=-1 OPENAI_API_KEY="" GOOGLE_API_KEY="" GEMINI_API_KEY="" \
+  uv run --offline --no-sync python main.py --mode evaluate --config configs/session23_ld1.yaml --profile cpu --seed 42
+sha256sum submissions/submission.csv
+# Ky vong: 2181ccd4cb25614bcc03bd6b170cdaa0c8f625aac111e6c8515d12b6f2efcf17
 
-# 3. Tai lap Ban chot #2 (Session 16 Hedge - 0.66810, tinh lai toan bo 12 mo hinh 0-LLM)
-uv run --offline --no-sync python main.py --mode evaluate --config configs/session16_dm.yaml --profile cpu --seed 42 --output artifacts/session16_dm/replayed_s16_hedge.csv
-Get-FileHash artifacts/session16_dm/replayed_s16_hedge.csv -Algorithm SHA256
-# Ky vong: 91D20D8051E3213C9149C6BA1B3026AE1BAED47DA8B2F5AA83C5BAC923F26681
+# 3. Tai lap Suat #2 (Session 16 Hedge - tinh lai toan bo 12 mo hinh 0-LLM)
+HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES=-1 OPENAI_API_KEY="" GOOGLE_API_KEY="" GEMINI_API_KEY="" \
+  uv run --offline --no-sync python main.py --mode evaluate --config configs/session16_dm.yaml --profile cpu --seed 42 --output artifacts/session16_dm/replayed_s16_hedge.csv
+sha256sum artifacts/session16_dm/replayed_s16_hedge.csv
+# Ky vong: 91d20d8051e3213c9149c6ba1b3026ae1baed47da8b2f5aa83c5bac923f26681
 
 # 4. Chay toan bo 93 ca kiem thu tu dong
 uv run pytest -v
 \end{lstlisting}
 
-\textbf{Phần cứng tham chiếu và thời gian chạy:} Quá trình tái lập ngoại tuyến chạy trên CPU phổ thông ($\ge 8\text{ GB}$ RAM) chỉ mất $< 2$ giây cho Bản chốt \#1 (\texttt{S23 LD1}), $\approx 1{,}7$ giây cho Bản chốt \#2 (\texttt{S16 Hedge}) và $\approx 2{,}8$ phút cho toàn bộ 93 ca kiểm thử \texttt{pytest}. Nếu huấn luyện lại từ đầu toàn bộ các bộ mã hóa ngữ nghĩa phi-LLM ($\le 568$M) và 6 họ mô hình bảng, thời gian ước tính là $2$--$4$ giờ trên máy trạm có GPU CUDA 16 GB VRAM (mã nguồn tự động chuyển về CPU nếu không có GPU).
+\textbf{Yêu cầu tài nguyên và thời gian chạy tham chiếu (độc lập phần cứng):} Quá trình đánh giá và tái lập ngoại tuyến chạy hoàn toàn trên CPU đa nhân phổ thông ($\ge 8\text{ GB}$ RAM, không yêu cầu GPU rời) chỉ mất $< 2$ giây cho \texttt{S23 LD1}, $\approx 1{,}7$ giây cho \texttt{S16 Hedge} và $\approx 2{,}8$ phút cho toàn bộ 93 ca kiểm thử \texttt{pytest}. Trong trường hợp huấn luyện lại từ đầu toàn bộ các bộ mã hóa ngữ nghĩa phi-LLM ($\le 568$M) và 6 họ mô hình bảng, khuyến nghị sử dụng một GPU hỗ trợ CUDA ($\ge 16\text{ GB}$ VRAM) với thời gian ước tính $2$--$4$ giờ; mã nguồn tự động phát hiện thiết bị và số luồng khả dụng qua \code{src/utils/hardware\_runtime.py} và tự chuyển về CPU nếu không có GPU.
 
 \clearpage
 

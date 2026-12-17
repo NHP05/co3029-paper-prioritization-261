@@ -2,12 +2,12 @@
 % BAO CAO BAI TAP LON - KHAI PHA DU LIEU (CO3029) - HK261
 % Truong Dai hoc Bach Khoa - DHQG TP.HCM | Khoa KH & KT May tinh
 % ==============================================================================
-% HUONG DAN CHINH SUA NHANH TREN OVERLEAF (Chi can sua 6 dong ben duoi):
-%   Dong 11: \ClassName          -> Ma lop (vd: L01 / CC01)
-%   Dong 12: \KaggleTeamName     -> Ten nhom chinh thuc tren Kaggle
-%   Dong 13-14: \MemberOneName, \MemberOneID -> Ho ten & MSSV Thanh vien 1
-%   Dong 15-16: \MemberTwoName, \MemberTwoID -> Ho ten & MSSV Thanh vien 2
-%   Dong 20: \GitFinalCommit     -> Ma commit cuoi cua nhanh main (xem thong bao push)
+% HUONG DAN CHINH SUA NHANH TREN OVERLEAF (Chi can sua 7 dong ben duoi):
+%   Dong 15: \ClassName          -> Ma lop (vd: L01 / CC01)
+%   Dong 16: \KaggleTeamName     -> Ten nhom chinh thuc tren Kaggle
+%   Dong 17-18: \MemberOneName, \MemberOneID -> Ho ten & MSSV Thanh vien 1
+%   Dong 19-20: \MemberTwoName, \MemberTwoID -> Ho ten & MSSV Thanh vien 2
+%   Dong 24: \GitFinalCommit     -> Ma commit cuoi cua nhanh main (xem thong bao push)
 % ==============================================================================
 \newcommand{\CourseCode}{CO3029}
 \newcommand{\CourseName}{KHAI PHÁ DỮ LIỆU - CO3029}
@@ -29,16 +29,26 @@
 % Encoding & Vietnamese typography (Overleaf pdfLaTeX native)
 \usepackage[utf8]{vietnam}
 \usepackage{mathptmx}
+\usepackage{microtype}
 
-% Page geometry matching HCMUT Report.pdf template
-\usepackage[top=2.5cm, bottom=2.5cm, left=2.0cm, right=2.0cm, headheight=30pt]{geometry}
+% Page geometry matching HCMUT Report.pdf template (textwidth = 17.0cm)
+\usepackage[
+  top=2.5cm,
+  bottom=2.5cm,
+  left=2.0cm,
+  right=2.0cm,
+  headheight=30pt,
+  headsep=16pt,
+  footskip=24pt
+]{geometry}
 
 % Headers, footers & pagination
 \usepackage{fancyhdr}
 \usepackage{lastpage}
 
-% Graphics, TikZ diagrams & colors
+% Graphics, TikZ diagrams, adjustbox & colors
 \usepackage{graphicx}
+\usepackage{adjustbox}
 \usepackage{tikz}
 \usetikzlibrary{calc, positioning, arrows.meta, shapes.geometric, fit, backgrounds}
 \usepackage{xcolor}
@@ -57,26 +67,41 @@
 \newtheorem{theorem}{Định lý}[section]
 \newtheorem{proposition}[theorem]{Mệnh đề}
 
-% Tables, lists & code blocks
+% Tables, wrapping, longtable, URL & hash splitting (ZERO overflow)
 \usepackage{booktabs}
 \usepackage{longtable}
 \usepackage{array}
 \usepackage{tabularx}
 \usepackage{multirow}
+\usepackage{ragged2e}
+\usepackage{seqsplit}
+\usepackage{xurl}
 \usepackage{float}
 \usepackage{caption}
 \usepackage{enumitem}
 \usepackage{listings}
+
+% Column types with RaggedRight/Centering/RaggedLeft to eliminate Overfull \hbox
+\newcolumntype{L}[1]{>{\RaggedRight\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\Centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\RaggedLeft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
+
+% Safe breakable monospace helpers for long identifiers & SHA-256 hashes
+\DeclareRobustCommand{\code}[1]{\texttt{\footnotesize\seqsplit{#1}}}
+\DeclareRobustCommand{\hash}[1]{\texttt{\scriptsize\seqsplit{#1}}}
+
 \lstset{
-  basicstyle=\ttfamily\footnotesize,
+  basicstyle=\ttfamily\scriptsize,
   backgroundcolor=\color{softBg},
   frame=single,
   rulecolor=\color{softBorder},
   breaklines=true,
+  breakatwhitespace=false,
   columns=fullflexible,
   keepspaces=true,
-  xleftmargin=4pt,
-  xrightmargin=4pt
+  xleftmargin=3pt,
+  xrightmargin=3pt
 }
 
 % Hyperlinks (load last)
@@ -88,9 +113,11 @@
   pdftitle={Báo cáo Bài tập lớn CO3029 - Xếp hạng Ưu tiên Đọc Bài báo Khoa học}
 ]{hyperref}
 
-% Paragraph & caption formatting
+% Paragraph, line-breaking tolerance & caption formatting
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{3em}
+\hfuzz=0.5pt
 \renewcommand{\baselinestretch}{1.15}
 \captionsetup{font=small, labelfont=bf, justification=centering}
 \setlist[itemize]{topsep=3pt, itemsep=2pt, leftmargin=1.4em}

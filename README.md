@@ -4,17 +4,19 @@ End-to-end, leak-free, **100% non-generative (0-LLM, 0-API)** Data Mining pipeli
 
 ---
 
-## Final Selected Submissions (Private Leaderboard — Rules.txt §5 & §7 Compliant)
+## Final Competition Results (Public & Private Leaderboard — Rules.txt §5 & §7)
 
-| Slot | Submission | Public LB | Kept / 596 | Policy | Exact SHA-256 | Archive Path |
-|---|---|---:|---:|---|---|---|
-| **Final #1 (Primary, Default Live)** | **Session 23 (`LD1`)** | **`0.66842`** | `332` (`55.70%`) | `Exact Expected HarmonicDCG` (`gamma=0.80, alpha=0.0`) | `2181ccd4cb25614bcc03bd6b170cdaa0c8f625aac111e6c8515d12b6f2efcf17` | `submissions/archive/session23_ld1_066842.csv` |
-| **Final #2 (Orthogonal Hedge)** | **Session 16 Hedge** | **`0.66810`** | `327` (`54.87%`) | `L2 Logit Stacker` (`alpha=0.50, kappa=1.10`) | `91d20d8051e3213c9149c6ba1b3026ae1baed47da8b2f5aa83c5bac923f26681` | `submissions/archive/session16_hedge_066810.csv` |
+- **Official Final Kaggle Private Standing:** **Rank `#18`** (`▼ 2` from Public `#16`, `89` total submissions, Final Counted Private Score **`0.64226`**).
+- **3 Official Selected Submissions on Kaggle:**
 
-- **Orthogonality (`S23` vs `S16 Hedge`)**: `41` distinct kept/dropped boundary decisions (`Spearman r = 0.962`), hedging Private-LB split variance while keeping both selections strictly **0-LLM, 0-API, zero hardcoded paper IDs**, and **bit-for-bit reproducible offline on CPU**.
-- **Default Live Output**: `submissions/submission.csv` reproduces **Final #1 (`S23 LD1`, `0.66842`)** bit-for-bit (`single_best_submission_only: true`).
-- **Complete Experiment Progression (`S1` → `S27 LD5`)**:
-  `S1 0.60953` → `S2 0.63457` → `S4 0.64702` → `S6 0.65023` → `S8 0.65108` → `S9 0.65492` → `S10H 0.66528` → `S11.5 0.66535` → `S16H 0.66810` → `S18P 0.66615` → `S19H 0.66650` → `S21P 0.66732` → **`S23 LD1 0.66842`** → `S24 0.66528` → `S25 0.66270` → `S26 0.66563` → `S27 0.66524` *(historical 2-LLM experiment `S13H 0.66876` archived for transparent ablation only; all local LLMs purged in S18)*.
+| Slot | Session / Pipeline | 0-LLM Reproducible in Clean Repo | Kept / 596 | Public LB | Private LB | Gap (`Pub - Priv`) | Archive / Exact SHA-256 |
+|---|---|---|---:|---:|---:|---:|---|
+| **Selected #1 (Counted -> Rank `#18`)** | `Session 13 Hedge` (`2-LLM Vocab-Logit`, historical) | No *(local LLMs purged in S18)* | `325` (`54.53%`) | `0.66876` | **`0.64226`** | `+0.02650` | `submissions/archive/session13_hedge_066876.csv` |
+| **Selected #2 (0-LLM Hedge)** | **`Session 16 Hedge`** (`DM v9 OpenAlex v4`) | **YES (100% Offline CPU)** | `327` (`54.87%`) | `0.66810` | **`0.63971`** | `+0.02839` | `submissions/archive/session16_hedge_066810.csv` (`91d20d8051e3213c...`) |
+| **Selected #3 (0-LLM Primary, Live)** | **`Session 23 LD1`** (`Strict 10F + Expected HDG`) | **YES (100% Offline CPU)** | `332` (`55.70%`) | `0.66842` | **`0.63549`** | `+0.03293` | `submissions/archive/session23_ld1_066842.csv` (`2181ccd4cb25614b...`) |
+
+- **Post-Competition Shake-Up Finding (`41` tracked milestones):** Mean Public `0.65932` vs Mean Private `0.63598` (mean gap `+0.02333`, `std = 0.00725`). Inside the high-scoring tier (`Public >= 0.660`, $n=29$), `Spearman(Public LB, Private LB) = 0.1924`, whereas **`Spearman(CV L2_true_author_group, Private LB) = 0.5760`** (`n=17`, **3.0x stronger** generalization correlation than Public LB).
+- **Default Live Output:** `submissions/submission.csv` reproduces **Selected #3 (`S23 LD1`, `0.66842` Pub / `0.63549` Priv)** bit-for-bit (`single_best_submission_only: true`), and `configs/session16_dm.yaml` reproduces **Selected #2 (`S16 Hedge`, `0.66810` Pub / `0.63971` Priv)** bit-for-bit on CPU in `~1.7s`.
 
 ---
 
@@ -126,16 +128,15 @@ uv run python main.py --mode full --config configs/session16_dm.yaml --profile a
 
 ---
 
-## 6. Reference Hardware, Runtime & Limitations (`Rules.txt` §5.5)
+## 6. Execution Environment, Runtime & Limitations (`Rules.txt` §5.5)
 
-- **Reference Training Hardware**: Consumer desktop workstation with multi-core x86_64 CPU, `32 GB` system RAM, and `16 GB` CUDA 12.8 GPU (optional; automatically falls back to CPU).
-- **Offline CPU Verification Hardware**: Any standard CPU-only laptop/desktop (`>= 8 GB` RAM, `CUDA_VISIBLE_DEVICES=-1`, `HF_HUB_OFFLINE=1`).
-- **Runtime Estimates**:
-  - Offline CPU replay of **Final #1 (`S23 LD1`)**: **`< 2 seconds`** (CPU-only).
-  - Offline CPU replay of **Final #2 (`S16 Hedge`)** from 12 cached pure non-LLM models: **`~1.5 seconds`** (CPU-only).
-  - Full `uv run pytest -v` verification suite: **`~2.5 minutes`** (CPU-only).
-  - Full from-scratch encoder fine-tuning + tabular/kernel/TabICL training: **`~2–4 hours`** on 16 GB CUDA GPU.
-- **Known Limitations**:
-  - Public LB evaluates a single `298`-paper half of the `596`-paper test set (`SD ≈ 0.015` across random 298-splits); selecting two orthogonal pure non-LLM submissions (`S23 0.66842` and `S16 Hedge 0.66810`, 41 boundary flips apart) directly mitigates Public-to-Private variance.
-  - Full from-scratch retraining of neural encoders requires downloading public HuggingFace checkpoints once (after which `local_files_only=True` / `HF_HUB_OFFLINE=1` runs offline); offline submission evaluation requires zero downloads and zero GPU.
+- **Hardware-Agnostic Execution Requirements:** Standard Python `3.12` (`uv`) environment supporting **100% offline CPU replay** on any multi-core CPU ($\ge 16$ GB RAM recommended for full feature/model training; $\ge 8$ GB RAM for offline replay) and optional CUDA GPU acceleration ($\ge 12$ GB VRAM) for full encoder fine-tuning. Device selection (`cuda` vs `cpu`) and worker threads are dynamically auto-detected at runtime via `src/utils/hardware_runtime.py`.
+- **Runtime Estimates:**
+  - Offline CPU replay of **Selected #3 (`S23 LD1`)**: **`< 2 seconds`** (CPU-only).
+  - Offline CPU replay of **Selected #2 (`S16 Hedge`)** from 12 cached pure non-LLM models: **`~1.7 seconds`** (CPU-only).
+  - Full `uv run pytest -v` verification suite: **`~2.8 minutes`** (CPU-only).
+  - Full from-scratch encoder fine-tuning + tabular/kernel/TabICL training: **`~2–4 hours`** on a CUDA GPU ($\ge 12$ GB VRAM).
+- **Known Limitations:**
+  - Public and Private LB each evaluate a single `298`-paper half (`SD ≈ 0.019` across random 298-splits; observed mean `Pub - Priv = +0.02333`), causing weak correlation inside the high-scoring tier (`Spearman(Public, Private) = 0.1924` vs `Spearman(L2_true, Private) = 0.5760`).
+  - Full from-scratch retraining of neural encoders requires downloading public HuggingFace checkpoints once (after which `local_files_only=True` / `HF_HUB_OFFLINE=1` runs offline); offline submission replay requires zero downloads and zero GPU.
   - If this GitHub repository is set to private during course grading, grant read collaborator access to the course instructor (`tuvn@hcmut.edu.vn`) per `Rules.txt` §5.

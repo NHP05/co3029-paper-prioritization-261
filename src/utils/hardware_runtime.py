@@ -94,14 +94,14 @@ def detect_hardware_profile(force_cpu: bool = False) -> RuntimeProfile:
     elif total_ram_gb >= 24.0:
         n_jobs = max(1, min(physical_cores - 2, 16))
         prefer_disk_cache = False
-        profile_name = "desktop_gpu" if use_gpu else "workstation_cpu"
+        profile_name = "desktop_gpu" if use_gpu else "multicore_cpu"
     else:
         n_jobs = max(1, min(physical_cores - 2, 8))
         prefer_disk_cache = True
         if use_gpu and gpu_vram_gb >= 6.0:
             profile_name = "desktop_gpu"
         else:
-            profile_name = "workstation_cpu" if not use_gpu else "desktop_gpu"
+            profile_name = "multicore_cpu" if not use_gpu else "desktop_gpu"
 
     device = "cuda" if use_gpu else "cpu"
     memory_budget_gb = round(available_ram_gb * 0.70, 2)
