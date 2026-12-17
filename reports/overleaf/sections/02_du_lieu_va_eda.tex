@@ -52,7 +52,7 @@ Ba đặc trưng phân bố nổi bật được xác lập từ hai bảng trê
   \item \textbf{Chất lượng dữ liệu, giá trị khuyết và bản ghi đặc biệt:} Trường \texttt{doi} đầy đủ $100\%$ ($0$ giá trị khuyết ở cả Train và Test), nhưng trường \texttt{authors} bị khuyết ở $192/2{,}494$ bài Train ($124$ bài thuộc \texttt{id >= 713}) và $41/596$ bài Test. Có $7$ cặp trùng lặp không tầm thường trong \texttt{id >= 713} ($1{,}774$ nhóm duy nhất trên $1{,}781$ bài). Đặc biệt, kiểm toán văn bản phát hiện \textbf{$73/73$ ($100\%$)} bản ghi tiêu đề phi-bài-báo (lời nói đầu, ban tổ chức, mục lục, trang đầu mục) trong tập huấn luyện đều mang nhãn $\text{Label} = 1$, tương ứng với \textbf{$16/596$} bản ghi tương tự trong tập kiểm tra.
 \end{enumerate}
 
-\subsection{Quy trình làm sạch đối xứng (\texttt{src/utils/io\_cleaner.py})}
+\subsection{Quy trình làm sạch đối xứng (\texorpdfstring{\texttt{src/utils/io\_cleaner.py}}{src/utils/io\_cleaner.py})}
 
 Kiểm tra mã hóa tệp thô cho thấy hai sai lệch định dạng nguy hiểm nếu không được chuẩn hóa đối xứng giữa Train và Test: (i) \texttt{train.csv} chứa $42$ tiêu đề dính thực thể HTML (\texttt{\&apos;}, \texttt{\&quot;}, \texttt{\&amp;}) trong khi bản \texttt{Test.csv} UTF-8 chứa $0$ thực thể; ngược lại (ii) \texttt{Test.csv} bị mất khoảng trắng sau dấu phẩy trên $34$ tiêu đề và $470/596$ ($78{,}9\%$) chuỗi tác giả (dạng \texttt{Algorithms,Implementation,and}), nếu không vá sẽ phá hỏng phép tách từ TF-IDF và nhận dạng tên tác giả trên tập kiểm tra.
 
@@ -70,7 +70,7 @@ Do dữ liệu gốc chỉ cung cấp tiêu đề ngắn (trung bình $\approx 8
 \begin{enumerate}
   \item \textbf{OpenAlex API (CC0) \cite{priem2022openalex} \& Semantic Scholar Academic Graph (ODC-BY) \cite{kinney2023s2}:} Truy xuất tóm tắt (\textit{abstract}), tóm tắt ngắn (\textit{TLDR}), danh sách tài liệu tham khảo (\textit{references}), các hội nghị được trích dẫn/trích dẫn lại, hồ sơ tác giả chuẩn hóa theo mã thực thể \code{author\_oa\_id}, cơ sở/phòng thí nghiệm (\texttt{institutions}, \code{country\_codes}), chỉ số ảnh hưởng chuẩn hóa lĩnh vực (\texttt{FWCI}), từ khóa, khái niệm khoa học, tiêu đề các bài được trích dẫn (\code{cited\_titles\_concat}), và số trang kỷ yếu (\texttt{biblio page\_count}).
   \item \textbf{CrossRef, OpenCitations \& arXiv API (công khai):} Bổ sung phân giải DOI, mạng trích dẫn và danh mục chuyên ngành arXiv (\texttt{cs.LO}, \texttt{cs.AI}, \texttt{cs.FL}, \texttt{cs.PL}, \texttt{cs.LG}, \texttt{cs.SE}).
-  \item \textbf{Mục lục kỷ yếu chính thức (Springer LNCS \& KR Proceedings):} Trích xuất tên chuyên mục/phiên báo cáo chính thức (\code{official\_section\_name}) lưu tại \code{data/external/dblp\_official\_tracks\_v22.parquet} (tôn trọng nghiêm ngặt cơ chế chống bot HTTP 202 của DBLP, không vượt rào).
+  \item \textbf{Mục lục kỷ yếu chính thức (Springer LNCS \& KR Proceedings):} Trích xuất tên chuyên mục/phiên báo cáo chính thức (\code{official\_\allowbreak{}section\_\allowbreak{}name}) lưu tại \code{data/external/\allowbreak{}dblp\_\allowbreak{}official\_\allowbreak{}tracks\_\allowbreak{}v22.parquet} (tôn trọng nghiêm ngặt cơ chế chống bot HTTP 202 của DBLP, không vượt rào).
 \end{enumerate}
 
 Hình~\ref{fig:eda_regime} và Bảng~\ref{tab:enrichment_parity} chứng minh mọi nguồn làm giàu đều vượt qua \textbf{Cổng đối xứng Train--Test ($|\Delta| \le 3{,}0$ điểm phần trăm)}, đảm bảo không tạo ra độ lệch phân phối nhân tạo giữa tập huấn luyện và tập kiểm tra.

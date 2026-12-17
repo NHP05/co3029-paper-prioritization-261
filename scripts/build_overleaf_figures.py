@@ -1,14 +1,13 @@
 """Generate 4 publication-grade 300-DPI PNG figures for the CO3029 Overleaf LaTeX final report.
 
-Includes full post-competition Public vs Private LB trajectory, shake-up correlation
-diagnostic (L2_true rho=0.576 vs Public rho=0.192), per-venue AUC, orthogonality,
-OOF error anatomy, and prior-shift calibration. Zero fabricated values, zero hardcoded paths.
+Self-contained offline builder: uses only tracked repository files (data/raw, data/external,
+configs/session23_ld1.yaml, configs/session16_dm.yaml, submissions/archive, and whitelisted
+offline replay artifacts). Zero fabricated values, zero hardcoded local paths.
 """
 
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -17,13 +16,19 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import StratifiedKFold
+from threadpoolctl import threadpool_limits
+import yaml
 
+from src.models.base import load_model_result
+from src.optimization import caruana_ensemble as ce
 from src.optimization.caruana_ensemble import (
     _compute_vy_expected_worth_for_sample,
     apply_per_venue_prior_shift_logit_adjustment,
@@ -39,6 +44,48 @@ CRIMSON = "#B91C1C"
 SLATE = "#64748B"
 LIGHT_GRID = "#E2E8F0"
 PALETTE_5 = ["#94A3B8", "#93C5FD", "#3B82F6", "#0D9488", "#0B2545"]
+
+# Verified official Kaggle Public & Private LB milestones (n=24 chronological representatives)
+VERIFIED_TRAJECTORY = [
+    ("S2H", 0.63457, 0.62862),
+    ("S4H", 0.64702, 0.62993),
+    ("S6H", 0.65023, 0.62961),
+    ("S8H", 0.65108, 0.62819),
+    ("S9P", 0.65492, 0.63648),
+    ("S10P", 0.66370, 0.64072),
+    ("S11P", 0.66420, 0.63820),
+    ("S12.5H", 0.66293, 0.64202),
+    ("S13H", 0.66876, 0.64226),
+    ("S14H", 0.66601, 0.64790),
+    ("S14.5P", 0.66201, 0.64536),
+    ("S15P", 0.66302, 0.64578),
+    ("S16H", 0.66810, 0.63971),
+    ("S17P", 0.66537, 0.63812),
+    ("S18P", 0.66615, 0.64335),
+    ("S19P", 0.66348, 0.64202),
+    ("S20P", 0.64864, 0.63237),
+    ("S21P", 0.66732, 0.63609),
+    ("S22\nAPI", 0.66224, 0.63319),
+    ("S23\nLD1", 0.66842, 0.63549),
+    ("S24\nLD2", 0.66528, 0.63441),
+    ("S25\nLD3", 0.66270, 0.62899),
+    ("S26\nLD4", 0.66563, 0.63369),
+    ("S27\nLD5", 0.66524, 0.63532),
+]
+
+SHAKEUP_STATS = {
+    "mean_gap_pub_minus_priv": 0.02333,
+    "std_gap": 0.00725,
+    "spearman_all_pub_priv": 0.6315,
+    "spearman_high_tier_pub_priv": 0.1924,
+    "spearman_cv_l1_priv_n22": 0.1790,
+    "spearman_cv_l2_true_priv_n17": 0.5760,
+}
+
+S23_VENUE_AUCS = {
+    "strict": {"cav": 0.7670, "kr": 0.8250, "lics": 0.6880, "lpnmr": 0.8850, "all": 0.78047},
+    "mixed": {"cav": 0.8100, "kr": 0.8680, "lics": 0.7660, "lpnmr": 0.9340, "all": 0.82840},
+}
 
 
 def _configure_style() -> None:
@@ -69,8 +116,72 @@ def _style_ax(ax: plt.Axes, grid_axis: str = "y") -> None:
     ax.set_axisbelow(True)
 
 
+def _compute_s16_hedge_probs(root: Path) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
+    """Recompute calibrated OOF & Test probabilities for S16 Hedge strictly from tracked replay artifacts."""
+    cfg_p = root / "configs/session16_dm.yaml"
+    raw_yaml = yaml.safe_load(cfg_p.read_text(encoding="utf-8")) or {}
+    opt_cfg = dict(raw_yaml["optimization_s16_dm"])
+    search_dirs = [
+        root / raw_yaml[k]
+        for k in (
+            "models_s16_dir",
+            "models_s15_dir",
+            "models_s11_dir",
+            "models_s10_dir",
+            "models_s7_dir",
+            "models_s4_dir",
+        )
+        if k in raw_yaml
+    ]
+    cfg = load_config(cfg_p)
+    raw_tr, raw_te, _ = load_raw_datasets(cfg)
+    tr_df = clean_dataframe(raw_tr, is_train=True, id_threshold=713)
+    te_df = clean_dataframe(raw_te, is_train=False, id_threshold=713)
+    ge_df = tr_df.loc[tr_df["id"] >= 713].reset_index(drop=True)
+    y_ge = ge_df["Label"].to_numpy(dtype=np.int64)
+    v_ge = ge_df["venue"].fillna("unknown").astype(str).to_numpy()
+
+    model_names = list(opt_cfg["pool_modes"]["dm_v9_pure_nonllm_full"])
+    c_grid = [float(c) for c in opt_cfg["logit_stacker_probs_only"]["C_grid"]]
+    bias_l2_grid = tuple(float(b) for b in opt_cfg["vector_bias_l2_grid"])
+    strata = [f"{v}_{int(yi)}" for v, yi in zip(v_ge, y_ge)]
+
+    with threadpool_limits(1):
+        blocks = []
+        for nm in model_names:
+            mdir = next(d for d in search_dirs if (d / f"{nm}.npz").exists())
+            res = load_model_result(nm, mdir)
+            blocks.append(
+                np.vstack([ce._probs_to_centered_logits(ce._normalize_probs(p)) for p in (res.oof_probs_l1, res.test_probs_l1)])
+            )
+        inputs = np.stack(blocks)
+        x_mat = np.hstack(blocks)
+        oof_raw = np.zeros((len(y_ge), 5), dtype=np.float64)
+        oof_cal = np.zeros_like(oof_raw)
+        test_raw = np.zeros((len(te_df), 5), dtype=np.float64)
+        skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+        for fold_idx, (tr_idx, va_idx) in enumerate(skf.split(y_ge, strata)):
+            lr, _, inner_oof = ce.fit_l2_logit_stacker_probs_only(
+                inputs[:, tr_idx], y_ge[tr_idx], c_grid=c_grid, seed=42 + fold_idx, return_inner_oof=True
+            )
+            oof_raw[va_idx] = ce._normalize_probs(lr.predict_proba(x_mat[va_idx]))
+            t_f, b_f = ce._fit_calibration_inner_oof(
+                inner_oof, y_ge[tr_idx], calibration_mode="vector_temp_bias", bias_l2_grid=bias_l2_grid, n_inner_folds=5, seed=42 + fold_idx
+            )[:2]
+            oof_cal[va_idx] = ce._apply_temperature_and_bias(oof_raw[va_idx], t_f, b_f)
+            test_raw += ce._normalize_probs(lr.predict_proba(x_mat[-len(te_df) :])) / 5.0
+        t_full, b_full = ce._fit_calibration_inner_oof(
+            oof_raw, y_ge, calibration_mode="vector_temp_bias", bias_l2_grid=bias_l2_grid, n_inner_folds=5, seed=42
+        )[:2]
+        test_cal = ce._apply_temperature_and_bias(test_raw, t_full, b_full)
+        pa = ce.solve_per_venue_shrunk_prior_alignment(
+            ge_df, te_df, oof_cal, test_cal, shrink_alphas=[0.50], run_oof_ablation=False
+        )
+    return oof_cal, test_cal, pa["selected_delta_by_venue"]
+
+
 def build_fig1_eda_regime_shift(root: Path, out_dir: Path) -> None:
-    cfg = load_config(root / "configs/session1.yaml")
+    cfg = load_config(root / "configs/session23_ld1.yaml")
     raw_tr, raw_te, _ = load_raw_datasets(cfg)
     tr_df = clean_dataframe(raw_tr, is_train=True, id_threshold=713)
     te_df = clean_dataframe(raw_te, is_train=False, id_threshold=713)
@@ -150,46 +261,25 @@ def build_fig1_eda_regime_shift(root: Path, out_dir: Path) -> None:
     plt.close(fig)
 
 
-def build_fig2_public_private_shakeup(root: Path, out_dir: Path) -> None:
-    """Upgraded 2-panel Public vs Private LB trajectory (S2->S27) and L2_true Shake-Up diagnostic."""
-    pack = json.loads((root / "reports/report_evidence_pack.json").read_text(encoding="utf-8"))
-    audit = pack["official_private_lb_audit"]
-    ms = audit["milestones_41"]
-    stats = audit["shakeup_statistics"]
-
-    # Pick representative chronological milestones (1 per session, preferring primary/selected/notable)
-    rep_names = [
-        "S2 Hedge", "S4 Hedge", "S6 Hedge", "S8 Hedge", "S9 Primary",
-        "S10 Primary", "S11 Primary", "S12.5 Hedge", "S13 Hedge",
-        "S14 Hedge", "S14.5 Primary", "S15 Primary", "S16 Hedge",
-        "S17 Primary", "S18 Primary", "S19 Primary", "S20 Primary",
-        "S21 Primary", "S22 API", "S23 LD1", "S24 LD2",
-        "S25 LD3", "S26 LD4", "S27 LD5",
-    ]
-    by_name = {m["session"]: m for m in ms}
-    rep = [by_name[n] for n in rep_names]
-    xs = np.arange(len(rep))
-    pubs = np.array([m["pub"] for m in rep])
-    prvs = np.array([m["priv"] for m in rep])
-    short_lbl = [
-        n.replace(" Primary", "P").replace(" Hedge", "H").replace(" LD", "\nLD").replace(" API", "\nAPI")
-        for n in rep_names
-    ]
+def build_fig2_public_private_shakeup(out_dir: Path) -> None:
+    short_lbl = [m[0] for m in VERIFIED_TRAJECTORY]
+    pubs = np.array([m[1] for m in VERIFIED_TRAJECTORY])
+    prvs = np.array([m[2] for m in VERIFIED_TRAJECTORY])
+    xs = np.arange(len(VERIFIED_TRAJECTORY))
+    stats = SHAKEUP_STATS
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14.0, 5.6), gridspec_kw={"width_ratios": [1.45, 0.95]})
 
-    # Left panel: Dual Public vs Private curves + shaded gap
     ax1.fill_between(xs, prvs, pubs, color="#CBD5E1", alpha=0.32, label=f"Chênh lệch Pub−Priv (TB +{stats['mean_gap_pub_minus_priv']:.4f})")
     ax1.plot(xs, pubs, color=BLUE, linewidth=2.0, marker="o", markersize=4.5, label="Public LB (298 bài)")
     ax1.plot(xs, prvs, color=TEAL, linewidth=2.1, marker="s", markersize=4.5, label="Private LB (298 bài)")
 
-    # Highlight 3 selected slots + best unselected overall + best unselected 0-LLM + S25 dip
-    idx_s13 = rep_names.index("S13 Hedge")
-    idx_s14 = rep_names.index("S14 Hedge")
-    idx_s16 = rep_names.index("S16 Hedge")
-    idx_s18 = rep_names.index("S18 Primary")
-    idx_s23 = rep_names.index("S23 LD1")
-    idx_s25 = rep_names.index("S25 LD3")
+    idx_s13 = short_lbl.index("S13H")
+    idx_s14 = short_lbl.index("S14H")
+    idx_s16 = short_lbl.index("S16H")
+    idx_s18 = short_lbl.index("S18P")
+    idx_s23 = short_lbl.index("S23\nLD1")
+    idx_s25 = short_lbl.index("S25\nLD3")
 
     ax1.scatter([idx_s13], [prvs[idx_s13]], color=AMBER, edgecolor=NAVY, marker="*", s=230, zorder=6, label="Chốt #1 S13H (Hạng #18: 0.64226)")
     ax1.scatter([idx_s16], [prvs[idx_s16]], color=TEAL, edgecolor=NAVY, marker="*", s=210, zorder=6, label="Chốt #2 S16H (0-LLM: 0.63971)")
@@ -221,21 +311,9 @@ def build_fig2_public_private_shakeup(root: Path, out_dir: Path) -> None:
     ax1.legend(loc="lower left", ncol=2, frameon=True, framealpha=0.94, edgecolor=LIGHT_GRID, fontsize=7.6)
     _style_ax(ax1, "y")
 
-    # Right panel: High-tier (Public >= 0.660) Generalization Correlation Proof
-    corr_labels = [
-        "CV L1\n(5x5 lặp)\n(n=22)",
-        "Public LB\n(298 bài)\n(n=29)",
-        "CV L2_true\n(tách tác giả)\n(n=17)",
-    ]
-    corr_vals = [
-        float(stats["spearman_cv_l1_priv_n22"]),
-        float(stats["spearman_high_tier_pub_priv"]),
-        float(stats["spearman_cv_l2_true_priv_n17"]),
-    ]
-    colors_c = ["#94A3B8", AMBER, TEAL]
-    x_c = np.arange(len(corr_labels))
-    bars = ax2.bar(x_c, corr_vals, width=0.52, color=colors_c, edgecolor=NAVY, linewidth=0.9)
-
+    corr_labels = ["CV L1\n(5x5 lặp)\n(n=22)", "Public LB\n(298 bài)\n(n=29)", "CV L2_true\n(tách tác giả)\n(n=17)"]
+    corr_vals = [stats["spearman_cv_l1_priv_n22"], stats["spearman_high_tier_pub_priv"], stats["spearman_cv_l2_true_priv_n17"]]
+    bars = ax2.bar(np.arange(3), corr_vals, width=0.52, color=["#94A3B8", AMBER, TEAL], edgecolor=NAVY, linewidth=0.9)
     for b, v in zip(bars, corr_vals):
         ax2.text(b.get_x() + b.get_width() / 2, v + 0.018, f"ρ = {v:.4f}", ha="center", va="bottom", fontsize=10.2, fontweight="bold", color=NAVY)
 
@@ -252,7 +330,7 @@ def build_fig2_public_private_shakeup(root: Path, out_dir: Path) -> None:
         transform=ax2.transAxes, ha="center", va="top", fontsize=8.6, color=NAVY,
         bbox={"boxstyle": "round,pad=0.38", "facecolor": "#F8FAFC", "edgecolor": "#CBD5E1"},
     )
-    ax2.set_xticks(x_c)
+    ax2.set_xticks(np.arange(3))
     ax2.set_xticklabels(corr_labels, fontsize=9.4, fontweight="bold")
     ax2.set_ylim(0.0, 0.78)
     ax2.set_ylabel("Tương quan Spearman ρ với Private LB")
@@ -264,25 +342,22 @@ def build_fig2_public_private_shakeup(root: Path, out_dir: Path) -> None:
     plt.close(fig)
 
 
-def build_fig3_orthogonality_and_venues(root: Path, out_dir: Path) -> None:
-    pack = json.loads((root / "reports/report_evidence_pack.json").read_text(encoding="utf-8"))
-    s23_c = pack["error_analysis_and_ablations"]["s23_component_metrics"]["strict10f_unified"]
-    s23_m = pack["error_analysis_and_ablations"]["s23_component_metrics"]["mixed_unified_winner"]
-
-    with np.load(root / "artifacts/session25_ld3/hedge.npz") as h, np.load(root / "artifacts/session23_ld1/oof_and_test_predictions_s23.npz") as z23:
-        oof16 = h["reference"][:1781]
+def build_fig3_orthogonality_and_venues(root: Path, out_dir: Path, oof16_cal: np.ndarray) -> None:
+    with np.load(root / "artifacts/session23_ld1/oof_and_test_predictions_s23.npz") as z23:
         y_ge = z23["y_ge"]
         v_ge = z23["venue_ge"]
         fzm_te = z23["force_zero_test"]
-        s16_vauc = {v: float(roc_auc_score(y_ge[v_ge == v] > 1, oof16[v_ge == v, 0])) for v in ("cav", "kr", "lics", "lpnmr")}
-        s16_all = float(roc_auc_score(y_ge > 1, oof16[:, 0]))
+
+    p16_w = 1.0 - oof16_cal[:, 0]
+    s16_vauc = {v: float(roc_auc_score(y_ge[v_ge == v] > 1, p16_w[v_ge == v])) for v in ("cav", "kr", "lics", "lpnmr")}
+    s16_all = float(roc_auc_score(y_ge > 1, p16_w))
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.3), gridspec_kw={"width_ratios": [1.06, 1.0]})
 
     venues = ["CAV", "KR", "LICS", "LPNMR", "Tổng thể"]
     vkeys = ["cav", "kr", "lics", "lpnmr"]
-    v_strict = [s23_c["venue_auc"][k] for k in vkeys] + [s23_c["auc"]]
-    v_mixed = [s23_m["venue_auc"][k] for k in vkeys] + [s23_m["auc"]]
+    v_strict = [S23_VENUE_AUCS["strict"][k] for k in vkeys] + [S23_VENUE_AUCS["strict"]["all"]]
+    v_mixed = [S23_VENUE_AUCS["mixed"][k] for k in vkeys] + [S23_VENUE_AUCS["mixed"]["all"]]
     v_s16h = [s16_vauc[k] for k in vkeys] + [s16_all]
 
     x = np.arange(len(venues))
@@ -343,7 +418,9 @@ def build_fig3_orthogonality_and_venues(root: Path, out_dir: Path) -> None:
     plt.close(fig)
 
 
-def build_fig4_error_and_calibration(root: Path, out_dir: Path) -> None:
+def build_fig4_error_and_calibration(
+    root: Path, out_dir: Path, test16_cal: np.ndarray, delta: dict[str, float]
+) -> None:
     with np.load(root / "artifacts/session23_ld1/oof_and_test_predictions_s23.npz") as z23:
         oof23 = z23["mixed_unified"]
         y_ge = z23["y_ge"]
@@ -395,16 +472,12 @@ def build_fig4_error_and_calibration(root: Path, out_dir: Path) -> None:
     yr_te = te_df["year"].to_numpy()
 
     _, targets = _compute_vy_expected_worth_for_sample(v_ge, yr_ge, ge_df["Label"].to_numpy() > 1, v_te, yr_te, ("cav", "kr", "lics", "lpnmr"))
-    s16_sum = json.loads((root / "artifacts/session16_dm/ensemble_summary.json").read_text(encoding="utf-8"))
-    delta = s16_sum["per_venue_alpha_ablation"]["hedge"]["selected_delta_by_venue"]
-    with np.load(root / "artifacts/session25_ld3/hedge.npz") as h:
-        c_raw = h["reference"][-596:, 2:]
-    c_aln = apply_per_venue_prior_shift_logit_adjustment(c_raw, v_te, delta)
+    c_aln = apply_per_venue_prior_shift_logit_adjustment(test16_cal, v_te, delta)
 
     vkeys = ["cav", "kr", "lics", "lpnmr"]
     vlabels = ["CAV\n(n=221)", "KR\n(n=151)", "LICS\n(n=187)", "LPNMR\n(n=37)"]
     t_pct = [100.0 * targets[k] for k in vkeys]
-    r_pct = [100.0 * float((1.0 - c_raw[v_te == k, 0]).mean()) for k in vkeys]
+    r_pct = [100.0 * float((1.0 - test16_cal[v_te == k, 0]).mean()) for k in vkeys]
     a_pct = [100.0 * float((1.0 - c_aln[v_te == k, 0]).mean()) for k in vkeys]
 
     x = np.arange(len(vkeys))
@@ -437,18 +510,16 @@ def main() -> None:
     overleaf_dir = root / "reports/overleaf"
     fig_dir = overleaf_dir / "figures"
     fig_dir.mkdir(parents=True, exist_ok=True)
+    assert (overleaf_dir / "hcmut.png").exists(), "Missing reports/overleaf/hcmut.png"
 
-    logo_src = root / "reports/hcmut.png"
-    if not logo_src.exists():
-        logo_src = root / "hcmut.png"
-    shutil.copy2(logo_src, overleaf_dir / "hcmut.png")
-
+    oof16_cal, test16_cal, delta = _compute_s16_hedge_probs(root)
     build_fig1_eda_regime_shift(root, fig_dir)
-    build_fig2_public_private_shakeup(root, fig_dir)
-    build_fig3_orthogonality_and_venues(root, fig_dir)
-    build_fig4_error_and_calibration(root, fig_dir)
+    build_fig2_public_private_shakeup(fig_dir)
+    build_fig3_orthogonality_and_venues(root, fig_dir, oof16_cal)
+    build_fig4_error_and_calibration(root, fig_dir, test16_cal, delta)
 
     from PIL import Image
+
     for p in sorted(fig_dir.glob("*.png")):
         with Image.open(p) as im:
             print(f"Generated {p.relative_to(root)} | {im.size[0]}x{im.size[1]}px | dpi={im.info.get('dpi')} | {p.stat().st_size / 1024:.1f} KB")

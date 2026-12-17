@@ -2,12 +2,19 @@
 % BAO CAO BAI TAP LON - KHAI PHA DU LIEU (CO3029) - HK261
 % Truong Dai hoc Bach Khoa - DHQG TP.HCM | Khoa KH & KT May tinh
 % ==============================================================================
+\documentclass[12pt,a4paper]{article}
+
+% Encoding & Vietnamese typography (Overleaf pdfLaTeX native)
+\usepackage[utf8]{vietnam}
+\usepackage{mathptmx}
+
+% ==============================================================================
 % HUONG DAN CHINH SUA NHANH TREN OVERLEAF (Chi can sua 7 dong ben duoi):
-%   Dong 15: \ClassName          -> Ma lop (vd: L01 / CC01)
-%   Dong 16: \KaggleTeamName     -> Ten nhom chinh thuc tren Kaggle
-%   Dong 17-18: \MemberOneName, \MemberOneID -> Ho ten & MSSV Thanh vien 1
-%   Dong 19-20: \MemberTwoName, \MemberTwoID -> Ho ten & MSSV Thanh vien 2
-%   Dong 24: \GitFinalCommit     -> Ma commit cuoi cua nhanh main (xem thong bao push)
+%   Dong 23: \ClassName          -> Ma lop (vd: L01 / CC01)
+%   Dong 24: \KaggleTeamName     -> Ten nhom chinh thuc tren Kaggle
+%   Dong 25-26: \MemberOneName, \MemberOneID -> Ho ten & MSSV Thanh vien 1
+%   Dong 27-28: \MemberTwoName, \MemberTwoID -> Ho ten & MSSV Thanh vien 2
+%   Dong 32: \GitFinalCommit     -> Ma commit cuoi cua nhanh main (pure ASCII)
 % ==============================================================================
 \newcommand{\CourseCode}{CO3029}
 \newcommand{\CourseName}{KHAI PHÁ DỮ LIỆU - CO3029}
@@ -21,24 +28,17 @@
 \newcommand{\GitRepoURL}{https://github.com/NHP05/co3029-paper-prioritization-261}
 \newcommand{\GitBranchName}{main}
 \newcommand{\GitCodeCommit}{08784f252659c99801b01fad5fcadbe09e46bb65}
-\newcommand{\GitFinalCommit}{[CẬP NHẬT COMMIT HASH CUỐI CỦA NHÁNH main SAU KHI PUSH]}
+\newcommand{\GitFinalCommit}{[UPDATE-MAIN-COMMIT-HASH]}
 % ==============================================================================
 
-\documentclass[12pt,a4paper]{article}
-
-% Encoding & Vietnamese typography (Overleaf pdfLaTeX native)
-\usepackage[utf8]{vietnam}
-\usepackage{mathptmx}
-\usepackage{microtype}
-
-% Page geometry matching HCMUT Report.pdf template (textwidth = 17.0cm)
+% Page geometry matching HCMUT Report.pdf template (textwidth = 17.0cm, headheight = 42pt)
 \usepackage[
-  top=2.5cm,
+  top=2.8cm,
   bottom=2.5cm,
   left=2.0cm,
   right=2.0cm,
-  headheight=30pt,
-  headsep=16pt,
+  headheight=42pt,
+  headsep=14pt,
   footskip=24pt
 ]{geometry}
 
@@ -67,15 +67,15 @@
 \newtheorem{theorem}{Định lý}[section]
 \newtheorem{proposition}[theorem]{Mệnh đề}
 
-% Tables, wrapping, longtable, URL & hash splitting (ZERO overflow)
+% Tables, wrapping, longtable, URL breaking (clean pdfLaTeX stack)
 \usepackage{booktabs}
 \usepackage{longtable}
 \usepackage{array}
 \usepackage{tabularx}
 \usepackage{multirow}
 \usepackage{ragged2e}
-\usepackage{seqsplit}
 \usepackage{xurl}
+\urlstyle{tt}
 \usepackage{float}
 \usepackage{caption}
 \usepackage{enumitem}
@@ -87,9 +87,9 @@
 \newcolumntype{R}[1]{>{\RaggedLeft\arraybackslash}p{#1}}
 \newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
 
-% Safe breakable monospace helpers for long identifiers & SHA-256 hashes
-\DeclareRobustCommand{\code}[1]{\texttt{\footnotesize\seqsplit{#1}}}
-\DeclareRobustCommand{\hash}[1]{\texttt{\scriptsize\seqsplit{#1}}}
+% Crash-proof monospace helpers (100% safe under pdfLaTeX + UTF-8)
+\DeclareRobustCommand{\code}[1]{\texttt{\footnotesize #1}}
+\DeclareRobustCommand{\hash}[1]{\texttt{\scriptsize #1}}
 
 \lstset{
   basicstyle=\ttfamily\scriptsize,
@@ -104,13 +104,14 @@
   xrightmargin=3pt
 }
 
-% Hyperlinks (load last)
+% Hyperlinks (load last; pure ASCII pdftitle + unicode option for 0 warnings)
 \usepackage[
+  unicode,
   colorlinks=true,
   linkcolor=hcmutDark,
   citecolor=accentBlue,
   urlcolor=accentBlue,
-  pdftitle={Báo cáo Bài tập lớn CO3029 - Xếp hạng Ưu tiên Đọc Bài báo Khoa học}
+  pdftitle={CO3029 Data Mining Final Report}
 ]{hyperref}
 
 % Paragraph, line-breaking tolerance & caption formatting

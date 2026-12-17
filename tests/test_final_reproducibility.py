@@ -52,7 +52,7 @@ def _offline_env(extra: dict[str, str] | None = None) -> dict[str, str]:
 def test_invariants_raw_archives_and_assets() -> None:
     """Confirm raw competition data, logo asset, specs, and immutable submission archives are intact."""
     assert_raw_snapshot(ROOT)
-    assert (ROOT / "reports/hcmut.png").exists()
+    assert (ROOT / "reports/overleaf/hcmut.png").exists()
     for spec in ("Overview.txt", "Data_description.txt", "Rules.txt"):
         assert (ROOT / "docs/specs" / spec).exists(), f"Missing spec: {spec}"
 

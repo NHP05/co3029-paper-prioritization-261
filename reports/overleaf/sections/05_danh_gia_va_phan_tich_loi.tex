@@ -5,8 +5,8 @@
 
 Để so sánh các phương pháp công bằng trên cùng phân hoạch và cùng quy tắc chấm điểm (\texttt{Rules.txt} Mục 7), chúng tôi xây dựng ba tầng kiểm định chéo chuẩn hóa trên tập miền đích \texttt{id >= 713} ($n=1{,}781$), kết hợp kiểm thử bất biến nhiễu nhãn (\textit{label-perturbation invariance}):
 \begin{enumerate}
-  \item \textbf{Tầng 1 (\texttt{L1} $5 \times 5$ Repeated StratifiedGroupKFold \& \texttt{Strict 10-Fold}):} Phân tầng theo cặp \texttt{(venue, Label)} và gom nhóm bắt buộc theo \code{duplicate\_group} (đảm bảo $0$ bài trùng lặp nằm khác phía Train--Val). Các bài miền cũ \texttt{id < 713} chỉ được phép vào tập huấn luyện nội fold, không bao giờ xuất hiện ở tập đánh giá.
-  \item \textbf{Tầng 2 (\code{L2\_true\_author\_group} 5-Fold):} Tách theo thành phần liên thông của đồ thị thực thể tác giả \code{author\_oa\_id}, đảm bảo \textbf{0\% giao nhau về tác giả} giữa tập huấn luyện và tập kiểm định, đo lường trung thực năng lực khái quát hóa trên tác giả mới.
+  \item \textbf{Tầng 1 (\texttt{L1} $5 \times 5$ Repeated StratifiedGroupKFold \& \texttt{Strict 10-Fold}):} Phân tầng theo cặp \texttt{(venue, Label)} và gom nhóm bắt buộc theo \code{duplicate\_\allowbreak{}group} (đảm bảo $0$ bài trùng lặp nằm khác phía Train--Val). Các bài miền cũ \texttt{id < 713} chỉ được phép vào tập huấn luyện nội fold, không bao giờ xuất hiện ở tập đánh giá.
+  \item \textbf{Tầng 2 (\code{L2\_\allowbreak{}true\_\allowbreak{}author\_\allowbreak{}group} 5-Fold):} Tách theo thành phần liên thông của đồ thị thực thể tác giả \code{author\_\allowbreak{}oa\_\allowbreak{}id}, đảm bảo \textbf{0\% giao nhau về tác giả} giữa tập huấn luyện và tập kiểm định, đo lường trung thực năng lực khái quát hóa trên tác giả mới.
   \item \textbf{Mô phỏng đúng cơ chế chấm 298 bài:} Trên mỗi tập dự đoán ngoài mẫu, chạy cố định $1{,}000$ lần rút ngẫu nhiên $596$ bài chia đôi thành hai nửa $298$ bài ($2{,}000$ lần chấm với \texttt{seed=42}) để ghi nhận đồng thời $\text{Mean HDG@298}$, phân vị rủi ro $\text{P10}$, độ lệch chuẩn $\text{SD}$, hai thành phần $Q$ và $R$, Binary $\text{AUC}$, tương quan thứ bậc có điều kiện $\text{Cond }\rho$ (trên $y>1$), và $\text{Calibrated LogLoss}$ 5 lớp.
 \end{enumerate}
 
@@ -20,7 +20,7 @@ Sau $89$ lượt nộp xuyên suốt $27$ phiên thực nghiệm, cuộc thi cô
 \label{tab:selected_3}
 \footnotesize
 \setlength{\tabcolsep}{3.5pt}
-\begin{tabularx}{\textwidth}{L{2.6cm} Y C{2.2cm} R{1.9cm} R{1.25cm} R{1.25cm} R{1.25cm}}
+\begin{tabularx}{\textwidth}{@{}L{2.6cm} Y C{2.2cm} R{1.9cm} R{1.25cm} R{1.25cm} R{1.30cm}@{}}
 \toprule
 \textbf{Suất chọn Kaggle} & \textbf{Phiên / Đường ống} & \textbf{0-LLM tái lập} & \textbf{Giữ Test} & \textbf{Public} & \textbf{Private} & \textbf{Chênh} \\
 \midrule
@@ -33,22 +33,22 @@ Sau $89$ lượt nộp xuyên suốt $27$ phiên thực nghiệm, cuộc thi cô
 
 Bảng~\ref{tab:evolution} (trình bày dạng bảng đa trang \texttt{longtable} không cắt xén) và Hình~\ref{fig:trajectory} tổng hợp toàn bộ $41$ cặp điểm Public--Private LB xác thực từ Phiên 2 đến Phiên 27 (cùng mốc khởi điểm S1), bao gồm đầy đủ cả các đột phá dương tính lẫn các thử nghiệm âm tính.
 
-{\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{longtable}{L{1.45cm} L{4.35cm} C{1.05cm} R{1.15cm} R{1.25cm} R{1.25cm} R{1.25cm} L{2.85cm}}
+{\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{longtable}{@{}L{1.25cm} L{4.15cm} C{1.05cm} R{1.15cm} R{1.20cm} R{1.20cm} R{1.38cm} L{3.10cm}@{}}
 \caption{Tiến trình đầy đủ Public LB và Private LB qua 27 phiên thực nghiệm ($n=41$ mốc có đủ cặp Public--Private cùng nền S1).}
 \label{tab:evolution} \\
 \toprule
 \textbf{Phiên} & \textbf{Đột phá kỹ thuật / Cấu hình} & \textbf{Loại} & \textbf{Giữ (\%)} & \textbf{Public} & \textbf{Private} & \textbf{Chênh} & \textbf{Vai trò / Ghi chú} \\
 \midrule
 \endfirsthead
-\multicolumn{8}{c}{\footnotesize\textit{(Tiếp theo Bảng~\ref{tab:evolution} --- Tiến trình Public LB và Private LB qua 27 phiên thực nghiệm)}} \\
+\multicolumn{8}{c}{\scriptsize\textit{(Tiếp theo Bảng~\ref{tab:evolution} --- Tiến trình Public LB và Private LB qua 27 phiên thực nghiệm)}} \\
 \toprule
 \textbf{Phiên} & \textbf{Đột phá kỹ thuật / Cấu hình} & \textbf{Loại} & \textbf{Giữ (\%)} & \textbf{Public} & \textbf{Private} & \textbf{Chênh} & \textbf{Vai trò / Ghi chú} \\
 \midrule
 \endhead
 \midrule
-\multicolumn{8}{r}{\footnotesize\textit{(Còn tiếp ở trang sau)}} \\
+\multicolumn{8}{r}{\scriptsize\textit{(Còn tiếp ở trang sau)}} \\
 \endfoot
 \bottomrule
 \endlastfoot
@@ -79,7 +79,7 @@ S11H & 3-Seed CE (Hedge cắt chặt) & 0-LLM & 56{,}88\% & 0{,}66183 & 0{,}6303
 \midrule
 S15H & 0-LLM DM v8 ($\kappa=1{,}12$ quá chặt) & 0-LLM & 53{,}02\% & 0{,}66291 & 0{,}63955 & $+0{,}02336$ & Mạnh trên Private \\
 \textit{S16P} & \textit{DM v9 + 2-LLM (đối chứng)} & \textit{LLM} & \textit{55{,}87\%} & \textit{0{,}66574} & \textit{0{,}64370} & \textit{$+0{,}02204$} & \textit{Đối chứng lịch sử} \\
-\textbf{S16H} & \textbf{Pure 0-LLM DM v9 (Labs + Refs + ResNet)} & \textbf{0-LLM} & \textbf{54{,}87\%} & \textbf{0{,}66810} & \textbf{0{,}63971} & \textbf{$+0{,}02839$} & \textbf{Suất \#2 (CPU 100\%)} \\
+\textbf{S16H} & \textbf{Pure 0-LLM DM v9 (Labs + Refs + ResNet)} & \textbf{0-LLM} & \textbf{54{,}87\%} & \textbf{0{,}66810} & \textbf{0{,}63971} & $+0{,}02839$ & \textbf{Suất \#2 (CPU 100\%)} \\
 S17P & Bộ mã hóa \texttt{rich\_v4} + Dense Ref Emb & 0-LLM & 55{,}03\% & 0{,}66537 & 0{,}63812 & $+0{,}02725$ & Đa cộng tuyến pool \\
 S17H & 0-LLM \texttt{rich\_v4} (Hedge) & 0-LLM & 54{,}36\% & 0{,}66265 & 0{,}63290 & $+0{,}02975$ & Cắt chặt tụt Private \\
 \textbf{S18P} & \textbf{Xóa LLM + DM v11 + $U=\mu+0{,}80p$} & \textbf{0-LLM} & \textbf{55{,}87\%} & 0{,}66615 & \textbf{0{,}64335} & $+0{,}02280$ & \textbf{Đỉnh 0-LLM Priv (không chọn)} \\
@@ -91,7 +91,7 @@ S20H & Thuần Zero-FT Control & 0-LLM & 54{,}53\% & 0{,}64194 & 0{,}63310 & $+0
 S21P & TabICL v2 + S18/19 Pure Non-LLM ($K=325$) & 0-LLM & 54{,}53\% & 0{,}66732 & 0{,}63609 & $+0{,}03123$ & Đạt 0{,}6673 Pub \\
 S21H & TabICL v2 cắt quá chặt ($K=318$) & 0-LLM & 53{,}36\% & 0{,}66537 & 0{,}63154 & $+0{,}03383$ & Thiếu phủ tụt Priv \\
 \textit{S22} & \textit{Thử nghiệm Gemini API (đã loại bỏ)} & \textit{API} & \textit{55{,}03\%} & \textit{0{,}66224} & \textit{0{,}63319} & \textit{$+0{,}02905$} & \textit{Tụt cả Pub lẫn Priv} \\
-\textbf{S23 LD1} & \textbf{Strict 10F + Vá LOO + MC Exact HDG} & \textbf{0-LLM} & \textbf{55{,}70\%} & \textbf{0{,}66842} & \textbf{0{,}63549} & \textbf{$+0{,}03293$} & \textbf{Suất \#3 (Live CPU)} \\
+\textbf{S23 LD1} & \textbf{Strict 10F + Vá LOO + MC Exact HDG} & \textbf{0-LLM} & \textbf{55{,}70\%} & \textbf{0{,}66842} & \textbf{0{,}63549} & $+0{,}03293$ & \textbf{Suất \#3 (Live CPU)} \\
 S24 LD2 & LLRD toàn chiều sâu + Trộn muộn 3 nhánh & 0-LLM & 54{,}87\% & 0{,}66528 & 0{,}63441 & $+0{,}03087$ & Phương sai biên tăng nhẹ \\
 S25 LD3 & Bổ sung SPECTER2 + SciBERT & 0-LLM & 55{,}03\% & 0{,}66270 & 0{,}62899 & $+0{,}03371$ & Kém nhất S10--S27 (cả 2) \\
 S26 LD4 & Loại SPECTER2 + Bộ ba S23/S16H/S21P & 0-LLM & 55{,}54\% & 0{,}66563 & 0{,}63369 & $+0{,}03194$ & Hồi phục $+0{,}00470$ Priv \\
@@ -102,7 +102,7 @@ S27 LD5 & Cặp thuần 40\% S23 + 60\% S16H ($K=328$) & 0-LLM & 55{,}03\% & 0{,
 \begin{figure}[H]
   \centering
   \includegraphics[width=0.96\textwidth, height=0.38\textheight, keepaspectratio]{figures/fig2_s1_to_s27_trajectory.png}
-  \caption{Tiến trình song hành Public LB và Private LB xuyên suốt S2--S27 thể hiện độ lệch trung bình $+0{,}0233$ và các mốc nổi bật (trái), cùng kiểm chứng Shake-up tầng điểm cao ($\text{Public} \ge 0{,}660$) cho thấy tầng tách tác giả thật \code{L2\_true\_author\_group} dự báo Private LB mạnh gấp $3{,}0\times$ Public LB (phải).}
+  \caption{Tiến trình song hành Public LB và Private LB xuyên suốt S2--S27 thể hiện độ lệch trung bình $+0{,}0233$ và các mốc nổi bật (trái), cùng kiểm chứng Shake-up tầng điểm cao ($\text{Public} \ge 0{,}660$) cho thấy tầng tách tác giả thật \code{L2\_\allowbreak{}true\_\allowbreak{}author\_\allowbreak{}group} dự báo Private LB mạnh gấp $3{,}0\times$ Public LB (phải).}
   \label{fig:trajectory}
 \end{figure}
 
@@ -112,13 +112,13 @@ S27 LD5 & Cặp thuần 40\% S23 + 60\% S16H ($K=328$) & 0-LLM & 55{,}03\% & 0{,
 Việc đối chiếu toàn bộ $41$ cặp điểm Public--Private LB trong Bảng~\ref{tab:evolution} mang lại bốn phát hiện hậu kiểm có giá trị phương pháp luận vượt xa một con số thứ hạng đơn lẻ:
 
 \begin{enumerate}
-  \item \textbf{Chứng minh định lượng hiện tượng Shake-up và ưu thế tuyệt đối của \code{L2\_true\_author\_group}:} Trên toàn bộ $41$ mốc, điểm trung bình Public là $0{,}65932$, Private là $0{,}63598$, tạo độ lệch trung bình $\overline{\Delta} = +0{,}02333$ ($\text{SD} = 0{,}00725$, phù hợp sát với khoảng bất định mô phỏng $298$ bài trước khi kết thúc cuộc thi). Mặc dù tương quan toàn cục giữa Public và Private đạt $\rho = 0{,}6315$, ngay khi bước vào \textbf{tầng điểm cao ($\text{Public} \ge 0{,}660$, $n=29$)}, tương quan của Public LB tụt xuống chỉ còn \textbf{$\rho = 0{,}1924$} và tương quan của \texttt{CV L1} chỉ đạt \textbf{$\rho = 0{,}1790$} ($n=22$). Ngược lại, tầng kiểm định tách $0\%$ trùng tác giả \textbf{\code{L2\_true\_author\_group}} đạt tương quan \textbf{$\rho = 0{,}5760$} ($n=17$) với Private LB --- \textbf{mạnh gấp $3{,}0\times$ Public LB} (Hình~\ref{fig:trajectory}b). Điều này chứng minh nửa Private $298$ bài chứa nhiều cụm tác giả ít xuất hiện hơn nửa Public, nên chỉ những thước đo chặn rò rỉ tác giả mới phản ánh trung thực sức khái quát hóa.
+  \item \textbf{Chứng minh định lượng hiện tượng Shake-up và ưu thế tuyệt đối của \code{L2\_\allowbreak{}true\_\allowbreak{}author\_\allowbreak{}group}:} Trên toàn bộ $41$ mốc, điểm trung bình Public là $0{,}65932$, Private là $0{,}63598$, tạo độ lệch trung bình $\overline{\Delta} = +0{,}02333$ ($\text{SD} = 0{,}00725$, phù hợp sát với khoảng bất định mô phỏng $298$ bài trước khi kết thúc cuộc thi). Mặc dù tương quan toàn cục giữa Public và Private đạt $\rho = 0{,}6315$, ngay khi bước vào \textbf{tầng điểm cao ($\text{Public} \ge 0{,}660$, $n=29$)}, tương quan của Public LB tụt xuống chỉ còn \textbf{$\rho = 0{,}1924$} và tương quan của \texttt{CV L1} chỉ đạt \textbf{$\rho = 0{,}1790$} ($n=22$). Ngược lại, tầng kiểm định tách $0\%$ trùng tác giả \textbf{\code{L2\_\allowbreak{}true\_\allowbreak{}author\_\allowbreak{}group}} đạt tương quan \textbf{$\rho = 0{,}5760$} ($n=17$) với Private LB --- \textbf{mạnh gấp $3{,}0\times$ Public LB} (Hình~\ref{fig:trajectory}b). Điều này chứng minh nửa Private $298$ bài chứa nhiều cụm tác giả ít xuất hiện hơn nửa Public, nên chỉ những thước đo chặn rò rỉ tác giả mới phản ánh trung thực sức khái quát hóa.
   \item \textbf{Xác thực áp đảo quy tắc thu hồi nhãn 2 ($U_i = \mu_i + \gamma \hat{p}_i$ với $\gamma = 0{,}80$):} So sánh đối chứng trực tiếp hai bản nộp cùng nền đặc trưng và mô hình ở Phiên 18 cho thấy \texttt{S18 Primary} ($\gamma = 0{,}80$, giữ $55{,}87\%$) đạt \textbf{$0{,}64335$} trên Private LB (cao nhất toàn bộ các mô hình 0-LLM!), vượt \texttt{S18 Hedge} dùng tiền tố thuần $\mu_i$ ($\gamma = 0{,}0$, giữ $54{,}70\%$, Private $0{,}63146$) tới \textbf{$+0{,}01189$}. Bài học lý thuyết ở Mệnh đề~\ref{prop:selection} vì thế được khẳng định mạnh mẽ trên dữ liệu ẩn thực tế.
-  \item \textbf{Cái giá của việc chọn suất nộp quá thiên về Public LB:} Trong nội bộ kho thử nghiệm, các cấu hình dẫn đầu về \code{L2\_true} và không ép chặt ngưỡng cắt theo Public đều đạt Private LB vượt trội hơn các bản đạt đỉnh Public: ở nhánh lịch sử đa LLM là \texttt{S14 Hedge} (\textbf{$0{,}64790$}), \texttt{S14 Primary} (\textbf{$0{,}64776$}) và \texttt{S15 Primary} ($0{,}64578$); ở nhánh thuần 0-LLM là \texttt{S18 Primary} (\textbf{$0{,}64335$}), \texttt{S19 Primary} (\textbf{$0{,}64202$}, \code{L2\_true} $= 0{,}63012$), \texttt{S19 Hedge} (\textbf{$0{,}64074$}, \code{L2\_true} $= 0{,}63176$) và \texttt{S10 Primary} ($0{,}64072$, $\kappa=1{,}00$ vs \texttt{S10 Hedge} $\kappa=1{,}06$ tụt còn $0{,}63292$). Bài học rút ra: trong bài toán $N_{\text{split}} = 298$, \textbf{nên dùng \code{L2\_true\_author\_group} làm tiêu chuẩn chính để chọn bản nộp cuối}, tuyệt đối không đánh đổi độ phủ và \code{L2\_true} để lấy $+0{,}002$ trên Public LB.
+  \item \textbf{Cái giá của việc chọn suất nộp quá thiên về Public LB:} Trong nội bộ kho thử nghiệm, các cấu hình dẫn đầu về \code{L2\_\allowbreak{}true} và không ép chặt ngưỡng cắt theo Public đều đạt Private LB vượt trội hơn các bản đạt đỉnh Public: ở nhánh lịch sử đa LLM là \texttt{S14 Hedge} (\textbf{$0{,}64790$}), \texttt{S14 Primary} (\textbf{$0{,}64776$}) và \texttt{S15 Primary} ($0{,}64578$); ở nhánh thuần 0-LLM là \texttt{S18 Primary} (\textbf{$0{,}64335$}), \texttt{S19 Primary} (\textbf{$0{,}64202$}, \code{L2\_\allowbreak{}true} $= 0{,}63012$), \texttt{S19 Hedge} (\textbf{$0{,}64074$}, \code{L2\_\allowbreak{}true} $= 0{,}63176$) và \texttt{S10 Primary} ($0{,}64072$, $\kappa=1{,}00$ vs \texttt{S10 Hedge} $\kappa=1{,}06$ tụt còn $0{,}63292$). Bài học rút ra: trong bài toán $N_{\text{split}} = 298$, \textbf{nên dùng \code{L2\_\allowbreak{}true\_\allowbreak{}author\_\allowbreak{}group} làm tiêu chuẩn chính để chọn bản nộp cuối}, tuyệt đối không đánh đổi độ phủ và \code{L2\_\allowbreak{}true} để lấy $+0{,}002$ trên Public LB.
   \item \textbf{Khẳng định chẩn đoán âm tính của \texttt{SPECTER2} trên cả hai nửa:} \texttt{S25 LD3} (thêm \texttt{SPECTER2} \cite{singh2023specter2}) rơi xuống đáy toàn bộ giai đoạn S10--S27 trên \emph{cả} Public ($0{,}66270$) lẫn Private ($0{,}62899$); ngay khi loại bỏ \texttt{SPECTER2} ở \texttt{S26 LD4} và \texttt{S27 LD5}, Private LB lập tức phục hồi lên $0{,}63369$ ($+0{,}00470$) và $0{,}63532$ ($+0{,}00633$).
 \end{enumerate}
 
-\subsection{Phân tích thành phần điểm ($Q$, $R$, AUC theo hội nghị) và tính trực giao}
+\subsection{Phân tích thành phần điểm (\texorpdfstring{$Q$, $R$}{Q, R}, AUC theo hội nghị) và tính trực giao}
 
 Bảng~\ref{tab:component_scores} báo cáo đầy đủ mọi thành phần điểm trên tập miền đích \texttt{id >= 713} cho hai đường ống 0-LLM tái lập ngoại tuyến, tách bạch minh bạch giữa \texttt{Strict 10-Fold} thuần và \texttt{Mixed Unified} của \texttt{S23 LD1}. Hình~\ref{fig:ortho_venues} trực quan hóa phân hóa độ khó theo hội nghị và độ trực giao 41 quyết định biên giữa hai hệ thống.
 
@@ -126,11 +126,11 @@ Bảng~\ref{tab:component_scores} báo cáo đầy đủ mọi thành phần đi
 \centering
 \caption{Bảng điểm thành phần đầy đủ của hai đường ống 0-LLM tái lập ngoại tuyến trên tập \texttt{id >= 713}.}
 \label{tab:component_scores}
-\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabularx}{\textwidth}{Y r r r r r r r C{3.1cm}}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabularx}{\textwidth}{@{}Y r r r r r r r C{3.55cm}@{}}
 \toprule
-\textbf{Hệ thống / Giao thức} & \textbf{AUC} & \textbf{Cond $\rho$} & \textbf{CalLL} & \textbf{HDG@298} & \textbf{P10} & \textbf{$Q$} & \textbf{$R$} & \textbf{CAV/KR/LICS/LPNMR} \\
+\textbf{Hệ thống / Giao thức} & \textbf{AUC} & \textbf{C-$\rho$} & \textbf{CalLL} & \textbf{HDG@298} & \textbf{P10} & \textbf{$Q$} & \textbf{$R$} & \textbf{CAV/KR/LICS/LPNMR} \\
 \midrule
 S23 Strict 10-Fold (thuần) & 0{,}7805 & 0{,}5502 & 1{,}2082 & 0{,}6005 & 0{,}5734 & 0{,}5178 & 0{,}7161 & 0{,}767 / 0{,}825 / 0{,}688 / 0{,}885 \\
 \textbf{S23 Mixed Unified (Live)} & \textbf{0{,}8284} & \textbf{0{,}5997} & 1{,}1366 & 0{,}6282 & 0{,}6030 & 0{,}5402 & 0{,}7517 & 0{,}810 / 0{,}868 / 0{,}766 / 0{,}934 \\
@@ -150,29 +150,29 @@ Ba kết luận ngắn từ Bảng~\ref{tab:component_scores} và Hình~\ref{fig
 
 \subsection{Phân tích sai số đại diện (Representative Failure Cases)}
 
-Để hiểu rõ giới hạn hiện tại thay vì chỉ báo cáo điểm tổng hợp, Hình~\ref{fig:error_cal}a và Bảng~\ref{tab:error_cases} trích xuất trực tiếp các ca sai số ngoài mẫu (OOF) điển hình nhất của \texttt{S23 LD1} từ \code{reports/report\_evidence\_pack.json}.
+Để hiểu rõ giới hạn hiện tại thay vì chỉ báo cáo điểm tổng hợp, Hình~\ref{fig:error_cal}a và Bảng~\ref{tab:error_cases} trích xuất trực tiếp các ca sai số ngoài mẫu (OOF) điển hình nhất của \texttt{S23 LD1} trên tập miền đích \texttt{id >= 713}.
 
 \begin{table}[H]
 \centering
 \caption{Các ca sai số ngoài mẫu (OOF) đại diện của \texttt{S23 LD1} trên tập miền đích \texttt{id >= 713}.}
 \label{tab:error_cases}
-\footnotesize
-\setlength{\tabcolsep}{3.5pt}
-\begin{tabularx}{\textwidth}{L{2.05cm} C{1.75cm} R{0.75cm} R{0.95cm} R{0.95cm} Y}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{@{}L{2.05cm} C{1.90cm} R{0.70cm} R{0.90cm} R{0.90cm} Y@{}}
 \toprule
 \textbf{Loại lỗi} & \textbf{ID (Venue)} & \textbf{Nhãn} & \textbf{$\hat{p}$} & \textbf{$\hat{g}$} & \textbf{Tiêu đề bài báo \& Nguyên nhân miền} \\
 \midrule
-\multirow{3}{*}{Dương tính giả (FP)}
+\multirow{3}{=}{Dương tính giả (FP)}
  & 1146 (\texttt{kr}) & 1 & 0{,}970 & 0{,}756 & \textit{iCon: A Diagrammatic Theorem Prover for Ontologies.} (Từ khóa Ontology/Prover rất gần gu nhưng thiên về biểu diễn đồ họa.) \\
  & 2609 (\texttt{lics}) & 1 & 0{,}948 & 0{,}693 & \textit{Symbolic Time and Space Tradeoffs for Probabilistic Verification.} (Xác suất hình thức có độ chồng từ vựng cao với kiểm chứng.) \\
  & 1651 (\texttt{cav}) & 1 & 0{,}939 & 0{,}743 & \textit{Certified Private Inference on Neural Networks via Lipschitz...} (Gần cụm kiểm chứng mạng nơ-ron nhưng thiên về bảo mật.) \\
 \midrule
-\multirow{3}{*}{Âm tính giả (FN)}
+\multirow{3}{=}{Âm tính giả (FN)}
  & 1926 (\texttt{cav}) & 4 & 0{,}315 & 0{,}369 & \textit{The Move Prover.} (Tiêu đề cực ngắn 3 từ, bài công cụ blockchain ít trùng tác giả với tập huấn luyện.) \\
  & 1580 (\texttt{cav}) & 4 & 0{,}319 & 0{,}348 & \textit{Towards Benchmarking of Solidity Verification Tools.} (Chủ đề hợp đồng thông minh hiếm gặp trong tập huấn luyện.) \\
  & 1344 (\texttt{lpnmr}) & 4 & 0{,}343 & 0{,}410 & \textit{QMaxSATpb: A Certified MaxSAT Solver.} (Tiêu đề ngắn dạng tên công cụ MaxSAT ít ngữ cảnh văn bản.) \\
 \midrule
-\multirow{2}{*}{Lỗi thứ tự (L5)}
+\multirow{2}{=}{Lỗi thứ tự (L5)}
  & 2383 (\texttt{lics}) & 5 & 0{,}667 & 0{,}391 & \textit{Soundness of reset workflow nets.} (Được giữ lại nhưng $\hat{g}$ thấp khiến bị xếp sâu dù nhãn thực là 5.) \\
  & 3049 (\texttt{lics}) & 5 & 0{,}544 & 0{,}426 & \textit{Duality in Computer Science.} (Tiêu đề tổng quát 4 từ, khó nhận diện mức độ ưu tiên tuyệt đối chỉ từ siêu dữ liệu.) \\
 \bottomrule
@@ -186,11 +186,11 @@ Ba kết luận ngắn từ Bảng~\ref{tab:component_scores} và Hình~\ref{fig
   \label{fig:error_cal}
 \end{figure}
 
-Hai quy luật sai số nổi bật từ Bảng~\ref{tab:error_cases} và kiểm toán \code{wp1\_error\_discovery.json}: (1) \textbf{Nhóm FP tự tin cao} ($60$ ca điển hình gắn các từ khóa \textit{probabilistic}, \textit{ontologies}, \textit{learning}, \textit{networks}) sở hữu tỷ lệ tác giả thuộc miền AI/ML trung bình cao gấp hơn hai lần ($0{,}300$ so với $0{,}135$ ở các bài nhãn 1 khác), cho thấy sự đánh lừa từ vựng bề mặt khi thiếu toàn văn; và (2) \textbf{Nhóm FN giá trị cao và lỗi thứ tự nhãn 5} chủ yếu rơi vào các bài công cụ tiêu đề cực ngắn ($3$--$4$ từ) hoặc tiểu lĩnh vực mới ít cạnh trong đồ thị đồng tác giả.
+Hai quy luật sai số nổi bật từ Bảng~\ref{tab:error_cases} và phân tích sai số ngoài mẫu trên tập \texttt{id >= 713}: (1) \textbf{Nhóm FP tự tin cao} ($60$ ca điển hình gắn các từ khóa \textit{probabilistic}, \textit{ontologies}, \textit{learning}, \textit{networks}) sở hữu tỷ lệ tác giả thuộc miền AI/ML trung bình cao gấp hơn hai lần ($0{,}300$ so với $0{,}135$ ở các bài nhãn 1 khác), cho thấy sự đánh lừa từ vựng bề mặt khi thiếu toàn văn; và (2) \textbf{Nhóm FN giá trị cao và lỗi thứ tự nhãn 5} chủ yếu rơi vào các bài công cụ tiêu đề cực ngắn ($3$--$4$ từ) hoặc tiểu lĩnh vực mới ít cạnh trong đồ thị đồng tác giả.
 
 \subsection{Kiểm toán rò rỉ dữ liệu và liêm chính học thuật}
 
 \begin{itemize}
-  \item \textbf{Chứng nhận chống rò rỉ (\textit{Zero-Leakage Audit}):} Mọi đặc trưng giám sát nội fold (FP-Growth CARs, Inner-OOF TE, Lan truyền nhãn đồ thị, hiệu chuẩn nhiệt độ/độ lệch lồng nhau) đều vượt qua kiểm thử nhiễu nhãn tập kiểm định với độ lệch tuyệt đối bằng không ($\Delta_{\text{OOF}} = 0{,}0$), và hiệu chuẩn năm chỉ tác động lên \texttt{lpnmr} (\code{non\_lpnmr\_max\_abs\_diff} $= 0{,}0$). Việc làm giàu siêu dữ liệu công khai là hoàn toàn phi-nhãn và đối xứng ($|\Delta| \le 2{,}63\text{pp}$).
+  \item \textbf{Chứng nhận chống rò rỉ (\textit{Zero-Leakage Audit}):} Mọi đặc trưng giám sát nội fold (FP-Growth CARs, Inner-OOF TE, Lan truyền nhãn đồ thị, hiệu chuẩn nhiệt độ/độ lệch lồng nhau) đều vượt qua kiểm thử nhiễu nhãn tập kiểm định với độ lệch tuyệt đối bằng không ($\Delta_{\text{OOF}} = 0{,}0$), và hiệu chuẩn năm chỉ tác động lên \texttt{lpnmr} (\code{non\_\allowbreak{}lpnmr\_\allowbreak{}max\_\allowbreak{}abs\_\allowbreak{}diff} $= 0{,}0$). Việc làm giàu siêu dữ liệu công khai là hoàn toàn phi-nhãn và đối xứng ($|\Delta| \le 2{,}63\text{pp}$).
   \item \textbf{Minh bạch giữa Strict CV, Mixed-Fold và kết quả Private LB:} Báo cáo công khai song song \texttt{Strict 10-Fold} ($\text{AUC}=0{,}7805$), \texttt{Mixed Unified} ($\text{AUC}=0{,}8284$), toàn bộ $41$ cặp điểm Public--Private LB kể cả các thử nghiệm thất bại (\texttt{S20}, \texttt{S22}, \texttt{S25}), và giải thích rõ ranh giới giữa suất lịch sử \texttt{S13 Hedge} (đạt Hạng \#18) với hai đường ống 0-LLM tái lập CPU ngoại tuyến trong kho mã bàn giao.
 \end{itemize}

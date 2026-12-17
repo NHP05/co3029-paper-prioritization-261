@@ -50,7 +50,7 @@ All metadata enrichment queries were executed identically on `train + test` (`3,
 # 1. Install exact pinned environment from uv.lock
 uv sync --frozen
 
-# 2. Verify test suite (core unit tests, zero-leakage, zero-hardcode, and offline SHA-256 replays)
+# 2. Verify test suite (33 core unit, zero-leakage, zero-hardcode, and offline SHA-256 replay tests)
 uv run pytest -v
 ```
 
@@ -86,17 +86,27 @@ Get-FileHash artifacts/session16_dm/replayed_s16_hedge.csv -Algorithm SHA256
 # Expected: 91D20D8051E3213C9149C6BA1B3026AE1BAED47DA8B2F5AA83C5BAC923F26681
 ```
 
-### 3.2 Full From-Scratch Training Commands
+### 3.2 Full From-Scratch Training & Report Figure Generation Commands
 ```powershell
-# Stage 0: Symmetric Cleaning, Forensics, Clustering & FP-Growth Itemsets (CO3029 Core Pillars)
-uv run python main.py --mode session1 --config configs/session1.yaml --profile auto --seed 42
-
 # Final #1 (Session 23 Clean 10-Fold + True Author-Group L2 + Exact Expected HarmonicDCG)
 uv run python main.py --mode full --config configs/session23_ld1.yaml --profile auto --seed 42
 
 # Final #2 (Session 16 Pure Non-LLM Data Mining v9 Meta-Ensemble)
 uv run python main.py --mode full --config configs/session16_dm.yaml --profile auto --seed 42
+
+# Regenerate the 4 publication-grade 300-DPI Overleaf report figures offline
+uv run --offline --no-sync python scripts/build_overleaf_figures.py
 ```
+
+### 3.3 Clean Repository Structure
+- `configs/` — Minimal active configs only (`session23_ld1.yaml`, `session16_dm.yaml`).
+- `data/raw/` — Immutable official competition files (`train.csv`, `Test.csv`, `Submission.csv`).
+- `data/external/` — Permanent symmetric public enrichment `.parquet` caches.
+- `artifacts/` — Heavy/intermediate session artifacts ignored via `.gitignore`; ONLY the minimal offline CPU replay bundles for `S23 LD1` (2 files) and `S16 Hedge` (12 non-LLM model files) remain tracked.
+- `scripts/` — `build_overleaf_figures.py` (self-contained 300-DPI figure generator).
+- `reports/` — `reports/overleaf/` (complete zero-error Overleaf LaTeX project + figures + `hcmut.png`) and `reports/overleaf_co3029_report.zip`.
+- `submissions/` — Live `submission.csv` (`S23 LD1`) and immutable `submissions/archive/`.
+- `tests/` — 8 core test modules (`33` passing tests).
 
 ---
 
@@ -134,7 +144,7 @@ uv run python main.py --mode full --config configs/session16_dm.yaml --profile a
 - **Runtime Estimates:**
   - Offline CPU replay of **Selected #3 (`S23 LD1`)**: **`< 2 seconds`** (CPU-only).
   - Offline CPU replay of **Selected #2 (`S16 Hedge`)** from 12 cached pure non-LLM models: **`~1.7 seconds`** (CPU-only).
-  - Full `uv run pytest -v` verification suite: **`~2.8 minutes`** (CPU-only).
+  - Full `uv run pytest -v` verification suite (`33` core tests): **`~30 seconds`** (CPU-only).
   - Full from-scratch encoder fine-tuning + tabular/kernel/TabICL training: **`~2–4 hours`** on a CUDA GPU ($\ge 12$ GB VRAM).
 - **Known Limitations:**
   - Public and Private LB each evaluate a single `298`-paper half (`SD ≈ 0.019` across random 298-splits; observed mean `Pub - Priv = +0.02333`), causing weak correlation inside the high-scoring tier (`Spearman(Public, Private) = 0.1924` vs `Spearman(L2_true, Private) = 0.5760`).

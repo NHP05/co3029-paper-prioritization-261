@@ -274,7 +274,7 @@ def test_blending_calibration_and_layer2_smoke() -> None:
 
 def test_session3_sparse_blocks_weighted_smoke() -> None:
     """Verify build_weighted_sparse_blocks and build_session3_sparse_matrices with synthetic enrichment."""
-    cfg = load_config("configs/session1.yaml")
+    cfg = load_config("configs/session23_ld1.yaml")
     train_df = pd.DataFrame(
         {
             "id": [713, 714, 715, 716],

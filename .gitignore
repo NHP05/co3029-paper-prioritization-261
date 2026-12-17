@@ -24,24 +24,15 @@ logs/*.log
 scratch/
 Report.pdf
 
-# Large intermediate artifacts — allowlist ONLY minimal offline replay bundles
-# required for Final #1 (S23 0.66842), Final #2 (S16H 0.66810), and Final Record (S27 LD5)
+# Ignore ALL heavy/intermediate session artifacts EXCEPT the exact minimal
+# offline CPU replay files strictly required for S23 LD1 and S16 Hedge (Rules.txt §5)
 /artifacts/*
 !/artifacts/session23_ld1/
 /artifacts/session23_ld1/*
 !/artifacts/session23_ld1/ensemble_summary_s23.json
 !/artifacts/session23_ld1/oof_and_test_predictions_s23.npz
-!/artifacts/session23_ld1/wp1_error_discovery.json
-!/artifacts/session23_ld1/membership_s23.json
-!/artifacts/session23_ld1/splits_10fold_v23.npz
-!/artifacts/session27_ld5/
-/artifacts/session27_ld5/*
-!/artifacts/session27_ld5/ensemble_summary_s27.json
-!/artifacts/session27_ld5/oof_and_test_predictions_s27.npz
-!/artifacts/session27_ld5/grid_s27.csv
 !/artifacts/session16_dm/
 /artifacts/session16_dm/*
-!/artifacts/session16_dm/ensemble_summary.json
 !/artifacts/session16_dm/models/
 /artifacts/session16_dm/models/*
 !/artifacts/session16_dm/models/lgbm_v9_dm_hurdle_sep.*
