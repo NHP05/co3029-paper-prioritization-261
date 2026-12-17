@@ -7,9 +7,12 @@ offline replay artifacts). Zero fabricated values, zero hardcoded local paths.
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 from pathlib import Path
+
+from PIL import Image
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
@@ -104,9 +107,26 @@ def _configure_style() -> None:
             "figure.facecolor": "white",
             "axes.facecolor": "white",
             "savefig.facecolor": "white",
-            "savefig.dpi": 300,
+            "savefig.dpi": 180,
         }
     )
+
+
+def _save_rgb_png(fig: plt.Figure, out_path: Path, dpi: int = 180) -> None:
+    """Save crisp RGB (no Alpha, white background) PNG at target DPI for fast Overleaf compile."""
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", pad_inches=0.12, facecolor="white")
+    buf.seek(0)
+    with Image.open(buf) as im:
+        if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+            bg = Image.new("RGB", im.size, (255, 255, 255))
+            rgba = im.convert("RGBA")
+            bg.paste(rgba, mask=rgba.split()[3])
+            rgb = bg
+        else:
+            rgb = im.convert("RGB")
+        rgb.save(out_path, format="PNG", optimize=True, dpi=(dpi, dpi))
+    plt.close(fig)
 
 
 def _style_ax(ax: plt.Axes, grid_axis: str = "y") -> None:
@@ -257,8 +277,7 @@ def build_fig1_eda_regime_shift(root: Path, out_dir: Path) -> None:
     _style_ax(ax2, "x")
 
     fig.tight_layout()
-    fig.savefig(out_dir / "fig1_eda_regime_shift.png", dpi=300, bbox_inches="tight", pad_inches=0.14)
-    plt.close(fig)
+    _save_rgb_png(fig, out_dir / "fig1_eda_regime_shift.png", dpi=180)
 
 
 def build_fig2_public_private_shakeup(out_dir: Path) -> None:
@@ -315,31 +334,32 @@ def build_fig2_public_private_shakeup(out_dir: Path) -> None:
     corr_vals = [stats["spearman_cv_l1_priv_n22"], stats["spearman_high_tier_pub_priv"], stats["spearman_cv_l2_true_priv_n17"]]
     bars = ax2.bar(np.arange(3), corr_vals, width=0.52, color=["#94A3B8", AMBER, TEAL], edgecolor=NAVY, linewidth=0.9)
     for b, v in zip(bars, corr_vals):
-        ax2.text(b.get_x() + b.get_width() / 2, v + 0.018, f"ρ = {v:.4f}", ha="center", va="bottom", fontsize=10.2, fontweight="bold", color=NAVY)
+        ax2.text(b.get_x() + b.get_width() / 2, v + 0.018, f"ρ = {v:.4f}", ha="center", va="bottom", fontsize=10.0, fontweight="bold", color=NAVY)
 
+    ax2.text(
+        0.03, 0.96,
+        f"Tầng cao (Public ≥ 0.660, n=29)\nChênh lệch TB: +{stats['mean_gap_pub_minus_priv']:.4f} (±{stats['std_gap']:.4f})\nTương quan toàn cục (n=41): ρ = {stats['spearman_all_pub_priv']:.4f}",
+        transform=ax2.transAxes, ha="left", va="top", fontsize=9.0, color=NAVY,
+        bbox={"boxstyle": "round,pad=0.38", "facecolor": "#F8FAFC", "edgecolor": "#CBD5E1"},
+    )
     ax2.annotate(
         "Gấp 3,0× Public LB\n(tổng quát hóa tác giả mới)",
-        xy=(2, corr_vals[2]), xytext=(0.45, 0.56),
-        fontsize=9.0, fontweight="bold", color=TEAL,
+        xy=(1.73, 0.50), xytext=(0.38, 0.44),
+        ha="center", va="center",
+        fontsize=8.8, fontweight="bold", color=TEAL,
         bbox={"boxstyle": "round,pad=0.35", "facecolor": "#F0FDFA", "edgecolor": TEAL},
-        arrowprops={"arrowstyle": "->", "color": TEAL, "lw": 1.3},
-    )
-    ax2.text(
-        0.50, 0.87,
-        f"Tầng cao (Public ≥ 0.660, n=29)\nChênh lệch TB: +{stats['mean_gap_pub_minus_priv']:.4f} (±{stats['std_gap']:.4f})\nTương quan toàn cục (n=41): ρ = {stats['spearman_all_pub_priv']:.4f}",
-        transform=ax2.transAxes, ha="center", va="top", fontsize=8.6, color=NAVY,
-        bbox={"boxstyle": "round,pad=0.38", "facecolor": "#F8FAFC", "edgecolor": "#CBD5E1"},
+        arrowprops={"arrowstyle": "->", "color": TEAL, "lw": 1.4, "connectionstyle": "arc3,rad=-0.12"},
     )
     ax2.set_xticks(np.arange(3))
     ax2.set_xticklabels(corr_labels, fontsize=9.4, fontweight="bold")
-    ax2.set_ylim(0.0, 0.78)
+    ax2.set_xlim(-0.55, 2.55)
+    ax2.set_ylim(0.0, 0.88)
     ax2.set_ylabel("Tương quan Spearman ρ với Private LB")
-    ax2.set_title("(b) Kiểm định Shake-Up: L2_true dự báo Private tốt hơn 3×")
+    ax2.set_title("(b) Kiểm định Shake-Up: L2_true vượt trội 3x")
     _style_ax(ax2, "y")
 
     fig.tight_layout()
-    fig.savefig(out_dir / "fig2_s1_to_s27_trajectory.png", dpi=300, bbox_inches="tight", pad_inches=0.14)
-    plt.close(fig)
+    _save_rgb_png(fig, out_dir / "fig2_s1_to_s27_trajectory.png", dpi=180)
 
 
 def build_fig3_orthogonality_and_venues(root: Path, out_dir: Path, oof16_cal: np.ndarray) -> None:
@@ -414,8 +434,7 @@ def build_fig3_orthogonality_and_venues(root: Path, out_dir: Path, oof16_cal: np
     _style_ax(ax2, "both")
 
     fig.tight_layout()
-    fig.savefig(out_dir / "fig3_final_pair_orthogonality_and_venues.png", dpi=300, bbox_inches="tight", pad_inches=0.14)
-    plt.close(fig)
+    _save_rgb_png(fig, out_dir / "fig3_final_pair_orthogonality_and_venues.png", dpi=180)
 
 
 def build_fig4_error_and_calibration(
@@ -500,8 +519,7 @@ def build_fig4_error_and_calibration(
     _style_ax(ax2, "y")
 
     fig.tight_layout()
-    fig.savefig(out_dir / "fig4_error_analysis_and_calibration.png", dpi=300, bbox_inches="tight", pad_inches=0.14)
-    plt.close(fig)
+    _save_rgb_png(fig, out_dir / "fig4_error_analysis_and_calibration.png", dpi=180)
 
 
 def main() -> None:
@@ -518,11 +536,9 @@ def main() -> None:
     build_fig3_orthogonality_and_venues(root, fig_dir, oof16_cal)
     build_fig4_error_and_calibration(root, fig_dir, test16_cal, delta)
 
-    from PIL import Image
-
     for p in sorted(fig_dir.glob("*.png")):
         with Image.open(p) as im:
-            print(f"Generated {p.relative_to(root)} | {im.size[0]}x{im.size[1]}px | dpi={im.info.get('dpi')} | {p.stat().st_size / 1024:.1f} KB")
+            print(f"Generated {p.relative_to(root)} | mode={im.mode} | {im.size[0]}x{im.size[1]}px | dpi={im.info.get('dpi')} | {p.stat().st_size / 1024:.1f} KB")
     print(f"Logo intact -> {(overleaf_dir / 'hcmut.png').relative_to(root)}")
 
 

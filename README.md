@@ -149,4 +149,3 @@ uv run --offline --no-sync python scripts/build_overleaf_figures.py
 - **Known Limitations:**
   - Public and Private LB each evaluate a single `298`-paper half (`SD ≈ 0.019` across random 298-splits; observed mean `Pub - Priv = +0.02333`), causing weak correlation inside the high-scoring tier (`Spearman(Public, Private) = 0.1924` vs `Spearman(L2_true, Private) = 0.5760`).
   - Full from-scratch retraining of neural encoders requires downloading public HuggingFace checkpoints once (after which `local_files_only=True` / `HF_HUB_OFFLINE=1` runs offline); offline submission replay requires zero downloads and zero GPU.
-  - If this GitHub repository is set to private during course grading, grant read collaborator access to the course instructor (`tuvn@hcmut.edu.vn`) per `Rules.txt` §5.

@@ -83,3 +83,6 @@ data/external/v22_cache/
 .env
 .env.*
 llmmodels/
+
+# Generated Overleaf upload archive (source lives in reports/overleaf/)
+reports/overleaf_co3029_report.zip

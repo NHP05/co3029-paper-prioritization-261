@@ -3,7 +3,7 @@
 
 \subsection{Thông tin nộp bài chính thức và xác thực mã băm (\texorpdfstring{\texttt{Rules.txt}}{Rules.txt} Mục 5)}
 
-Bảng~\ref{tab:deliverables} tập hợp đầy đủ mọi định danh bắt buộc để ban giảng huấn kiểm tra mã nguồn, đối chiếu kết quả chính thức trên Kaggle (Hạng \#18 Private LB, $89$ lượt nộp) và tái lập từng byte SHA-256 cho cả hai đường ống thuần 0-LLM trên CPU ngoại tuyến. Nếu kho GitHub được đặt ở chế độ riêng tư trong giai đoạn chấm điểm, nhóm đã/sẽ cấp quyền đọc cho giảng viên tại địa chỉ \texttt{tuvn@hcmut.edu.vn} theo đúng quy định \texttt{Rules.txt} Mục 5.
+Bảng~\ref{tab:deliverables} tập hợp đầy đủ mọi định danh bắt buộc để ban giảng huấn kiểm tra mã nguồn, đối chiếu kết quả chính thức trên Kaggle (Hạng \#18 Private LB, $89$ lượt nộp) và tái lập từng byte SHA-256 cho cả hai đường ống thuần 0-LLM trên CPU ngoại tuyến. Kho mã nguồn GitHub được công khai tại đường dẫn trong Bảng~\ref{tab:deliverables} nhằm phục vụ kiểm tra và tái lập kết quả theo đúng quy định \texttt{Rules.txt} Mục 5.
 
 \begin{table}[H]
 \centering
@@ -18,7 +18,6 @@ Bảng~\ref{tab:deliverables} tập hợp đầy đủ mọi định danh bắt 
 \textbf{Nhóm Kaggle} & \KaggleTeamName \\
 \textbf{Kết quả Private LB chính thức} & \textbf{Hạng \#18} (giảm 2 bậc từ Public \#16) $|$ Điểm tính hạng: \textbf{0{,}64226} $|$ Tổng số lượt nộp: \textbf{89} \\
 \textbf{Kho mã nguồn GitHub} & \href{\GitRepoURL}{\texttt{\footnotesize https://github.com/NHP05/co3029-paper-prioritization-261}} (nhánh chính: \texttt{\GitBranchName}) \\
-\textbf{Commit đóng băng mã lõi} & \hash{\GitCodeCommit} \\
 \textbf{Commit cuối nhánh \texttt{main}} & \hash{\GitFinalCommit} \\
 \midrule
 \textbf{Suất chọn \#1 (Tính hạng \#18)} &
@@ -51,13 +50,15 @@ uv sync --frozen
 
 # 2. Khoa mang & GPU, tai lap Suat #3 (Session 23 LD1 - Live submission.csv)
 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES=-1 OPENAI_API_KEY="" GOOGLE_API_KEY="" GEMINI_API_KEY="" \
-  uv run --offline --no-sync python main.py --mode evaluate --config configs/session23_ld1.yaml --profile cpu --seed 42
+  uv run --offline --no-sync python main.py --mode evaluate --config configs/session23_ld1.yaml --profile cpu \
+  --seed 42
 sha256sum submissions/submission.csv
 # Ky vong: 2181ccd4cb25614bcc03bd6b170cdaa0c8f625aac111e6c8515d12b6f2efcf17
 
 # 3. Tai lap Suat #2 (Session 16 Hedge - tinh lai toan bo 12 mo hinh 0-LLM)
 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES=-1 OPENAI_API_KEY="" GOOGLE_API_KEY="" GEMINI_API_KEY="" \
-  uv run --offline --no-sync python main.py --mode evaluate --config configs/session16_dm.yaml --profile cpu --seed 42 --output artifacts/session16_dm/replayed_s16_hedge.csv
+  uv run --offline --no-sync python main.py --mode evaluate --config configs/session16_dm.yaml --profile cpu \
+  --seed 42 --output artifacts/session16_dm/replayed_s16_hedge.csv
 sha256sum artifacts/session16_dm/replayed_s16_hedge.csv
 # Ky vong: 91d20d8051e3213c9149c6ba1b3026ae1baed47da8b2f5aa83c5bac923f26681
 

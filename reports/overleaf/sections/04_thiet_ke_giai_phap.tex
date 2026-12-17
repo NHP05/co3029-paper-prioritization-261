@@ -23,13 +23,13 @@ Hệ thống bàn giao trong kho mã nguồn được thiết kế theo triết 
 \node[box, text width=6.2cm, right=1.1cm of raw] (enr) {\textbf{Làm giàu công khai đối xứng (\texttt{data/external/})}\\OpenAlex + S2 + CrossRef + arXiv + TOC\\Kiểm định đối xứng $|\Delta| \le 2{,}63\text{pp}$};
 
 % Layer 2: 4 CO3029 Course Pillars + Encoders
-\node[pillar, below=0.9cm of raw, xshift=-1.6cm] (p1) {\textbf{Trụ cột 1: Luật kết hợp}\\FP-Growth CARs\\(\texttt{itemset\_rules.py})};
+\node[pillar, below=1.95cm of raw, xshift=-1.6cm] (p1) {\textbf{Trụ cột 1: Luật kết hợp}\\FP-Growth CARs\\(\texttt{itemset\_rules.py})};
 \node[pillar, right=0.35cm of p1] (p2) {\textbf{Trụ cột 2: Phân cụm}\\Spherical K-Means ($K=12$)\\SVD/NMF/LDA, Sub-Block};
 \node[pillar, right=0.35cm of p2] (p3) {\textbf{Trụ cột 3: Đồ thị \& Bảng}\\Đồ thị tác giả/lab OA\\PPR, Inner-OOF TE};
 \node[pillar, right=0.35cm of p3] (p4) {\textbf{Trụ cột 4: Phân lớp \& LTR}\\GBDT, Kernel, ResNet,\\TabICL v2, Encoders $\le 568$M};
 
 \begin{scope}[on background layer]
-  \node[rectangle, rounded corners=6pt, draw=softBorder, dashed, fill=gray!4, fit=(p1)(p2)(p3)(p4), inner sep=8pt, label={[font=\sffamily\footnotesize\bfseries, color=hcmutDark]above:Bốn trụ cột CO3029 \& Biểu diễn phi-LLM (100\% tính nội fold, $\Delta_{\text{OOF}}=0{,}0$)}] (pillars_grp) {};
+  \node[rectangle, rounded corners=6pt, draw=softBorder, dashed, fill=gray!4, fit=(p1)(p2)(p3)(p4), inner sep=10pt, label={[font=\sffamily\footnotesize\bfseries, color=hcmutDark]above:Bốn trụ cột CO3029 \& Biểu diễn phi-LLM (100\% tính nội fold, $\Delta_{\text{OOF}}=0{,}0$)}] (pillars_grp) {};
 \end{scope}
 
 % Layer 3: Two Orthogonal 0-LLM Reproducible Branches
@@ -40,10 +40,10 @@ Hệ thống bàn giao trong kho mã nguồn được thiết kế theo triết 
 \node[outbox, below=0.95cm of $(s23.south)!0.5!(s16.south)$] (out) {\textbf{Hậu xử lý tối ưu Bayes \& Xuất tệp \texttt{id,priority} (CPU ngoại tuyến)}\\Hiệu chuẩn nhiệt độ + độ lệch lồng nhau $|$ Ép $0{,}0$ cho 16/16 tiêu đề đầu mục\\Xếp hạng theo $10\mu_i$ $|$ Trực giao 41 bài biên ($r = 0{,}96196$) $|$ Xác thực SHA-256};
 
 % Arrows
-\draw[arr] (raw.south) -- ++(0,-0.32) -| (p1.north);
-\draw[arr] (raw.south) -- ++(0,-0.32) -| (p2.north);
-\draw[arr] (enr.south) -- ++(0,-0.32) -| (p3.north);
-\draw[arr] (enr.south) -- ++(0,-0.32) -| (p4.north);
+\draw[arr] (raw.south) -- ++(0,-0.45) -| (p1.north);
+\draw[arr] (raw.south) -- ++(0,-0.45) -| (p2.north);
+\draw[arr] (enr.south) -- ++(0,-0.45) -| (p3.north);
+\draw[arr] (enr.south) -- ++(0,-0.45) -| (p4.north);
 \draw[arr] (p1.south) -- ++(0,-0.32) -| (s23.north);
 \draw[arr] (p2.south) -- ++(0,-0.32) -| (s23.north);
 \draw[arr] (p3.south) -- ++(0,-0.32) -| (s16.north);
